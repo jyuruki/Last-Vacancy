@@ -1,1 +1,110 @@
-# Last-Vacancy
+# Last Vacancy — Browser Port
+
+A single-player browser adaptation of the creator’s **Last Vacancy 0.24.0** Unreal project. The game runs with Three.js, Vite and the original procedural map builders compiled to WebAssembly. It includes the supplied weapon models, adapted textures and recorded audio; playing does not require Unreal or a Windows streaming host.
+
+This repository contains the editable browser source and runtime assets. See [PORT_COVERAGE.md](PORT_COVERAGE.md) for the boundaries of the port and [public/CREDITS.txt](public/CREDITS.txt) for asset attribution.
+
+## Play
+
+The GitHub Pages deployment is configured for **[jyuruki.github.io/Last-Vacancy/](https://jyuruki.github.io/Last-Vacancy/)**. That URL becomes available after Pages is enabled and the deployment workflow completes successfully. The workflow’s `github-pages` environment reports the deployed URL.
+
+Choose a location, map size and seed, then select **Check in**. Touch controls appear on touch devices. Landscape orientation gives the view and controls more room. The first interaction enables browser audio.
+
+**Point the crosshair at a zombie to fire automatically.** Auto-fire uses the equipped weapon’s ordinary ammunition, firing rate and reload behavior. It requires a living target within range and a clear shot; a zombie behind a wall does not trigger it. Manual firing remains available, and **Settings → Auto-fire** can turn automatic shooting off. Auto-fire stops when the game is paused or backgrounded.
+
+### iPhone Home Screen
+
+1. Open the game URL in **Safari**.
+2. Open **Share**, then choose **Add to Home Screen**.
+3. Keep **Open as Web App** enabled if shown, then tap **Add**.
+4. Launch the Last Vacancy icon and turn the phone sideways.
+
+The app includes a manifest, icons, standalone display and safe-area sizing. The lobby’s **Add to Home Screen** button also explains these steps. Buttons respond to a tap; text selection and long-press callouts are suppressed on the game surface while seed and backup inputs remain editable. Touch captures reset on pause and background changes.
+
+A connection is needed to open the game and load its art and sound. **Offline play is not provided.** Your collection is stored in the current browser. Use **Settings → Export backup** before changing browsers, moving to another hosting URL or clearing site data; import the JSON backup in the destination browser. The browser version does not import the original Windows `.sav` format.
+
+### Controls
+
+| Action | Keyboard and mouse | Touch |
+| --- | --- | --- |
+| Move / look | WASD / mouse | Left stick / drag the right side |
+| Auto-fire | Keep the crosshair on a visible zombie | Keep the crosshair on a visible zombie |
+| Manual fire / aim | Left / right mouse button | FIRE / AIM toggle |
+| Sprint | Shift | SPRINT toggle; full forward stick also sprints |
+| Crouch / jump | Left Ctrl / Space | JUMP; crouch is keyboard-only |
+| Interact / reload | E / R | USE / RELOAD |
+| Switch weapon | Q, mouse wheel, 1 or 2 | SWAP |
+| Knife / inspect | 3 / I | KNIFE; cosmetic inspection through collection menus |
+| Map / pause | M or Tab / Esc | On-screen map / pause buttons |
+| Fullscreen | F | Browser/device support varies |
+
+Standard gamepads use the sticks for movement/look, triggers for aim/fire, A for jump, X for reload, Y for interact, LB for weapon switch, RB for knife, left-stick click for sprint and Start for pause.
+
+## Included
+
+- Seven locations: The Inbetween, Vertigo, Terminal Zero, Sundown Motor Lodge, Blackwater Ferry, Palm Court Galleria and Timberline Reserve.
+- Four map sizes, replayable map seeds, independently rerolled facility placement, purchasable rooms, power, perks, wall buys, the Mystery Box and Pack-a-Punch.
+- All 24 original weapon definitions and converted weapon models, weapon evolution branches, quests, in-run pacts, pickups, normal and special zombies, mutations and boss encounters.
+- Original map builders for walls, floors, interiors, scenery and navigation, with browser collision adapters. Motel walls are included in the captured geometry used for both drawing and collision.
+- Cosmetic progression, mastery, cases, inventory, item inspection, favorites, equipment, scrap recycling, career history and save backup/import.
+- A firing range that awards no progression, a collection dashboard, keyboard/mouse controls, touch controls and standard gamepad input.
+
+Permanent progression is cosmetic. Account XP, mastery, inventory rarity, finish, pattern, wear and knife shape do not improve combat statistics. Each survival run begins with the same equipment and buys its own perks and upgrades. Cases are earned through play; there are no paid cases or keys.
+
+## Current parity and testing limits
+
+The original C++ map builders run in WebAssembly, while Three.js and JavaScript provide rendering, movement, combat, menus and saving. **This is not the Unreal Engine running in a browser, and complete 1:1 equivalence is not certified.** Browser materials, lighting, effects, collision tolerances and some ambient animation differ. Matching the same numeric seed against the Windows executable is not yet certified. The detailed feature matrix and adaptation notes are in [PORT_COVERAGE.md](PORT_COVERAGE.md).
+
+Physical iPhone/Safari testing remains outstanding. A desktop viewport set to phone dimensions does not establish real-device performance, multitouch behavior or memory limits. Start with **Compact** and **Auto** graphics on a phone. Dense Nature maps retain their source geometry and can require substantially more memory than indoor locations; larger Nature sizes have not been qualified for iPhone.
+
+Automated tests exercise the browser rules, original generator fixtures, collision, world geometry, enemies, input and cosmetic saves. They do not run the original Unreal executable or replace a rendered playthrough on a real device. The previous review browser had WebGL disabled, so its UI checks could not verify a complete 3D survival run.
+
+## Develop and build
+
+Use **Node.js 22** and npm. Dependencies are pinned in `package-lock.json`.
+
+```sh
+npm ci
+npm run dev
+```
+
+Vite prints the development URL. A phone on the same network can use the machine’s reachable address and that port if its firewall permits access. The development machine must remain running.
+
+```sh
+npm test
+npm run build
+```
+
+Production files go to `dist/`. Serve that directory over HTTP or HTTPS; opening `index.html` with a `file:` URL is unsupported. The default build uses relative asset URLs. To build explicitly for this repository’s Pages path:
+
+```sh
+npm run build -- --base /Last-Vacancy/
+```
+
+### GitHub Pages deployment
+
+The [Pages workflow](.github/workflows/pages.yml) installs pinned dependencies, runs the regression suite, builds with the hosting base path, uploads `dist/` and deploys it. It runs on a push to `main` or a manual workflow dispatch. The [pull-request workflow](.github/workflows/ci.yml) runs tests and a subpath build before merge, without deployment permissions.
+
+1. In **[Settings → Pages](https://github.com/jyuruki/Last-Vacancy/settings/pages)**, set the publishing source to **GitHub Actions**.
+2. Merge or push the source to `main`, or run **Deploy browser game to Pages** from Actions.
+3. Wait for the build and deployment jobs to succeed, then open the environment URL.
+
+The workflows use GitHub’s built-in token. No application secrets or separate game server are required. Adding the workflow alone does not enable Pages. For a fork, use that repository’s own Pages settings; the build resolves its base path from Pages metadata.
+
+### Rebuild the map generator
+
+Normal builds use the committed `public/assets/native/motel-world.wasm`. To rebuild it from the included portable C++ sources:
+
+```sh
+npm run build:native
+npm test
+npm run build
+```
+
+The pinned compiler runs in Node/WebAssembly and is a development dependency. This path needs no Unreal installation or system C++ compiler. Source checksums, output schema and adapter details are in [scripts/native-port/README.md](scripts/native-port/README.md).
+
+## Source and assets
+
+`src/` contains the game, renderer and browser adapters; `tests/` contains regression checks; `scripts/native-port/` contains the original procedural source and compatibility layer. `public/assets/` contains converted models, textures, audio and the compiled generator. Runtime asset paths resolve through `src/assets-manifest.js` against the hosting base path.
+
+Converted runtime assets are included, so the original handoff is not required to build or play. Re-running asset conversion requires the creator’s handoff plus Blender, FFmpeg and Pillow; `LAST_VACANCY_SOURCE` can point conversion helpers at that directory. Existing assets retain their ownership and license terms. This repository grants no additional rights to third-party models or recordings. See [public/CREDITS.txt](public/CREDITS.txt) and [public/THIRD_PARTY_NOTICES.txt](public/THIRD_PARTY_NOTICES.txt).

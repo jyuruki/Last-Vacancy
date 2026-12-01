@@ -1,0 +1,216 @@
+import * as THREE from 'three';
+import { World } from './world.js';
+import { NativeCollision, nativePosition, nativeQuaternion } from './native-collision.js';
+import { generateNativeWorld, decodeNativeMeshes } from './native-runtime.js';
+import { TEXTURES } from './assets-manifest.js';
+import { PERKS } from './data.js';
+import { buildNativeExternal, createNativeSky, nativeSkyMaterial } from './native-assets.js';
+import { buildNativeStationArt } from './native-station-art.js';
+
+const UP=new THREE.Vector3(0,1,0),ZERO=new THREE.Vector3(),IDENTITY=new THREE.Quaternion();
+const PANEL_TYPES=['quest','quest','quest','trap','trap','trap','trap','vault','lab','curse','market','anomaly','trap','anchor'];
+const TRAP_NAMES={3:'vent',4:'coil',5:'press',6:'frost',12:'train'};
+const ATLAS=new Set(['Inbetween','Vertigo','TerminalZero']);
+function unitDirection(value){return new THREE.Vector3(value[0],value[2],value[1]).normalize();}
+function colorRGB(value){return new THREE.Color().setRGB((value?.[0]??180)/255,(value?.[1]??180)/255,(value?.[2]??180)/255,THREE.SRGBColorSpace);}
+function samplePassage(path,distance){
+ for(let i=1;i<path.length;i++){const a=path[i-1],b=path[i],length=a.distanceTo(b);if(distance<=length||i===path.length-1)return {position:a.clone().lerp(b,THREE.MathUtils.clamp(distance/Math.max(.00001,length),0,1)),direction:b.clone().sub(a).normalize(),segment:i-1};distance-=length;}
+ return {position:path[0]?.clone()||ZERO.clone(),direction:new THREE.Vector3(0,0,1),segment:0};
+}
+
+/** Draws the original C++ map output. No browser room generator is used here.
+ * NativeCollision consumes the same primitive transforms and procedural triangles.
+ * Unreal lighting and station actor animation are separate browser renderers.
+ */
+export class NativeWorld extends World {
+ constructor(scene,options={}){
+  super(scene,{...options,deferBuild:true});
+  this.nativeData=decodeNativeMeshes(options.nativeData||generateNativeWorld(options));
+  const data=this.nativeData;this.nativeSeed=data.nativeSeed??data.seed;this.sourceVersion=data.nativeVersion;
+  this.startingRoom=data.startingRoom;this.geometryOrigin='original-cpp';
+  this.layout={version:2,sourceVersion:data.nativeVersion,nativeSeed:this.nativeSeed,signature:data.signature,start:data.startingRoom,rooms:data.rooms,edges:data.passages,order:[]};
+  this._makeMaterials();this._nativeMaterials(data.palette);this._nativeEnvironment();
+  const heights=[...new Set(data.rooms.map(r=>Math.round(r.center[2])))].sort((a,b)=>a-b);
+  this.rooms=data.rooms.map(raw=>{
+   const center=nativePosition(raw.center),group=new THREE.Group();group.name=`Native room ${raw.id}: ${raw.name}`;group.position.copy(center);this.group.add(group);
+   return {...raw,x:center.x,y:center.y,z:center.z,center,w:raw.half[0]/50,d:raw.half[1]/50,height:raw.height/100,level:heights.indexOf(Math.round(raw.center[2])),group,opened:data.roomOpen?.[raw.id]??raw.id===data.startingRoom,visited:raw.id===data.startingRoom,solid:[],mountCount:0,address:raw.name,depth:Infinity};
+  });
+  this._stationArt=[];this._nativeGeometry();this._nativeDoors();this._nativeStations();this._nativeZiplines();this._openPublicRoutes();this._refreshClosures();
+  this.physics=new NativeCollision(data,this);
+  this.spawn=nativePosition(data.spawn.feet);this.spawnYaw=-Math.PI/2-data.spawn.yaw*Math.PI/180;
+  this.bounds=this.physics.bounds.clone();for(const room of this.rooms){this.bounds.expandByPoint(room.center.clone().add(new THREE.Vector3(-room.w/2,0,-room.d/2)));this.bounds.expandByPoint(room.center.clone().add(new THREE.Vector3(room.w/2,room.height,room.d/2)));}
+  this._nativeExtras=[];
+  if(typeof document!=='undefined'){
+   for(const raw of data.externalMeshes||[]){const external=buildNativeExternal(raw);this.group.add(external);this._nativeExtras.push(external);}
+   if(!this._capturedSky){const sky=createNativeSky(this.venue,this.bounds);if(sky){this.group.add(sky);this._nativeExtras.push(sky);}}
+  }
+  this._refreshSpawns();this._refreshTransit();this.update(1,0,this.spawn);
+ }
+ _nativeMaterials(palette){
+  this.nativePalette=palette.map((rgb,index)=>{
+   const color=colorRGB(rgb),material=new THREE.MeshStandardMaterial({color,roughness:index===4?.38:.82,metalness:0});
+   if(index>=19&&index<=22){material.emissive.copy(color);material.emissiveIntensity=3.4;}
+   const textureKey=[1,2,3].includes(index)?'MotelTimber':[7,8,10,11,12].includes(index)?'MotelPlaster':[14,23].includes(index)?'MotelOxide':[5,6,17].includes(index)?'MotelAggregate':null;
+   if(textureKey&&typeof document!=='undefined'){
+    let texture=this._nativeTextureCache?.get(textureKey);
+    if(!texture){this._nativeTextureCache??=new Map();texture=new THREE.TextureLoader().load(TEXTURES[textureKey]);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.anisotropy=4;this.textures.add(texture);this._nativeTextureCache.set(textureKey,texture);}
+    material.map=texture;
+   }
+   this.materials.set(`native-finish-${index}`,material);return material;
+  });
+ }
+ _nativeEnvironment(){
+  const daylight=['Mall','Nature'].includes(this.venue),night=this.venue==='Motel'||this.venue==='Inbetween';
+  this.scene.background=new THREE.Color(daylight?0x8eaaa9:night?0x172031:0x111b2a);
+  this.scene.fog=new THREE.FogExp2(daylight?0x97ada4:0x182631,daylight?.0013:.0018);
+  const ambient=new THREE.HemisphereLight(daylight?0xe4ebdc:0x7d9db6,night?0x3d2d23:0x212831,daylight?1.5:.58);this.group.add(ambient);
+  const sun=new THREE.DirectionalLight(daylight?0xffedc6:0x91b6d6,daylight?2.3:.48);sun.position.set(-55,85,38);this.group.add(sun);
+  this._lights=[];for(let i=0;i<12;i++){const light=new THREE.PointLight(0xffffff,0,1,2);light.visible=false;this.group.add(light);this._lights.push(light);}
+  this._sourceLights=this.nativeData.lights.map(light=>({...light,position:nativePosition(light.position),rgb:colorRGB(light.color)}));
+ }
+ _nativeGeometry(){
+  const data=this.nativeData,buckets=new Map(),matrix=new THREE.Matrix4();
+  const geometries=this.nativePrimitives=[new THREE.BoxGeometry(1,1,1),new THREE.CylinderGeometry(.5,.5,1,16,1),new THREE.SphereGeometry(.5,16,12)];
+  for(const geometry of geometries)this._geometries.add(geometry);
+  for(const record of data.shapes){
+   const [type,finish,,,,sx,sy,sz]=record;if(type===3||record[13]===false||!geometries[type]||sx<=0||sy<=0||sz<=0)continue;
+   const room=this.rooms[record[12]],parent=room?.group||this.group,key=`${record[12]}:${type}:${finish}`;
+   if(!buckets.has(key))buckets.set(key,{parent,room,type,finish,records:[]});buckets.get(key).records.push(record);
+  }
+  this.renderedNativeShapes=0;
+  for(const bucket of buckets.values()){
+   const mesh=new THREE.InstancedMesh(geometries[bucket.type],this.nativePalette[bucket.finish],bucket.records.length);mesh.name=`Native primitives ${bucket.type}/${bucket.finish}`;
+   bucket.records.forEach((record,index)=>{
+    const position=nativePosition(record.slice(2,5)).sub(bucket.room?.center||ZERO),scale=new THREE.Vector3(record[5],record[7],record[6]).multiplyScalar(.01);
+    matrix.compose(position,nativeQuaternion(record[8],record[9],record[10]),scale);mesh.setMatrixAt(index,matrix);
+   });
+   mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();bucket.parent.add(mesh);this.renderedNativeShapes+=bucket.records.length;
+  }
+  this._nativeMeshes=data.meshes.map(raw=>{const room=this.rooms[raw.room];return this._nativeMesh(raw,room?.group||this.group,room?.center||ZERO);});
+  for(const raw of data.texts)this._nativeText(raw);
+ }
+ _nativeMesh(raw,parent=this.group,origin=ZERO){
+  // Collision and rendering share the native buffers. Converting the object
+  // matrix instead of millions of vertices avoids another terrain-sized copy.
+  const source=raw.positionArray||Float32Array.from(raw.vertices.flat()),indices=raw.indexArray||Uint32Array.from(raw.indices);
+  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(source,3));geometry.setIndex(new THREE.BufferAttribute(indices,1));
+  const uv=raw.uvArray||Float32Array.from(raw.uv?.flat()||[]),colors=raw.colorArray||Float32Array.from(raw.colors?.flat()||[]),vertices=source.length/3;
+  if(uv.length===vertices*2)geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+  const hasColors=colors.length===vertices*4||colors.length===vertices*3;
+  if(hasColors)geometry.setAttribute('color',new THREE.BufferAttribute(colors,colors.length/vertices));
+  geometry.computeVertexNormals();geometry.computeBoundingSphere();this._geometries.add(geometry);
+  const textureKey=raw.texture?.split('/').at(-1)?.split('.')[0],sky=typeof document!=='undefined'?nativeSkyMaterial(textureKey,this.venue):null;
+  let material=sky;
+  if(sky)this._capturedSky=true;
+  else if(textureKey&&TEXTURES[textureKey]&&typeof document!=='undefined'){
+   this._nativeTextureCache??=new Map();let texture=this._nativeTextureCache.get(`mesh:${textureKey}`);
+   if(!texture){texture=new THREE.TextureLoader().load(TEXTURES[textureKey]);texture.colorSpace=THREE.SRGBColorSpace;texture.flipY=false;this.textures.add(texture);this._nativeTextureCache.set(`mesh:${textureKey}`,texture);}
+   material=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide,toneMapped:false});
+  }else{
+   const water=/Water|Creek/i.test(raw.material||'');
+   material=new THREE.MeshStandardMaterial({color:hasColors?0xffffff:colorRGB(raw.color),roughness:water?.16:.85,side:THREE.DoubleSide,vertexColors:hasColors,transparent:water,opacity:water?.84:1,depthWrite:!water});
+  }
+  this.materials.set(`native-mesh-${this.materials.size}`,material);
+  const mesh=new THREE.Mesh(geometry,material);mesh.name=raw.tag||textureKey||'Native procedural surface';mesh.visible=raw.visible!==false;mesh.userData.nativeSource=raw;
+  // Three.js reverses front-face winding for a reflected object transform.
+  mesh.matrix.set(.01,0,0,-origin.x,0,0,.01,-origin.y,0,.01,0,-origin.z,0,0,0,1);mesh.matrix.decompose(mesh.position,mesh.quaternion,mesh.scale);mesh.matrixAutoUpdate=false;
+  if(sky){mesh.renderOrder=-100;mesh.frustumCulled=false;}
+  parent.add(mesh);return mesh;
+ }
+ _nativeText(raw,parent,origin){
+  if(typeof document==='undefined')return;
+  const lines=String(raw.text).split('\n'),canvas=document.createElement('canvas'),context=canvas.getContext('2d');context.font='600 72px Arial,sans-serif';
+  const width=Math.min(4096,Math.max(64,...lines.map(line=>context.measureText(line).width+12))),lineHeight=86;canvas.width=Math.ceil(width);canvas.height=lines.length*lineHeight;
+  context.font='600 72px Arial,sans-serif';context.textAlign='center';context.textBaseline='middle';context.fillStyle=`rgb(${raw.color.join(',')})`;lines.forEach((line,index)=>context.fillText(line,width/2,lineHeight*(index+.5)));
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;this.textures.add(texture);
+  const material=new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});this.materials.set(`native-text-${this.materials.size}`,material);
+  const height=raw.height/100*lines.length,geometry=new THREE.PlaneGeometry(height*canvas.width/canvas.height,height);this._geometries.add(geometry);
+  const mesh=new THREE.Mesh(geometry,material),room=this.rooms[raw.room];mesh.position.copy(nativePosition(raw.position).sub(origin||(!parent&&room?.center)||ZERO));mesh.quaternion.copy(nativeQuaternion(...(raw.rotation||[0,raw.yaw,0]))).multiply(new THREE.Quaternion().setFromAxisAngle(UP,Math.PI/2));(parent||room?.group||this.group).add(mesh);return mesh;
+ }
+ _nativeDoors(){
+  const stations=new Map(this.nativeData.stations.filter(s=>s.kind===1).map(s=>[s.edge,s]));
+  this.nativeData.passages.forEach((raw,id)=>{
+   const path=raw.path.map(p=>nativePosition(p)),sample=samplePassage(path,raw.gateDepth/100),station=stations.get(id),pos=station?nativePosition(station.position):sample.position;
+   const direction=sample.direction.clone().setY(0).normalize(),quaternion=new THREE.Quaternion().setFromAxisAngle(UP,Math.atan2(direction.x,direction.z));
+   const width=((raw.widths?.[sample.segment]??raw.width)*2)/100,opened=!station||this.nativeData.openEdges?.includes(id);
+   const door={...raw,id,path,A:path[0].clone(),B:path.at(-1).clone(),pos,width,height:2.8,quaternion,axis:Math.abs(direction.x)>Math.abs(direction.z)?'x':'z',cost:station?.price??0,opened:!!opened,openedAt:opened?-Infinity:null,slide:opened?1:0,collider:{enabled:!opened}};
+   this.doors.push(door);
+   const group=new THREE.Group();group.name=`Native passage ${id}`;this.group.add(group);door.group=group;
+   if(station){
+    const item={id:station.id,type:'door',doorId:id,roomId:station.room,a:raw.a,b:raw.b,pos:pos.clone(),usePosition:nativePosition(station.use),stationPosition:pos.clone(),forward:unitDirection(station.forward),label:station.label,cost:station.price,opened:!!opened,door,colliders:[door.collider],nativeItem:station.item};door.interactable=item;this.interactables.push(item);
+    if(station.art){item.nativeArt=buildNativeStationArt(this,station,item);item.model=item.nativeArt.root;this._stationArt.push(item.nativeArt);return;}
+    const gate=new THREE.Group();gate.position.copy(pos);gate.quaternion.copy(quaternion);group.add(gate);door.mesh=gate;
+    const builder=this._builder(null,gate),shutter=station.item==='Shutter',barrier=station.item==='Barricade';
+    if(shutter){builder.box('steel',0,1.35,0,width-.08,2.7,.12);for(let y=.15;y<2.65;y+=.16)builder.box('coal',0,y,.07,width-.10,.025,.025);}
+    else if(barrier){for(let y=.45;y<2.7;y+=.62)builder.box('wood',0,y,0,width,.17,.15);for(const side of [-1,1])builder.box('walnut',side*width*.38,1.3,0,.14,2.6,.2);}
+    else {builder.box('steel',0,1.35,0,width-.08,2.7,.14);builder.box('coal',0,1.78,.075,width*.7,.6,.02);builder.box('brass',width*.3,1.05,.12,.08,.4,.06);}
+    builder.finish();
+   }
+  });
+  const queue=[this.startingRoom];this.rooms[this.startingRoom].depth=0;
+  for(let i=0;i<queue.length;i++)for(const door of this.doors){const next=door.a===queue[i]?door.b:door.b===queue[i]?door.a:-1;if(next>=0&&this.rooms[next].depth===Infinity){this.rooms[next].depth=this.rooms[queue[i]].depth+1;queue.push(next);}}
+  this.layout.order=queue;
+ }
+ _mount(room){return this._nativeMount||super._mount(room);}
+ _nativeStations(){
+  for(const raw of this.nativeData.stations){
+   if(raw.kind===1)continue;
+   const room=this.rooms[raw.room];if(!room)throw new Error(`Native station ${raw.id} references an absent room.`);
+   const type=raw.kind===2?'power':raw.kind===3?'weapon':raw.kind===4?'box':raw.kind===5?'perk':raw.kind===6?'pack':raw.kind===7?(PANEL_TYPES[raw.edge]||'device'):ATLAS.has(this.venue)&&['Mirror','Lift','Train','Transit','LookingGlass','PassengerLift','RapidService'].some(name=>raw.item.includes(name))?'transit':'device';
+   const stationPosition=nativePosition(raw.position),forward=unitDirection(raw.forward),local=stationPosition.clone().sub(room.center),perk=PERKS.find(p=>p.id===raw.item);
+   this._nativeMount={x:local.x,y:local.y,z:local.z,yaw:Math.atan2(forward.x,forward.z),front:forward};room.mountCount++;
+   const before=this.colliders.length;
+   const item=super._station(room,type,raw.label,raw.price,{id:raw.id,nativeKind:raw.kind,nativeItem:raw.item,nativeEdge:raw.edge,panelKind:raw.kind===7?raw.edge:undefined,stock:raw.stock??0,questIndex:raw.kind===7&&raw.edge<=2?raw.edge:undefined,weaponId:raw.kind===3?raw.item:undefined,perkId:raw.kind===5?raw.item:undefined,color:perk?Number.parseInt(perk.color.slice(1),16):0x8cb6c4,trapKind:TRAP_NAMES[raw.edge],cooldown:0,requiresPower:raw.kind===8&&ATLAS.has(this.venue)&&this.venue!=='Inbetween'});
+   item.stationPosition=stationPosition;item.forward=forward;item.usePosition=nativePosition(raw.use);item.pos.copy(nativePosition(raw.approach));item.pos.y-=1;
+   item.colliders=this.colliders.slice(before);
+   for(const collider of item.colliders){collider.min.y+=local.y;collider.max.y+=local.y;}
+   if(raw.art){item.model.removeFromParent();for(const collider of item.colliders)collider.enabled=false;item.colliders=[];item.nativeArt=buildNativeStationArt(this,raw,item);item.model=item.nativeArt.root;this._stationArt.push(item.nativeArt);}
+   this._nativeMount=null;
+  }
+ }
+ _nativeZiplines(){
+  for(const [index,line] of (this.nativeData.ziplines||[]).entries())for(let end=0;end<2;end++){
+   const foot=nativePosition(line.feet[end]);this.interactables.push({id:`zipline-${index}-${end}`,type:'zipline',socket:index*2+end,roomId:line.areas[end],pos:foot,usePosition:foot.clone().add(new THREE.Vector3(0,1.68,0)),label:`Ride zipline to ${line.names[1-end]}`,cost:0,zipline:line});
+  }
+ }
+ _refreshClosures(){
+  for(const closure of this.nativeData.trailClosures||[]){const closed=!(this.rooms[closure.a]?.opened&&this.rooms[closure.b]?.opened);for(const index of closure.meshes){const raw=this.nativeData.meshes[index],mesh=this._nativeMeshes[index];if(raw)raw.enabled=closed;if(mesh)mesh.visible=closed&&raw.visible!==false;}}
+ }
+ _openPublicRoutes(){let changed=true;while(changed){changed=false;for(const door of this.doors)if(door.opened){const a=this.rooms[door.a],b=this.rooms[door.b];if(a.opened!==b.opened){a.opened=b.opened=true;changed=true;}}}}
+ groundY(x,z,nearY=0,maxStep=.45){return this.physics.groundY(x,z,nearY,maxStep);}
+ canMove(x,z,feet,radius=.32,height=1.76){return this.physics.canMove(x,z,feet,radius,height);}
+ _blocked(x,z,feet,radius=.32){return this.physics?this.physics._blocked(x,z,feet,radius,1.76):false;}
+ raycastDistance(origin,direction,maxDistance=Infinity,ignoreReferences){return this.physics.raycastDistance(origin,direction,maxDistance,ignoreReferences);}
+ roomAt(position){return this.physics.roomAt(position);}
+ path(from,to){return this.physics.path(from,to);}
+ unlock(id){
+  const door=this.doors.find(d=>d.id===id||d.interactable?.id===id);if(!door||door.opened||!this.rooms[door.a].opened&&!this.rooms[door.b].opened)return false;
+  const open=gate=>{gate.opened=true;gate.openedAt=this._time||0;if(gate.interactable)gate.interactable.opened=true;else gate.collider.enabled=false;};
+  open(door);this.rooms[door.a].opened=this.rooms[door.b].opened=true;this._openPublicRoutes();
+  if(this.venue==='Mall'||this.venue==='Nature')for(const gate of this.doors)if(!gate.opened&&this.rooms[gate.a].opened&&this.rooms[gate.b].opened)open(gate);
+  this._refreshClosures();this._openedRevision++;this._refreshSpawns();this._refreshTransit();return true;
+ }
+ _refreshSpawns(){
+  this.spawnPoints=[];
+  for(const entrance of this.nativeData.entrances){if(!this.rooms[entrance.room]?.opened)continue;const position=nativePosition(entrance.exit);position.y-=.9;const floor=this.groundY(position.x,position.z,position.y);if(Number.isFinite(floor)){position.y=floor;if(this.canMove(position.x,position.z,position.y,.32))this.spawnPoints.push(position);}}
+  if(!this.spawnPoints.length)for(const interior of this.nativeData.interiors){if(!this.rooms[interior.room]?.opened)continue;for(const node of interior.nodes){const position=nativePosition(node);position.y=this.groundY(position.x,position.z,position.y);if(Number.isFinite(position.y)&&this.canMove(position.x,position.z,position.y,.32))this.spawnPoints.push(position);}}
+  if(!this.spawnPoints.length)this.spawnPoints.push(this.spawn.clone());
+ }
+ _refreshTransit(){
+  const all=this.interactables.filter(i=>i.type==='transit'),open=all.filter(i=>this.rooms[i.roomId].opened);
+  for(const item of all){item.target=item.targetRoom=item.destination=item.destinationLabel=null;const index=open.indexOf(item);if(index<0||open.length<2)continue;const step=this.venue==='Inbetween'?1+((this.nativeSeed+this.shiftPhase)>>>0)%(open.length-1):1;const dest=open[(index+step)%open.length];item.target=dest.pos.clone();item.targetRoom=dest.roomId;item.destination=dest;item.destinationLabel=this.rooms[dest.roomId].name;}
+ }
+ dispose(){for(const art of this._stationArt||[])art.dispose?.();for(const extra of this._nativeExtras||[])extra.userData.dispose?.();super.dispose();}
+ update(dt,time,position){
+  this._tick+=dt;this._time=time;
+  for(const art of this._stationArt)art.update(dt,time);
+  for(const door of this.doors){if(!door.mesh)continue;door.slide=THREE.MathUtils.smoothstep(door.opened?time-door.openedAt:0,0,.9);door.mesh.position.y=door.pos.y+door.slide*2.46;door.mesh.visible=door.slide<1;door.collider.enabled=door.slide<=.88;}
+  for(const item of this.interactables){if(item.cooldown>0)item.cooldown=Math.max(0,item.cooldown-dt);if(item.activeTime>0){item.activeTime-=dt;if(item.activeTime<=0)item.active=false;}}
+  if(this._tick<.25)return;this._tick=0;
+  const current=this.roomAt(position);if(current)current.visited=true;
+  for(const room of this.rooms){const dx=Math.max(0,Math.abs(position.x-room.center.x)-room.w/2),dz=Math.max(0,Math.abs(position.z-room.center.z)-room.d/2),dy=Math.max(0,Math.abs(position.y-room.center.y)-room.height);room.group.visible=dx*dx+dz*dz<110*110&&dy<28||room.id===current?.id;}
+  for(const door of this.doors)door.group.visible=this.rooms[door.a].group.visible||this.rooms[door.b].group.visible;
+  const lights=this._sourceLights.filter(light=>!this.rooms[light.room]||this.rooms[light.room].group.visible).map(light=>({light,distance:light.position.distanceToSquared(position)})).filter(entry=>entry.distance<(entry.light.reach/100+18)**2).sort((a,b)=>a.distance-b.distance);
+  this._lights.forEach((light,index)=>{const source=lights[index]?.light;light.visible=!!source;if(source){light.position.copy(source.position);light.color.copy(source.rgb);light.intensity=source.intensity;light.distance=source.reach/100;}});
+ }
+}

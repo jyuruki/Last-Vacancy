@@ -1,0 +1,292 @@
+LAST VACANCY — BROWSER PORT
+
+Original Last Vacancy game data and art supplied by its creator.
+This browser port converts original weapon FBX files to glTF, original textures to browser formats, and original mastered recordings to MP3. No new music or sound synthesis.
+
+
+LAST VACANCY — ARSENAL ART
+
+Ultimate Guns Pack by Quaternius, released under Creative Commons CC0 1.0.
+https://quaternius.com/packs/ultimategun.html
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The Room Sweeper, Switchboard, Bellringer, Triplicate, Night Porter,
+Lookout, Twin Pines and Wake-Up Call use adapted meshes. The game adds
+grip pivots, edge treatment, brushed finishes, wood grain, tuned material
+sets, and details on the Night Porter and Twin Pines.
+
+Neon Comet, Keypunch and Storm Dial were modeled specifically for Last
+Vacancy. Each has a world model, a first-person frame, a moving assembly,
+and original enamel and illuminated finishes for its base and Pack forms.
+
+
+LAST VACANCY — RECORDING CREDITS
+
+These effects come from the following publicly available sound libraries.
+The editable Unreal project includes mastered clips in AudioCredits/SourceAudio.
+AudioCredits/ReportSession contains trimmed close and field takes, mechanical
+excerpts and the measured room responses used for the 0.4 reports.
+AudioCredits/OriginalReports preserves the 0.3 source archive.
+
+Gunshot Sounds — Vincent Sevedge (Tabasco), copyright 2009
+https://opengameart.org/content/gunshot-sounds
+The package's copyright notice specifies Creative Commons Attribution 3.0
+Unported. https://creativecommons.org/licenses/by/3.0/
+The 0.3 source archive includes cz.wav, mosin.wav, shotty.wav and sks.wav.
+
+Gun reload sounds — SpringySpringo
+https://opengameart.org/content/gun-reload-sounds
+CC0 1.0. Airsoft recordings of pistol, rifle and shotgun handling contributed
+Reload, ReloadLong and Pump, and the action layers mixed into the 0.4 reports.
+
+Zombie / Skeleton / Monster Voice Effects — ArcadeParty
+https://opengameart.org/content/zombie-skeleton-monster-voice-effects
+CC0 1.0. Nonfatal hit reactions use three performances from this collection.
+
+Undead Moans by AntumDeluge
+https://opengameart.org/content/undead-moans
+CC0 1.0. Performed undead-1 through undead-4 supply four distant calls.
+
+16 Monster Growls by StarNinjas
+https://opengameart.org/content/16-monster-growls
+https://opengameart.org/users/starninjas
+CC0 1.0. Mouth recordings 2 through 8 and 11 supply close rasps, distant
+calls and two attack grunts.
+
+Zombies Sound Pack by artisticdude for Summoning Wars
+https://opengameart.org/content/zombies-sound-pack
+CC0 1.0. Performed samples 1, 3, 6, 10, 13, 15 and 17 through 20 supply
+pursuit, close snarls and attack calls. All three new collections were
+trimmed, equalized and level matched. SourceAudio includes each of the
+22 game-ready mono clips. CC0 terms are available at
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Equipment Clicks II — LFA
+https://opengameart.org/content/equipment-clicks-ii
+CC0 1.0. A short excerpt from equipmentclicks.wav provides the empty click.
+
+100 CC0 SFX and 100 CC0 SFX #2 — rubberduck
+https://opengameart.org/node/85570
+https://opengameart.org/content/100-cc0-sfx-2
+CC0 1.0. Sources include recorded door opening, a wooden box, switch,
+machinery, bell, gong, impacts and footsteps.
+The hit_02 through hit_04 recordings supply the zombie contact sounds.
+The sfx100v2_metal_hit_02 recording supplies the ringing hard-surface hit.
+The motel service telephone rings with repeated strikes from bell_02.
+The ferry washdown valve uses an excerpt of sfx100v2_loop_water_02.
+
+The Free Firearm Sound Library — Ben Jaszczak, Brian Nelson, Kevin Heras
+and Matthew Nanney. Creative Commons CC0 1.0.
+https://opengameart.org/content/the-free-firearm-sound-library
+Two performances were extracted for each fictional gun. Near and middle-distance
+microphone takes were aligned, pitched, equalized and mixed with the mechanical track.
+Desk Clerk      A_42P / A_34P           Roadmaster      D_32P / D_24P
+Room Sweeper    O_21P / O_17P           Switchboard     P_30P / P_16P
+Bellringer      V_27P / V_22P           Triplicate      I_22P / I_17P
+Night Porter    C_28P / C_31P           Lookout         B_24P / B_16P
+Twin Pines      N_30P / N_26P           Wake-Up Call    G_31P / G_20P
+
+Gunshots — kurt. Creative Commons CC0 1.0.
+https://opengameart.org/content/gunshots
+The Black Powder.wav recording supplies a filtered low-frequency layer to
+Room Sweeper, Bellringer, Night Porter and Twin Pines.
+
+Open Acoustic Impulse Response Library, University of York AudioLab, Dr Damian T. Murphy.
+Terry's Typing Room and Terry's Factory Warehouse. Creative Commons Attribution 4.0.
+https://webfiles.york.ac.uk/OPENAIR/IRs/terrys-typing-room/
+https://webfiles.york.ac.uk/OPENAIR/IRs/terrys-factory-warehouse/
+https://creativecommons.org/licenses/by/4.0/
+The measured stereo responses were trimmed, resampled and convolved with each
+report to create reflections for enclosed rooms and tall or broad interiors.
+
+202 More Sound Effects — OwlishMedia
+https://opengameart.org/content/202-more-sound-effects
+CC0 1.0. Drink_02.wav and Money_01.wav supply the drink and purchase sounds.
+Cloth_05.wav was trimmed and gain-adjusted for the quick knife sleeve movement.
+
+CC0 dedication and legal text: https://creativecommons.org/publicdomain/zero/1.0/
+Clips were trimmed, gain-adjusted and converted to PCM for the game.
+
+Neon Comet, Keypunch and Storm Dial use rubberduck's recorded springs,
+metal strikes, bells, gongs and machinery, layered with low-band excerpts
+from the credited firearm recordings. Every Pack-a-Punch report has two
+new edits combining its original source with pitched metal or spring
+attacks, resonant strikes and delayed transients. The enclosed-space
+returns use the credited York AudioLab impulse responses. BloomHit,
+BladeClang and the original 0.7 RelaySnap used the same CC0 recordings by rubberduck.
+
+0.8 recording session
+
+All new sound in this update is edited from external recordings. The Mystery
+Box plays a short excerpt of xkeril performing a melody on a public vibraphone.
+The Pack machine rolls with an 8 mm movie camera and resolves to djm62's
+arpeggio performed on a Welmar upright piano. Both jingles retain the
+players' original notes and phrasing. Each plays once per paid activation.
+
+Short vibraphone melody — xkeril, Freesound 753345, CC0 1.0.
+https://freesound.org/people/xkeril/sounds/753345/
+successarpeggio.flac — djm62, Freesound 318968, CC0 1.0.
+https://freesound.org/people/djm62/sounds/318968/
+Super 8mm Film Camera Rolling and Stop — bmacphail, Freesound 569532, CC0 1.0.
+https://freesound.org/people/bmacphail/sounds/569532/
+Floor Tom.aif — timgosden, Freesound 58899, CC0 1.0.
+https://freesound.org/people/timgosden/sounds/58899/
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The Storm Dial and Party Circuit use the Highwood floor tom, quiet film-camera
+gearing and a damped vibraphone strike. Its arc contact uses the same recorded
+drum and bar. Other Pack shots keep their individual credited firearm and
+mechanism takes, mixed with a shorter, darker recorded resonance and the
+measured York room responses. Box wood comes from rubberduck's recorded
+wooden lid. No oscillator, procedural noise or generated music was used.
+
+The editable project's AudioCredits/Session080 contains the four source
+recordings obtained from Freesound's high-quality previews. AudioCredits/
+SourceAudio contains their edited game cues. Future additions should record
+the external source URL, author, license and edits alongside the sound.
+
+0.11.1 pursuit and quick-knife recordings
+
+Zombie Voice - Growl by PhatPhrogStudio plays on close approaches.
+https://pixabay.com/sound-effects/horror-zombie-voice-growl-477834/
+Zombie Voice - Idle Moans 2 - No AI by PhatPhrogStudio plays farther away.
+https://pixabay.com/sound-effects/horror-zombie-voice-idle-moans-2-no-ai-479321/
+HTF Head or Body Rips Apart by RAGECore29 plays on a quick-knife sever.
+https://pixabay.com/sound-effects/horror-htf-head-or-body-rips-apart-481466/
+
+The three recordings were downloaded from the listed creator pages under the
+Pixabay Content License. For the in-game mix they were converted to mono,
+trimmed at the ends and level-matched. https://pixabay.com/service/license-summary/
+
+0.12.0 Nuke pickup
+
+BOOM. by DRAGON-STUDIO
+https://pixabay.com/sound-effects/film-special-effects-boom-425459/
+
+The stereo recording plays once per Nuke pickup. The game uses the full take at
+a reduced level under the Pixabay Content License.
+https://pixabay.com/service/license-summary/
+
+Game Blaster Shot by Universfield. Pixabay asset 635112, https://pixabay.com/sound-effects/game-blaster-shot-635112/ . Download supplied by the player, https://cdn.pixabay.com/download/audio/2026/11/11/audio_1eb859860a.mp3?filename=universfield-game-blaster-shot-635112.mp3 . Pixabay Content License, https://pixabay.com/service/license-summary/ . The Neon Comet dry, alternate, indoor and upgraded reports are edits of this recording.
+
+0.14.0 weapon and interface recordings
+
+Bellringer — Single Pistol Gunshot 3.3 by freesound_community
+https://pixabay.com/sound-effects/single-pistol-gunshot-33-37187/
+Storm Dial — Electric Discharge by DRAGON-STUDIO
+https://pixabay.com/sound-effects/electric-discharge-386160/
+Lookout — Sniper Rifle by freesound_community
+https://pixabay.com/sound-effects/sniper-rifle-5989/
+Roadmaster — Ak74 Sound Effect by Sovetsky_Rastov72
+https://pixabay.com/sound-effects/ak74-sound-effect-351437/
+Twin Pines and Room Sweeper — Shotgun Blast by Universfield
+https://pixabay.com/sound-effects/shotgun-blast-352038/
+Neon Comet — Game Blaster Shot by Universfield
+https://pixabay.com/sound-effects/game-blaster-shot-635112/
+
+These six creator recordings were supplied under the Pixabay Content License.
+https://pixabay.com/service/license-summary/
+Both standard trigger takes use the full recording, its original channels and fixed pitch.
+The environmental returns use delayed copies. Upgraded shots layer in metal or gong
+recordings by rubberduck. Menu focus, confirm, back and notification use excerpts of
+switch_01, key_open_01, switch_02 and bell_02 from rubberduck’s 100 CC0 SFX.
+https://opengameart.org/node/85570
+
+Lodestar, Return Ticket, Switch Witch, Last Light, Surveyor, Toll Collector, Broken
+Mirror and Marsh Orchid use original edits of rubberduck's 100 CC0 SFX recordings
+from https://opengameart.org/node/85570. Primary sources by instrument are gong_01
+and slam_02, spring_09 and switch_01, machine_03 and bell_03, metal_10 and gong_02,
+tools_03 and glass_02, pot_02 and key_open_02, glass_04 and spring_09, and splash_02
+and plop_02 respectively. Upgrade variations also use spring_03. Room and hall
+reflections use the same measured impulses credited in ReportSession.
+
+Wonder reports and field impacts
+
+Pixabay lists these nine effects under freesound_community. The recordings used in the game came from the original artists on Freesound. Each recording is CC0 1.0. The source file hashes and unedited MP3s are in AudioCredits/WonderSession.
+
+Lodestar — Implosion by mango777
+https://pixabay.com/sound-effects/film-special-effects-implosion-63443/
+https://freesound.org/people/mango777/sounds/548437/
+
+Return Ticket — Time warp effect by chinomaker
+https://pixabay.com/sound-effects/film-special-effects-time-warp-effect-83543/
+https://freesound.org/people/chinomaker/sounds/324644/
+
+Switch Witch — Sonar by hth2000
+https://pixabay.com/sound-effects/film-special-effects-sonar-89448/
+https://freesound.org/people/hth2000/sounds/166701/
+
+Last Light — Starship rail gun charge by LPHypeR
+https://pixabay.com/sound-effects/film-special-effects-starship-rail-gun-charge-35904/
+https://freesound.org/people/LPHypeR/sounds/577604/
+
+Surveyor — Force Field by humanoide9000
+https://pixabay.com/sound-effects/film-special-effects-force-field-14688/
+https://freesound.org/people/humanoide9000/sounds/422245/
+
+Toll Collector — TOLLING BELL by SamuelGremaud
+https://pixabay.com/sound-effects/film-special-effects-tolling-bell-68704/
+https://freesound.org/people/SamuelGremaud/sounds/454855/
+
+Broken Mirror — iceSpell by Relenzo2
+https://pixabay.com/sound-effects/film-special-effects-icespell-89677/
+https://freesound.org/people/Relenzo2/sounds/160420/
+
+Marsh Orchid — SFX_gross-guts-slime-goo by Perel
+https://pixabay.com/sound-effects/household-sfx-gross-guts-slime-goo-33112/
+https://freesound.org/people/Perel/sounds/222363/
+
+Keypunch — Knife throw by Gingie
+https://pixabay.com/sound-effects/film-special-effects-knife-throw-88751/
+https://freesound.org/people/Gingie/sounds/181679/
+
+The reports combine cuts of the selected recordings. Lower octaves, reversed tails, stereo replies and different layers distinguish the upgraded guns. The spatial responses use separate excerpts for the eight field weapons. Lodestar, Last Light, Toll Collector and Marsh Orchid also use the low-frequency Black Powder take by kurt credited above. Room and hall returns use the credited University of York responses.
+
+Twin Pines and Room Sweeper remove 325 ms of quiet lead-in from Universfield’s Shotgun Blast. The stereo PCM from that point to the end is the full original blast. Upgraded shots retain their recorded metal accent.
+https://pixabay.com/sound-effects/shotgun-blast-352038/
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Knife contact — Hit Flesh 02 by u_xjrmmgxfru, Pixabay sound 266309.
+https://pixabay.com/sound-effects/film-special-effects-hit-flesh-02-266309/
+https://pixabay.com/service/license-summary/
+The recording was obtained from Suroi’s public game assets. Its audio credits identify hand_saw_hit_2 as Hit Flesh 02 by the same creator. The contact cue uses the full stereo recording decoded to PCM.
+https://github.com/HasangerGames/suroi/blob/760833f79226aadb9d44f83f2276efef81610bdf/client/public/audio/credits.txt
+https://github.com/HasangerGames/suroi/blob/760833f79226aadb9d44f83f2276efef81610bdf/client/public/audio/game/shared/hits/hand_saw_hit_2.mp3
+
+TIMBERLINE RESERVE FIELD RECORDINGS
+Ambient Bird Sounds by isaiah658. CC0. Used as a quiet forest loop.
+https://opengameart.org/content/ambient-bird-sounds
+Park ambiences by Thimras. CC0. An excerpt of the small river recording plays beside the falls.
+https://opengameart.org/content/park-ambiences
+Recordings have been trimmed, crossfaded and resampled to 32 kHz.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+TERMINAL ZERO RAILWAY RECORDINGS
+RailChime - Kyakusha-chime, recorded aboard the Daisen express circa 1998 by My SEIN. Released worldwide into the public domain by the recordist. Trimmed and converted to PCM.
+https://commons.wikimedia.org/wiki/File:Kyakusha-chime.ogg
+RailBrake - E231Deceleration, E217, 2011. CC0 1.0. Excerpt from a Japanese E231 train braking, converted to PCM.
+https://commons.wikimedia.org/wiki/File:E231Deceleration.ogg
+https://creativecommons.org/publicdomain/zero/1.0/
+
+
+RailChime - Kyakusha-chime, recorded aboard the Daisen express circa 1998 by My SEIN. Released worldwide into the public domain by the recordist. Trimmed and converted to PCM.
+https://commons.wikimedia.org/wiki/File:Kyakusha-chime.ogg
+RailBrake - E231Deceleration, E217, 2011. CC0 1.0. Excerpt from a Japanese E231 train braking, converted to PCM.
+https://commons.wikimedia.org/wiki/File:E231Deceleration.ogg
+https://creativecommons.org/publicdomain/zero/1.0/
+
+
+LAST VACANCY — ENVIRONMENT ART
+
+Service sedan adapted from Car Kit 3.1 by Kenney, licensed under CC0 1.0 Universal. We combined the original body and four wheel meshes and scaled it to the garage repair lift.
+https://opengameart.org/content/car-kit
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The Night Owl, Sundown Service, Blue Ribbon and Western enamel signs use original generated artwork. Editable textures and production notes are in ArtSource/Signs. The Starlite jukebox, ticket counter, work bays, upper galleries, partitions and circulation geometry were built for Last Vacancy.
+
+Blackwater Ferry Terminal, its vessel, pilot chart, postal map, electrical schematic and harbor panorama were created for Last Vacancy. The Orison Island travel poster uses original AI-generated artwork. The editable art is in ArtSource/Ferry.
+
+Palm Court Galleria uses original artwork for its dusk panorama and storefront displays. The source textures and Unreal import script are in ArtSource/Mall.
+
+The Palm Court midday panorama, Timberline mountain horizon, trail textures and park sign are original generated game art. The editable textures, art briefs, and terrain and water material import script are in ArtSource/Nature and ArtSource/Mall. The physical shops, woodland trails, trees, falls and mountains were modeled for Last Vacancy.
+

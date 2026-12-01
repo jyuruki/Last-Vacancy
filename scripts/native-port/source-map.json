@@ -1,0 +1,19 @@
+{
+  "MotelCoreArt.cpp":"MotelRoom.cpp",
+  "MotelDestinationHeightsPlan.cpp":"MotelDestinationHeights.cpp",
+  "MotelDestinationHeightArt.cpp":"MotelDestinationHeights.cpp",
+  "MotelPrints.cpp":"MotelFerryArt.cpp",
+  "MotelOpening.cpp":"MotelMapRoutes.cpp",
+  "MotelExpeditionStations.cpp":"MotelExpeditionWorld.cpp",
+  "MotelFerryAreaArt.cpp":"MotelFerryArt.cpp",
+  "MotelCanFurnish.cpp":"MotelLegacyPaths.cpp",
+  "MotelStations.cpp":"MotelAnnex.cpp",
+  "MotelAtlasStations.cpp":"MotelAtlasTransit.cpp",
+  "MotelVenueStations.cpp":"MotelVenueDevices.cpp",
+  "MotelNatureRocks.cpp":"MotelNatureBoulders.cpp",
+  "MotelFacilities.cpp":"MotelBoxSites.cpp",
+  "MotelPassageArt.cpp":"MotelPassage.cpp",
+  "MotelSkyArt.cpp":"MotelDestinationSky.cpp",
+  "MotelStationArt.cpp":"MotelStation.cpp",
+  "MotelLandmarkArt.cpp":"MotelLandmarks.cpp"
+}
