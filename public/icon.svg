@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Last Vacancy</title>
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#253b36"/>
+      <stop offset="1" stop-color="#0b1718"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#ead5a8"/>
+      <stop offset="1" stop-color="#a87c48"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#night)"/>
+  <path d="M402 98 512 208V512H252L116 408Z" fill="#061011" opacity=".24"/>
+  <rect x="112" y="92" width="288" height="328" rx="21" fill="#152624" stroke="url(#brass)" stroke-width="8"/>
+  <rect x="129" y="110" width="254" height="292" rx="7" fill="none" stroke="#b99965" stroke-width="1.5" opacity=".44"/>
+  <path d="M168 176V332H239M267 176 309 332 352 176" fill="none" stroke="#e5cfa5" stroke-width="24" stroke-linejoin="miter"/>
+  <path d="M168 365H352" stroke="#a48758" stroke-width="3"/>
+  <path d="M211 135H301" stroke="#b99965" stroke-width="4"/>
+  <circle cx="368" cy="135" r="5" fill="#d77a58"/>
+</svg>

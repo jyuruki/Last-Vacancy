@@ -1,0 +1,735 @@
+{
+  "format": "last-vacancy-source-provenance-v1",
+  "nativeProjectVersion": "0.24.0",
+  "nativeEngineVersion": "5.7.4",
+  "inputs": [
+    {
+      "generated": "generated/MotelArchitecture.cpp",
+      "input": "Source/MotelNight/MotelArchitecture.cpp",
+      "inputSha256": "dc2e6579e85e1bb72b2b587435516f7d81586764ab6ce99f7ed31ec90ea2c638",
+      "generatedSha256": "bc1c6f4927961f548a16794818d02ce18736077d8b1c65fb4a1f1caf62987193",
+      "inputBytes": 16359,
+      "generatedBytes": 16011
+    },
+    {
+      "generated": "generated/MotelAtlas.h",
+      "input": "Source/MotelNight/MotelAtlas.h",
+      "inputSha256": "dcf6d1d41e2a053245cd4d77d5659f6fc4427926f13cd4dbb5d41919be6b96ec",
+      "generatedSha256": "36943df67e745a5ae699b7291060ec7a6ef69a3f2fbdd95165062773ead60255",
+      "inputBytes": 625,
+      "generatedBytes": 608
+    },
+    {
+      "generated": "generated/MotelAtlasArt.cpp",
+      "input": "Source/MotelNight/MotelAtlasArt.cpp",
+      "inputSha256": "eb6cf1c430aae6d0cfc0e788ed3204066f41adae558c5bd257af31a6e523e446",
+      "generatedSha256": "87675c059a01bed736620defbe83f2f5ac3d2f3db07ed4baef2331285e7bb5e2",
+      "inputBytes": 17350,
+      "generatedBytes": 16992
+    },
+    {
+      "generated": "generated/MotelAtlasLayout.cpp",
+      "input": "Source/MotelNight/MotelAtlasLayout.cpp",
+      "inputSha256": "448d14e1eaa80e5115e06e917aa21f1a19f546529d3e377144232aa6a3364500",
+      "generatedSha256": "f19e912d3aba1a57fb3b896569333a89814dcea5eba09a0290988bef5ce84360",
+      "inputBytes": 16873,
+      "generatedBytes": 16638
+    },
+    {
+      "generated": "generated/MotelAtlasStations.cpp",
+      "input": "Source/MotelNight/MotelAtlasTransit.cpp",
+      "inputSha256": "6da44a607fbf5ce6dd6308f1b7301e2ed7d868de7d9f1dd0a30d82341f83c9a7",
+      "generatedSha256": "0cac78845b6ae177de8bacacf782b0a9bed6f497b141beac37fcfa2a652a611f",
+      "inputBytes": 19853,
+      "generatedBytes": 4764
+    },
+    {
+      "generated": "generated/MotelBayInterior.cpp",
+      "input": "Source/MotelNight/MotelBayInterior.cpp",
+      "inputSha256": "6c3e976cb87a9d5b54f623049847ecf54283fb062f23f1c020626fff1b37e923",
+      "generatedSha256": "ed44ac3537bdac9083fe80daec38910cf432f4a49edb0ddc99e4ebbe266f07e7",
+      "inputBytes": 3707,
+      "generatedBytes": 3706
+    },
+    {
+      "generated": "generated/MotelCanFurnish.cpp",
+      "input": "Source/MotelNight/MotelLegacyPaths.cpp",
+      "inputSha256": "82be5d0e033b5b71e51e7aa4c5004ffe6fdcdc310cb94e0729bc99c2b5187408",
+      "generatedSha256": "55f46c8a151eb65cd49ef08c3cf41105e4ff9e229dffa89c8122424ff5a61e1d",
+      "inputBytes": 3812,
+      "generatedBytes": 3709
+    },
+    {
+      "generated": "generated/MotelConcourseClosure.cpp",
+      "input": "Source/MotelNight/MotelConcourseClosure.cpp",
+      "inputSha256": "927f8d3e0575c5858cbe241981d3d3794708a1cce9b4769ec6dd7a34a7e7ae15",
+      "generatedSha256": "9d21a496dee2c68e81f6da23e4ca447d8ff76dc4ebea40ed5e473164f8e50ff9",
+      "inputBytes": 4968,
+      "generatedBytes": 4045
+    },
+    {
+      "generated": "generated/MotelConcourseDesign.h",
+      "input": "Source/MotelNight/MotelConcourseDesign.h",
+      "inputSha256": "424063e372f8d9d9aaae9a13e526c6f66e8fc532dd7552c46ccb22c46209ea46",
+      "generatedSha256": "424063e372f8d9d9aaae9a13e526c6f66e8fc532dd7552c46ccb22c46209ea46",
+      "inputBytes": 412,
+      "generatedBytes": 412
+    },
+    {
+      "generated": "generated/MotelConcourseFurniture.cpp",
+      "input": "Source/MotelNight/MotelConcourseFurniture.cpp",
+      "inputSha256": "ca4cac7eb1d4d933385d87e447f918813bb5f0f23f7253697ecf91abefdcb6e0",
+      "generatedSha256": "9ef94d2bd13c14bcb323075c54c6576818c46247ee91925b2a7f0424353942dd",
+      "inputBytes": 20193,
+      "generatedBytes": 20065
+    },
+    {
+      "generated": "generated/MotelConcoursePlan.cpp",
+      "input": "Source/MotelNight/MotelConcoursePlan.cpp",
+      "inputSha256": "21ac95435d1892d0dfd812bcd3b60de0f49760e7cf0e0da6c844c1e6f283d3fc",
+      "generatedSha256": "21ac95435d1892d0dfd812bcd3b60de0f49760e7cf0e0da6c844c1e6f283d3fc",
+      "inputBytes": 7650,
+      "generatedBytes": 7650
+    },
+    {
+      "generated": "generated/MotelCoreArt.cpp",
+      "input": "Source/MotelNight/MotelRoom.cpp",
+      "inputSha256": "d884b7b0a48abcad8f38c5640218e34a273cad712df807d56b3c94c92ab050d9",
+      "generatedSha256": "57976a3699dc691b860eafcaf3d847415a282d0dfff2dc9822eb1104ea0b8f28",
+      "inputBytes": 23034,
+      "generatedBytes": 12631
+    },
+    {
+      "generated": "generated/MotelCreekChannel.cpp",
+      "input": "Source/MotelNight/MotelCreekChannel.cpp",
+      "inputSha256": "0d8e57a23a91ce59010573d37555d1c79f39cdc5747a3ae101cc7633e22dd02f",
+      "generatedSha256": "0d8e57a23a91ce59010573d37555d1c79f39cdc5747a3ae101cc7633e22dd02f",
+      "inputBytes": 5979,
+      "generatedBytes": 5979
+    },
+    {
+      "generated": "generated/MotelCreekChannel.h",
+      "input": "Source/MotelNight/MotelCreekChannel.h",
+      "inputSha256": "47ee8558469c4b486a1422f9e9c4b908ba3787ec8049d23e95b4ac789f8c4916",
+      "generatedSha256": "47ee8558469c4b486a1422f9e9c4b908ba3787ec8049d23e95b4ac789f8c4916",
+      "inputBytes": 886,
+      "generatedBytes": 886
+    },
+    {
+      "generated": "generated/MotelDestination.cpp",
+      "input": "Source/MotelNight/MotelDestination.cpp",
+      "inputSha256": "9957513a4f94a1d9b8d7c2da21a1ebc575a1b552b8e1dc8fc2fa0aa010dd568a",
+      "generatedSha256": "ba7cc21a36e3bc02d7a1bd237964b98ac8c2fa1cb6c0de010d49cec73e73bf77",
+      "inputBytes": 12459,
+      "generatedBytes": 12313
+    },
+    {
+      "generated": "generated/MotelDestination.h",
+      "input": "Source/MotelNight/MotelDestination.h",
+      "inputSha256": "b42a5f35e148ab30d40778e9e78c72bff4fb718a081edeee440c9711b5e420dc",
+      "generatedSha256": "04463102db0246cb339290d5b85d6b96ee6787d87d55238b5c10aafe6cf7bdcd",
+      "inputBytes": 2805,
+      "generatedBytes": 2758
+    },
+    {
+      "generated": "generated/MotelDestinationDraw.cpp",
+      "input": "Source/MotelNight/MotelDestinationDraw.cpp",
+      "inputSha256": "0257b67c453abda8b3126d1d4cce6978691053000291089c02f236ab5e14fc2c",
+      "generatedSha256": "0257b67c453abda8b3126d1d4cce6978691053000291089c02f236ab5e14fc2c",
+      "inputBytes": 1262,
+      "generatedBytes": 1262
+    },
+    {
+      "generated": "generated/MotelDestinationFacades.cpp",
+      "input": "Source/MotelNight/MotelDestinationFacades.cpp",
+      "inputSha256": "d95e422d7bb1a7325b21cd5ab22eeb31e5117d22a6f1862637263cd6e81dc4a6",
+      "generatedSha256": "05db65ea608d7d4b5bb2629352ae7602f4c1914cd608130eb11669944f95b429",
+      "inputBytes": 7841,
+      "generatedBytes": 7717
+    },
+    {
+      "generated": "generated/MotelDestinationFootprints.cpp",
+      "input": "Source/MotelNight/MotelDestinationFootprints.cpp",
+      "inputSha256": "8fde77ac902dd8189c66b443a9c9efc0edc5f5c202977412f959dce3601a6abf",
+      "generatedSha256": "76d113486745e555ece17e756f92bd8819b60eae22698eac71fe26aca0985a47",
+      "inputBytes": 11283,
+      "generatedBytes": 11044
+    },
+    {
+      "generated": "generated/MotelDestinationHeightArt.cpp",
+      "input": "Source/MotelNight/MotelDestinationHeights.cpp",
+      "inputSha256": "02f477025f37af1028b403647d2991a13a0f0ead6d7c2621fd30c3a519e7f828",
+      "generatedSha256": "9482bbaec9fe4841674c92aa6539752d41304f4d5a064d339029a73378738216",
+      "inputBytes": 14875,
+      "generatedBytes": 10866
+    },
+    {
+      "generated": "generated/MotelDestinationHeightsPlan.cpp",
+      "input": "Source/MotelNight/MotelDestinationHeights.cpp",
+      "inputSha256": "02f477025f37af1028b403647d2991a13a0f0ead6d7c2621fd30c3a519e7f828",
+      "generatedSha256": "0aa1c7a7cf69df1806f06bfca58f26f6ac58f29d6800e9163aafc09effd4a394",
+      "inputBytes": 14875,
+      "generatedBytes": 5790
+    },
+    {
+      "generated": "generated/MotelDestinationProps.cpp",
+      "input": "Source/MotelNight/MotelDestinationProps.cpp",
+      "inputSha256": "7bee9a437d1c62096d6172587b9a5ea6f8ef913f994abfb324f570bef488f045",
+      "generatedSha256": "52062e440c398f7024159cef36a94d8eb58218056a033d3f49186be42ae62e0b",
+      "inputBytes": 28432,
+      "generatedBytes": 27993
+    },
+    {
+      "generated": "generated/MotelDistrictArt.cpp",
+      "input": "Source/MotelNight/MotelDistrictArt.cpp",
+      "inputSha256": "2c7c9413b48a664249c0a4033b8d09c4942336b7f9fabd31e42c7c5a1fe09991",
+      "generatedSha256": "40a3eb70b73f66bd88609085330790220289b684f2f6597d7d7381d3ce2e9c90",
+      "inputBytes": 10540,
+      "generatedBytes": 10297
+    },
+    {
+      "generated": "generated/MotelDistrictLayout.cpp",
+      "input": "Source/MotelNight/MotelDistrictLayout.cpp",
+      "inputSha256": "3eda17accd417d483480b852370ad53b1028a52364ba4f4703c930c78e021ce1",
+      "generatedSha256": "3ecbcb7adb7676e09d6b8a8bca937cc29be5ef49e71612a1cbe6fc04900ef86f",
+      "inputBytes": 11416,
+      "generatedBytes": 11224
+    },
+    {
+      "generated": "generated/MotelDistrictPlans.cpp",
+      "input": "Source/MotelNight/MotelDistrictPlans.cpp",
+      "inputSha256": "0bdc8e438b24a91b5a08a3f0be04f5fe319163d238eba722efa50a442f2167ae",
+      "generatedSha256": "edf8095c87275eb8513e6fb8a7a48f7eb566cd66e420205f6b1d3fc30c910642",
+      "inputBytes": 17361,
+      "generatedBytes": 17089
+    },
+    {
+      "generated": "generated/MotelExpedition.h",
+      "input": "Source/MotelNight/MotelExpedition.h",
+      "inputSha256": "0261bf288bbc0727439aeb455c1e2139bfc4301fe7ee2b86136bb2ebc9688023",
+      "generatedSha256": "9ac101c8aa66b5a8a756d64613604743d9ef48e1eabe7c3632b85cc5134344b9",
+      "inputBytes": 1691,
+      "generatedBytes": 1659
+    },
+    {
+      "generated": "generated/MotelExpeditionStations.cpp",
+      "input": "Source/MotelNight/MotelExpeditionWorld.cpp",
+      "inputSha256": "daebd9a0549cdd06d02ab066365fa8762eb9987f8fbb2e1fec625f7244a519bc",
+      "generatedSha256": "a1a39176ca6a29f0c65a5e532ef2f35983fb49b3b07676a4a1e6e97189333f06",
+      "inputBytes": 4988,
+      "generatedBytes": 2446
+    },
+    {
+      "generated": "generated/MotelExtraArt.cpp",
+      "input": "Source/MotelNight/MotelExtraArt.cpp",
+      "inputSha256": "5677dd6e7fd9b7da9ab6cde2b7c7b4d007c9f2653d87377964539ac21f18dc15",
+      "generatedSha256": "ea7931624396453bec4b1a706f3dd6982a880ea118bb05b8281b32098812c3d9",
+      "inputBytes": 14338,
+      "generatedBytes": 14032
+    },
+    {
+      "generated": "generated/MotelFacilities.cpp",
+      "input": "Source/MotelNight/MotelBoxSites.cpp",
+      "inputSha256": "49ce48e87628d8f54e915668154a1ccd3196a9beb52aa2fc835ff695c74d3dfa",
+      "generatedSha256": "5a6871b6aafbde82f170b9bd2a620dcf1300303d243a906dea7215d0e4aaefe4",
+      "inputBytes": 15904,
+      "generatedBytes": 14229
+    },
+    {
+      "generated": "generated/MotelFeatureProps.cpp",
+      "input": "Source/MotelNight/MotelFeatureProps.cpp",
+      "inputSha256": "ac1fb43dda4080e6061b7482e1ed7cab0b159c7735f657364f2693e8c1e88bf4",
+      "generatedSha256": "ea5adcf6aad1851f6244b3e61ceda7e77c757ada9cb0aeaeec0793ac159ab7ba",
+      "inputBytes": 6453,
+      "generatedBytes": 6317
+    },
+    {
+      "generated": "generated/MotelFerryAreaArt.cpp",
+      "input": "Source/MotelNight/MotelFerryArt.cpp",
+      "inputSha256": "99f91a6f08a66b5c11c8ee5475cd4b679bb99322aabcb161fd95951a2137578a",
+      "generatedSha256": "241f36d1ccff546b87668d0a90e1a272c6e9f8336b7758c343f91fc2241accd9",
+      "inputBytes": 20102,
+      "generatedBytes": 15398
+    },
+    {
+      "generated": "generated/MotelFerryLayout.cpp",
+      "input": "Source/MotelNight/MotelFerryLayout.cpp",
+      "inputSha256": "03ba31f77a7cb341780e94534952601ee1c19e87e0274803e72aec469bbb08fb",
+      "generatedSha256": "d5c982244e4637e42483ffb974ae461893fbb0b4000810168c710790c7b5ce12",
+      "inputBytes": 11031,
+      "generatedBytes": 10825
+    },
+    {
+      "generated": "generated/MotelFerryWaterfront.cpp",
+      "input": "Source/MotelNight/MotelFerryWaterfront.cpp",
+      "inputSha256": "ad52976e8aa946af0818a0e8846ade26d0b619d3a60cce73df129dbdf8f509c0",
+      "generatedSha256": "1b9a1569a06341a7b1f0f0943d29d72bf4ff02725e9b52c6814ea23baffb8355",
+      "inputBytes": 8712,
+      "generatedBytes": 8404
+    },
+    {
+      "generated": "generated/MotelHarborExpansion.inl",
+      "input": "Source/MotelNight/MotelHarborExpansion.inl",
+      "inputSha256": "1b781b8bb21574fd45d77dbb10c1078290e94f80b8d0ef895a2ac3f9d7782068",
+      "generatedSha256": "1b781b8bb21574fd45d77dbb10c1078290e94f80b8d0ef895a2ac3f9d7782068",
+      "inputBytes": 10305,
+      "generatedBytes": 10305
+    },
+    {
+      "generated": "generated/MotelInterior.cpp",
+      "input": "Source/MotelNight/MotelInterior.cpp",
+      "inputSha256": "ced3f51ecf98470c1abafae4a26651d9a25076b0e23dba6c0558a2aa4db64f48",
+      "generatedSha256": "bd213945d193b335982a65ba1f893c28b61fec9f17916a44e0845997409876c6",
+      "inputBytes": 22556,
+      "generatedBytes": 22555
+    },
+    {
+      "generated": "generated/MotelInterior.h",
+      "input": "Source/MotelNight/MotelInterior.h",
+      "inputSha256": "a00988c2947277fcf73cd328fb129c562e2adfc27ad70944a0728d4ba0565161",
+      "generatedSha256": "2144d544f168a8992b4ecab7a1fa4393b4e3a2ba69da9fbd1349ff6736ad8936",
+      "inputBytes": 5849,
+      "generatedBytes": 5785
+    },
+    {
+      "generated": "generated/MotelInteriorArt.cpp",
+      "input": "Source/MotelNight/MotelInteriorArt.cpp",
+      "inputSha256": "2401cd3212ed2cfa7218ecca64f5fd47a638a02b7d7de69f886477769a9b798d",
+      "generatedSha256": "2a612cbc197469928e3e3cc1150df49c3ac1aac64320def8d71ee4eedae8b668",
+      "inputBytes": 20936,
+      "generatedBytes": 20869
+    },
+    {
+      "generated": "generated/MotelInteriorObjects.cpp",
+      "input": "Source/MotelNight/MotelInteriorObjects.cpp",
+      "inputSha256": "31325ee2f2e471577a41fe3fa896ab5b9f9384aa1ab878404a600ab3e99e30b0",
+      "generatedSha256": "ee42850d78c0aec8b0cda74af65c0d53a0a1f633c7d1549d29fffc3b2a1526fe",
+      "inputBytes": 7037,
+      "generatedBytes": 7005
+    },
+    {
+      "generated": "generated/MotelInteriorPlatforms.cpp",
+      "input": "Source/MotelNight/MotelInteriorPlatforms.cpp",
+      "inputSha256": "aa00c60b8e36fb05933ef858674679b6ad649a864479de7c56b38c36eb41bd1d",
+      "generatedSha256": "86ef65b78a672c2534f4181b4f8807c623ef40d2cd45b25dd8c06af503a2ecbc",
+      "inputBytes": 5199,
+      "generatedBytes": 5104
+    },
+    {
+      "generated": "generated/MotelInteriorPrograms.cpp",
+      "input": "Source/MotelNight/MotelInteriorPrograms.cpp",
+      "inputSha256": "40c3f3b3d075a21a4815bc35f15429d045b3a066999b6cfb5978eda2a4206071",
+      "generatedSha256": "5f1e37c34a148d0948ef0fddeb40531bd8ef01df4fb4189f5153466077cc29ec",
+      "inputBytes": 13457,
+      "generatedBytes": 13456
+    },
+    {
+      "generated": "generated/MotelInteriorRoutes.cpp",
+      "input": "Source/MotelNight/MotelInteriorRoutes.cpp",
+      "inputSha256": "8536f4b639a488447b5d4d20d0e673a082bf6761b674770a9a755724597847dd",
+      "generatedSha256": "5decc703fbd8dd978651501a3d97a0ec49800b1413fb29656c6e15f6e144348c",
+      "inputBytes": 19001,
+      "generatedBytes": 17441
+    },
+    {
+      "generated": "generated/MotelLandmarkArt.cpp",
+      "input": "Source/MotelNight/MotelLandmarks.cpp",
+      "inputSha256": "ee10b1da8c42d4687e1445804854a886c00b54864f5ad9b99d93d800b5e1b80d",
+      "generatedSha256": "4c231401d010edb49b6684d131bbcade2f6fc30ef2714cdca7bc531c3087ee49",
+      "inputBytes": 10385,
+      "generatedBytes": 9205
+    },
+    {
+      "generated": "generated/MotelLayout.cpp",
+      "input": "Source/MotelNight/MotelLayout.cpp",
+      "inputSha256": "4ef37e6874d2e08460cd2ef242a82c4b36fa3c20aedb9958bd484c5198f2ce21",
+      "generatedSha256": "2645f4513e626a9c89b1b3ff9b51fd2663ae91d66b01ce32e31b74d214cdb4f8",
+      "inputBytes": 29919,
+      "generatedBytes": 29355
+    },
+    {
+      "generated": "generated/MotelLayout.h",
+      "input": "Source/MotelNight/MotelLayout.h",
+      "inputSha256": "1a395de2c91260ac1fd81476e601071a90246aced23fa68451b43ac1e06f0595",
+      "generatedSha256": "00db445aed2c5219a6683a47649330c8d467eb9b4d045d1b863c009ae8200ece",
+      "inputBytes": 6870,
+      "generatedBytes": 6755
+    },
+    {
+      "generated": "generated/MotelMallArcade.cpp",
+      "input": "Source/MotelNight/MotelMallArcade.cpp",
+      "inputSha256": "471934043b4654fd4c96c8316cb4821f9573498880d25152c8a6a0f1112f7c3b",
+      "generatedSha256": "d851d27841b0b7ff03eed9b70b3f7cc9e6463ed14f233a673458245b1307dea2",
+      "inputBytes": 18468,
+      "generatedBytes": 17283
+    },
+    {
+      "generated": "generated/MotelMallBarriers.cpp",
+      "input": "Source/MotelNight/MotelMallBarriers.cpp",
+      "inputSha256": "6a35adc575f7a15dd9d734aef5a6bad2d1566f505c288a5536f672c2d62391ee",
+      "generatedSha256": "74590f0d641f4896c3af75b456b0eec7ea15680142b98922c4cfb1b55ca2cfa4",
+      "inputBytes": 5178,
+      "generatedBytes": 5090
+    },
+    {
+      "generated": "generated/MotelMallCatalog.cpp",
+      "input": "Source/MotelNight/MotelMallCatalog.cpp",
+      "inputSha256": "89e3cb2484856f835b96b39c5b86b93c79a76f3d8e12b9ffdd7ce26bfcccde57",
+      "generatedSha256": "c118ef5b6087a2641e120ba26ba9e9e249b814252e3dad3ad2d3e5e9f44ce690",
+      "inputBytes": 15888,
+      "generatedBytes": 15752
+    },
+    {
+      "generated": "generated/MotelMallExterior.cpp",
+      "input": "Source/MotelNight/MotelMallExterior.cpp",
+      "inputSha256": "d202f1fc1ffbc66649ebab0b5f75c64a87faf7ed4ca4eeff5110e0691fbe2593",
+      "generatedSha256": "f12b21d05bbeb94c21f8d5d5d4714f581544bb72921e0babe730e8defe2c576f",
+      "inputBytes": 16170,
+      "generatedBytes": 15982
+    },
+    {
+      "generated": "generated/MotelMallFixtures.inl",
+      "input": "Source/MotelNight/MotelMallFixtures.inl",
+      "inputSha256": "588d917591072a2ed123ef43156c934109761e365d9e031b489773e59118a3da",
+      "generatedSha256": "4a6ae245cc20206d61f65193d988d4b340a641c6c9b5b1f7ee286e2fab64951e",
+      "inputBytes": 11733,
+      "generatedBytes": 11732
+    },
+    {
+      "generated": "generated/MotelMallInfill.cpp",
+      "input": "Source/MotelNight/MotelMallInfill.cpp",
+      "inputSha256": "c2d8cd864448dd3384b08ee664ecd43a70535fb8d30716f75b3ea5fdc68fe129",
+      "generatedSha256": "c2d8cd864448dd3384b08ee664ecd43a70535fb8d30716f75b3ea5fdc68fe129",
+      "inputBytes": 9775,
+      "generatedBytes": 9775
+    },
+    {
+      "generated": "generated/MotelMallLayout.cpp",
+      "input": "Source/MotelNight/MotelMallLayout.cpp",
+      "inputSha256": "b94aeb42c7ead7ff444c6fb9055176e8607a7acf885b5974c9b1b3494e85da2f",
+      "generatedSha256": "c709a32fcdb51942518f8bb41d7750a42b9e48236afcdbccb8423f10ad1231d0",
+      "inputBytes": 14590,
+      "generatedBytes": 9790
+    },
+    {
+      "generated": "generated/MotelMallPaving.cpp",
+      "input": "Source/MotelNight/MotelMallPaving.cpp",
+      "inputSha256": "fc1c6e704bae308e05dd631ede9d4cc15bddc76e50c6553604e1005cdc2c3c10",
+      "generatedSha256": "2430d96a9c8e029ae3b19d0255c48c510dcf606565b624eef02b0bc62aa9ebcc",
+      "inputBytes": 8361,
+      "generatedBytes": 5182
+    },
+    {
+      "generated": "generated/MotelMallWalls.cpp",
+      "input": "Source/MotelNight/MotelMallWalls.cpp",
+      "inputSha256": "84fb20a2950ef0db32478a524bb0046caa6692ded8b6abe9ebe2c8389276678e",
+      "generatedSha256": "5026d7090e8d3f90836579d1dc0b9565a417bd95add6052b56dd7b8aad3f2e07",
+      "inputBytes": 15797,
+      "generatedBytes": 14185
+    },
+    {
+      "generated": "generated/MotelMallWingArt.cpp",
+      "input": "Source/MotelNight/MotelMallWingArt.cpp",
+      "inputSha256": "97c6cb23fc8a4ff772b0b39526e802d72b95619c9da5070313f2d36ced21667e",
+      "generatedSha256": "1d71ade9dac058bfd8abd96e6bfe121cf098f6676986f28c0d44eb52e1ceb9a0",
+      "inputBytes": 8952,
+      "generatedBytes": 8665
+    },
+    {
+      "generated": "generated/MotelModuleArt.cpp",
+      "input": "Source/MotelNight/MotelModuleArt.cpp",
+      "inputSha256": "74aaaa7b3d10c115ccc6de0f48e5d3a74d4e8f591f9ab8534488fd6c1b44904b",
+      "generatedSha256": "573d8a7b22b93b74597e34d950b733d9bd4a9fd477248c35785d55a210a8d093",
+      "inputBytes": 8095,
+      "generatedBytes": 7856
+    },
+    {
+      "generated": "generated/MotelNature.h",
+      "input": "Source/MotelNight/MotelNature.h",
+      "inputSha256": "f138d608805e1def24297f19b09d89b7590a16ce21d1c9b8b57d0491919a06b8",
+      "generatedSha256": "1b81543e426fca1da94e30746da848653becf784c84389a2f7b5a65b9ad8cbc9",
+      "inputBytes": 2175,
+      "generatedBytes": 2139
+    },
+    {
+      "generated": "generated/MotelNatureBoundaries.cpp",
+      "input": "Source/MotelNight/MotelNatureBoundaries.cpp",
+      "inputSha256": "76c0860c5eaa471cb07d2931785d5df03bedae1bf278f60a216e86dd198e27d0",
+      "generatedSha256": "d44101305d8b606bdaa31382bcc38b381873f2dd7507d8a71219f308e1f23d30",
+      "inputBytes": 17423,
+      "generatedBytes": 14786
+    },
+    {
+      "generated": "generated/MotelNatureLayout.cpp",
+      "input": "Source/MotelNight/MotelNatureLayout.cpp",
+      "inputSha256": "5174627fd7231b2461a969f667e7c3d723523fbf38214eafbd2107fcc5c0be70",
+      "generatedSha256": "4a1d08d2ccf57a841df8679dc2e01303681c10f728aaaf2c72e33cc0a5a74cfa",
+      "inputBytes": 11577,
+      "generatedBytes": 7414
+    },
+    {
+      "generated": "generated/MotelNatureMesh.h",
+      "input": "Source/MotelNight/MotelNatureMesh.h",
+      "inputSha256": "f9472b6ff92f05e63e4451f3ad262496341f24f62b29029051d1d57a6897b0f0",
+      "generatedSha256": "6fab5f8945cd3f79511ea14cbb4a8104446c43df252350e90f46cc6b34311cc9",
+      "inputBytes": 1102,
+      "generatedBytes": 1078
+    },
+    {
+      "generated": "generated/MotelNatureRocks.cpp",
+      "input": "Source/MotelNight/MotelNatureBoulders.cpp",
+      "inputSha256": "0bf09f71d3d126c148146e61f83d7d5291c9a3fad6225401c6017e2db60254b9",
+      "generatedSha256": "44b7b1764e8c925e91cc3185961c699e37c1977ee99fd93ac1589e6a91cd4c71",
+      "inputBytes": 4058,
+      "generatedBytes": 384
+    },
+    {
+      "generated": "generated/MotelNatureServices.cpp",
+      "input": "Source/MotelNight/MotelNatureServices.cpp",
+      "inputSha256": "9ecc05878be0d760e49568c3ea2bcc74177458b9387399f247009903fbaf156b",
+      "generatedSha256": "342b4f840b088928e038d4554fb1dc5b562fbdf988ca2bede597db651d6510ed",
+      "inputBytes": 4270,
+      "generatedBytes": 1385
+    },
+    {
+      "generated": "generated/MotelNatureVegetation.cpp",
+      "input": "Source/MotelNight/MotelNatureVegetation.cpp",
+      "inputSha256": "ee718d2084e97ef8a7e4860e0c29786ae80f92a14915fdea85c519bcaa5e5959",
+      "generatedSha256": "d4cdf29dae6747679613f2d344e2be1292f1bd60c17a2c9a7b4ded855374ce96",
+      "inputBytes": 8160,
+      "generatedBytes": 8017
+    },
+    {
+      "generated": "generated/MotelObservatoryChart.cpp",
+      "input": "Source/MotelNight/MotelObservatoryChart.cpp",
+      "inputSha256": "43373a0b7b98571ef3ef7f62ba51b7e37878eeee77d565858c1b1d5d2f2b2dcd",
+      "generatedSha256": "43373a0b7b98571ef3ef7f62ba51b7e37878eeee77d565858c1b1d5d2f2b2dcd",
+      "inputBytes": 1266,
+      "generatedBytes": 1266
+    },
+    {
+      "generated": "generated/MotelOpenMall.cpp",
+      "input": "Source/MotelNight/MotelOpenMall.cpp",
+      "inputSha256": "a642a7a5e7ebb9ea54dd5a33dbefcc718f72870c9aa205cda3c1fe407f043592",
+      "generatedSha256": "2787d35e1a071d29fde8e4f222596eb74f2df1c57049aa9c80ec5ac93b6a844f",
+      "inputBytes": 10240,
+      "generatedBytes": 10043
+    },
+    {
+      "generated": "generated/MotelOpening.cpp",
+      "input": "Source/MotelNight/MotelMapRoutes.cpp",
+      "inputSha256": "758e4de22c209ceb35d3f758d26e1a528a6125ca38aec3d1960511d4ee60bcd2",
+      "generatedSha256": "2cfda2be5b6a2ef1862eb803b4d2b85b24766918952d740b0b8d043367369157",
+      "inputBytes": 27644,
+      "generatedBytes": 3406
+    },
+    {
+      "generated": "generated/MotelPassageArt.cpp",
+      "input": "Source/MotelNight/MotelPassage.cpp",
+      "inputSha256": "2e1b932031245e49e7e089ec33b5164667a2fe3a5d9dbdfd0bcc57b439f5f3d9",
+      "generatedSha256": "0d0111d882f7dfb4e4a952ca941cfed97ab0d19155bb27928d5da15eb8310bb3",
+      "inputBytes": 28493,
+      "generatedBytes": 21786
+    },
+    {
+      "generated": "generated/MotelPassageMask.h",
+      "input": "Source/MotelNight/MotelPassageMask.h",
+      "inputSha256": "cb696802997549cb776b57c48e1a8adfd539e3e2437aec9bed0a6df842542ef4",
+      "generatedSha256": "23268a496f345346c4a22d2485485df149164bf1861285dbf2284e0c9dff0ef3",
+      "inputBytes": 950,
+      "generatedBytes": 894
+    },
+    {
+      "generated": "generated/MotelPool.h",
+      "input": "Source/MotelNight/MotelPool.h",
+      "inputSha256": "d48c03106280731b51584dd3a7634d6f3f2e354f1b27de12eff30487bb3c859d",
+      "generatedSha256": "540fb140e6e9e7f37f4f4d17fe42d5853fbad7681af6e04560f85119531f0e56",
+      "inputBytes": 1159,
+      "generatedBytes": 1135
+    },
+    {
+      "generated": "generated/MotelPoolRoutes.cpp",
+      "input": "Source/MotelNight/MotelPoolRoutes.cpp",
+      "inputSha256": "4390943fb9dad5c8e70ff7c9cd0f149d0f8cec943e224fa9fa462a2b528d47f4",
+      "generatedSha256": "7b3e05c16152336f034dd1355c3484b5091b2729fe81675f0ed1f9d5e7998b81",
+      "inputBytes": 4427,
+      "generatedBytes": 4338
+    },
+    {
+      "generated": "generated/MotelPrints.cpp",
+      "input": "Source/MotelNight/MotelFerryArt.cpp",
+      "inputSha256": "99f91a6f08a66b5c11c8ee5475cd4b679bb99322aabcb161fd95951a2137578a",
+      "generatedSha256": "db3e50eb273e63282c41eb9ed33171904972f2d372ddaa9af13c8605cd5d7b61",
+      "inputBytes": 20102,
+      "generatedBytes": 2075
+    },
+    {
+      "generated": "generated/MotelRaisedWalk.cpp",
+      "input": "Source/MotelNight/MotelRaisedWalk.cpp",
+      "inputSha256": "9be05f3515eab88e0def77ec80c1c19298b07a8bfcddfd910da7ab8d850ddaab",
+      "generatedSha256": "1167cb5352ee1ff031385857745633636516cef0f75a739242ad919227446564",
+      "inputBytes": 1637,
+      "generatedBytes": 1597
+    },
+    {
+      "generated": "generated/MotelReserveSign.cpp",
+      "input": "Source/MotelNight/MotelReserveSign.cpp",
+      "inputSha256": "7a9fbfae720bd8970add45d44dfd1e7070c3e0d3028cf0e81b9358d3931434ec",
+      "generatedSha256": "17efe4131d09cf451e25a1f39ce054a741e093e0666572fdafeabf3343396a18",
+      "inputBytes": 1744,
+      "generatedBytes": 1706
+    },
+    {
+      "generated": "generated/MotelRetailWindows.h",
+      "input": "Source/MotelNight/MotelRetailWindows.h",
+      "inputSha256": "5afd41b12622034915db09ed381c6fbbdffef7e0689f5ce05369ac8b1bd8b93a",
+      "generatedSha256": "cc5023257699f1061a7fd791f4997d8a61223804d3bd3de3643f4bdaedf47106",
+      "inputBytes": 2931,
+      "generatedBytes": 2766
+    },
+    {
+      "generated": "generated/MotelRoadsideExpansion.inl",
+      "input": "Source/MotelNight/MotelRoadsideExpansion.inl",
+      "inputSha256": "01174a64215352643bc60afaaa703c18b6b4853ffbb5805643cafe95990cc1ab",
+      "generatedSha256": "01174a64215352643bc60afaaa703c18b6b4853ffbb5805643cafe95990cc1ab",
+      "inputBytes": 10281,
+      "generatedBytes": 10281
+    },
+    {
+      "generated": "generated/MotelShip.cpp",
+      "input": "Source/MotelNight/MotelShip.cpp",
+      "inputSha256": "8378433cd6ed39924b7cde86a870a90fe01d64df04e778cae510a89b40ab9063",
+      "generatedSha256": "6ae029770794da16478c9bb422a298860163233c9caebfd6c3f9ad956780b0f8",
+      "inputBytes": 9578,
+      "generatedBytes": 9371
+    },
+    {
+      "generated": "generated/MotelShopPlan.cpp",
+      "input": "Source/MotelNight/MotelShopPlan.cpp",
+      "inputSha256": "ab323676a804ab59f99c5bc2a654ed3a0ca74d4b5ef06b365330abeba859ab32",
+      "generatedSha256": "ab323676a804ab59f99c5bc2a654ed3a0ca74d4b5ef06b365330abeba859ab32",
+      "inputBytes": 4488,
+      "generatedBytes": 4488
+    },
+    {
+      "generated": "generated/MotelShoppingTerraces.cpp",
+      "input": "Source/MotelNight/MotelShoppingTerraces.cpp",
+      "inputSha256": "aa15ee48d63907ead1ccccdabf46e6931f4566e3348713980eaae1ef9d770016",
+      "generatedSha256": "31f4a858a89b52d1b3cb7177aba4f8c07a15eedb24c9305d7f967ee2294de02c",
+      "inputBytes": 6534,
+      "generatedBytes": 6535
+    },
+    {
+      "generated": "generated/MotelShops.cpp",
+      "input": "Source/MotelNight/MotelShops.cpp",
+      "inputSha256": "2e80dbc4054b2256602109877dda52959a939684c5802a4cc7e1e8b057922b1e",
+      "generatedSha256": "5bf67feae50ae65c0374a2ddbf030a52a1aee9d3d70fc2f676c1d82fbde5fcf4",
+      "inputBytes": 10660,
+      "generatedBytes": 10522
+    },
+    {
+      "generated": "generated/MotelSkyArt.cpp",
+      "input": "Source/MotelNight/MotelDestinationSky.cpp",
+      "inputSha256": "221d65415cacf700a12f7ac9c714bcc11f6d5fe2f66173413642174c38be0483",
+      "generatedSha256": "867cb5f6f0eff347bd4c879dcc9ad522da5873d88fa49a72e8f0a112dd1156ae",
+      "inputBytes": 6448,
+      "generatedBytes": 3057
+    },
+    {
+      "generated": "generated/MotelStationArt.cpp",
+      "input": "Source/MotelNight/MotelStation.cpp",
+      "inputSha256": "b95afa0544d424a833aae02d66bba0374fcb4b39633507fadb488bd69a79428d",
+      "generatedSha256": "c91c695f6a43e43d43313e8eb1cd9d512c9507774cd0ec2f33bf8b542a67f917",
+      "inputBytes": 32692,
+      "generatedBytes": 13210
+    },
+    {
+      "generated": "generated/MotelStations.cpp",
+      "input": "Source/MotelNight/MotelAnnex.cpp",
+      "inputSha256": "9b8ed85a5886bfcb8955e3012981e07f25995fe36a19b98d0db75cfce901daf0",
+      "generatedSha256": "a6fd10640f712803d51868409d97c265638a8f122962fd9f38dc0ddbf1891483",
+      "inputBytes": 18151,
+      "generatedBytes": 10624
+    },
+    {
+      "generated": "generated/MotelThroughDecks.cpp",
+      "input": "Source/MotelNight/MotelThroughDecks.cpp",
+      "inputSha256": "196a889dfda8558425ff43c53bbac02d4822bf68e3c47bf1ee8618d4348c9154",
+      "generatedSha256": "e180652fa5645567a30fc0ef9ae63cc578302ca99635fdef0f87a33d592e1380",
+      "inputBytes": 6697,
+      "generatedBytes": 6595
+    },
+    {
+      "generated": "generated/MotelTrailheads.cpp",
+      "input": "Source/MotelNight/MotelTrailheads.cpp",
+      "inputSha256": "662591c88f5b948a5ab29291a64cf77c75cc8e7153b4bfc409349b8088d9b3b6",
+      "generatedSha256": "662591c88f5b948a5ab29291a64cf77c75cc8e7153b4bfc409349b8088d9b3b6",
+      "inputBytes": 2394,
+      "generatedBytes": 2394
+    },
+    {
+      "generated": "generated/MotelVenueStations.cpp",
+      "input": "Source/MotelNight/MotelVenueDevices.cpp",
+      "inputSha256": "23c217f9b5267a5e680629c6b9a75e4d273eac2855f00e2852b85569ca31de1a",
+      "generatedSha256": "98f09a3cb086118f9f841100d00c30e9568ec540fea0dcac4a8e630d1997ffe1",
+      "inputBytes": 17161,
+      "generatedBytes": 4465
+    },
+    {
+      "generated": "generated/MotelWallProps.cpp",
+      "input": "Source/MotelNight/MotelWallProps.cpp",
+      "inputSha256": "876ac07bb50a819af8c45581c7f3bad9ec756abf78044ee81d0da133b4a00fd0",
+      "generatedSha256": "efa4d932e2777b34cd7ba3901150127fb84dea6b60bda46852c352b22914077e",
+      "inputBytes": 11636,
+      "generatedBytes": 7199
+    },
+    {
+      "generated": "generated/MotelWildCountry.cpp",
+      "input": "Source/MotelNight/MotelWildCountry.cpp",
+      "inputSha256": "a7593743d83056a840eb40377e485e7f63448c7a744ffe32ab2c9f8f69c73078",
+      "generatedSha256": "c5726116f01a46a589ed0c4bf8e148ddbc32c0edeaf5794c4f5991b887d2e2a5",
+      "inputBytes": 25784,
+      "generatedBytes": 25315
+    },
+    {
+      "generated": "generated/MotelWildReserve.cpp",
+      "input": "Source/MotelNight/MotelWildReserve.cpp",
+      "inputSha256": "e3d46fd75d9bce03365a0a729627d954f8bdd453eb80ef4138be7dce58c91967",
+      "generatedSha256": "b3d1c14304256282b430ab8ff32e6f17e5fed0bc0005a2ecee62d03b94bdbc0c",
+      "inputBytes": 12069,
+      "generatedBytes": 11871
+    },
+    {
+      "generated": "generated/MotelWildReserve.h",
+      "input": "Source/MotelNight/MotelWildReserve.h",
+      "inputSha256": "9b48fddb889cfffe6342a6fbdb23f0cda89654ae020a6ce1fe6d6412867773d9",
+      "generatedSha256": "9b48fddb889cfffe6342a6fbdb23f0cda89654ae020a6ce1fe6d6412867773d9",
+      "inputBytes": 923,
+      "generatedBytes": 923
+    },
+    {
+      "generated": "generated/MotelZiplines.cpp",
+      "input": "Source/MotelNight/MotelZiplines.cpp",
+      "inputSha256": "c38532c4f7e3e81c872a0900d04ac7d09fbabdaed3d348dcda50af18d64497a2",
+      "generatedSha256": "8cb69730bbfb163e493e2abe5fbff61f7493dbc30dbf953cd1c836a6088721dc",
+      "inputBytes": 15219,
+      "generatedBytes": 11982
+    },
+    {
+      "generated": "generated/MotelZiplines.h",
+      "input": "Source/MotelNight/MotelZiplines.h",
+      "inputSha256": "8f0cf1fef5621f769f409cdcaca7a809bd8587207e356d3136d634e26764457f",
+      "generatedSha256": "8f0cf1fef5621f769f409cdcaca7a809bd8587207e356d3136d634e26764457f",
+      "inputBytes": 175,
+      "generatedBytes": 175
+    }
+  ],
+  "adaptations": [
+    "Engine-only includes, reflection declarations, audits and gameplay/replication methods outside capture scope are omitted.",
+    "Selected draw/layout/placement functions are split into separate translation units; source-map.json lists their original files.",
+    "std::map compatibility uses .first/.second in place of Unreal .Key/.Value, and material raw pointers replace selected TObjectPtr.Get calls.",
+    "Capture exposes interior routing data and adds room-owner instrumentation around landmark draws.",
+    "Original C++ random expressions retain their original argument ordering; C++ argument evaluation order is unspecified across compilers.",
+    "CoreMinimal.h and NativeRender.h are compatibility adapters, not Unreal Engine source."
+  ]
+}

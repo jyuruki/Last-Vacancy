@@ -1,0 +1,1183 @@
+import * as THREE from 'three';
+import { createZombie } from './models.js';
+import { NativeZiplineRide, canBoardZipline, ziplineConnected } from './zipline.js';
+import { nativePosition } from './native-collision.js';
+
+// Native rules from MotelWaves.h / MotelPopulation.cpp, with centimetres
+// converted to metres. Rendering, collision and scheduling are the web port.
+export const MUTATIONS = ['Berserker', 'Armored', 'Regenerative', 'Volatile', 'Adrenal', 'Pack hunter', 'Resilient', 'Adaptive'];
+const MUTATION_COLORS = [0xa73c29, 0x89958c, 0x5bc884, 0xf59643, 0xc65b85, 0xcbb367, 0x65bdd8, 0xad7ecb];
+const CONTACT = [.29, .36, .45, .31];
+const ATTACK_LENGTH = [.85, 1.03, 1.20, .98];
+const ELEMENTS = ['Stock', 'Incendiary', 'Electrical', 'Kinetic', 'Cryogenic', 'Explosive'];
+const NOOP = () => {};
+const BOSS_NAMES = ['', 'The Brakeman', 'The Cantor', 'The Tollkeeper', 'The Night Auditor', 'The Kiln Widow'];
+export const BOSS_ATTACKS = [null,
+  { windup: 1.12, release: .60, damage: 32, scale: 1.80, kind: 'charge' },
+  { windup: 1.24, release: 1.10, damage: 25, scale: 1.05, kind: 'shock' },
+  { windup: 1.38, release: .78, damage: 31, scale: 1.56, kind: 'slam' },
+  { windup: 1.00, release: .88, damage: 27, scale: 1.03, kind: 'cross' },
+  { windup: 1.50, release: 1.10, damage: 29, scale: 1.69, kind: 'vents' },
+];
+
+export const waveHealth = wave => Math.min(1200, 100 + 17 * Math.max(0, wave - 1) + 1.7 * Math.max(0, wave - 1) ** 2);
+export function waveCount(wave) { const r = Math.min(1000, Math.max(0, wave - 1)); return 5 + 3 * r + 3 * Math.floor(r / 4); }
+export const waveCap = wave => Math.min(26, 3 + Math.min(23, wave));
+export const waveInterval = wave => .38 + 1.56 * Math.exp(-.14 * Math.max(0, wave - 1));
+export function gaitFor(wave, ordinal) {
+  const roll = ((ordinal % 20) * 7) % 20;
+  if (wave >= 10) return roll < Math.min(16, 3 + wave - 10) ? 3 : roll < 19 ? 2 : 1;
+  if (wave >= 6) return roll < Math.min(14, 4 + 3 * (wave - 6)) ? 2 : roll < 18 ? 1 : 0;
+  return wave >= 3 && roll < 6 + 4 * (wave - 3) ? 1 : 0;
+}
+export function paceFor(gait, ordinal, style = 0) {
+  const lo = [1.365, 2.392, 3.9, 5.733], hi = [1.69, 3.094, 4.862, 6.175];
+  return THREE.MathUtils.lerp(lo[gait], hi[gait], ((ordinal % 9 + style * 5) % 9) / 8);
+}
+export const mutationStages = wave => Number(wave >= 10) + Number(wave >= 20) + Number(wave >= 30) + Number(wave >= 50);
+
+function hash(value) {
+  if (typeof value === 'number') return value >>> 0;
+  let h = 2166136261;
+  for (const ch of String(value ?? 'last-vacancy')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+function seeded(seed) {
+  let s = hash(seed);
+  return () => { s = (Math.imul(s, 196314165) + 907633515) >>> 0; return (s & 0x7fffff) / 0x800000; };
+}
+// UE's portable HashCombine mix. HashCombineFast's UE5.7.4 header was not
+// included in the handoff, so exact native random-stream parity still requires
+// comparing fixed seeds against an engine capture.
+function combineHash(a, c) {
+  a >>>= 0; c >>>= 0; let b = 0x9e3779b9;
+  a = (a + b) >>> 0;
+  a = ((a - b - c) ^ (c >>> 13)) >>> 0;
+  b = ((b - c - a) ^ (a << 8)) >>> 0;
+  c = ((c - a - b) ^ (b >>> 13)) >>> 0;
+  a = ((a - b - c) ^ (c >>> 12)) >>> 0;
+  b = ((b - c - a) ^ (a << 16)) >>> 0;
+  c = ((c - a - b) ^ (b >>> 5)) >>> 0;
+  a = ((a - b - c) ^ (c >>> 3)) >>> 0;
+  b = ((b - c - a) ^ (a << 10)) >>> 0;
+  return ((c - a - b) ^ (b >>> 15)) >>> 0;
+}
+export function mutationPool(seed) {
+  const rng = seeded(seed), pool = [...MUTATIONS], result = [];
+  while (pool.length) result.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  return result;
+}
+export function scheduledBoss(wave, seed) {
+  if (wave < 11) return 0;
+  const cycle = Math.floor((wave - 11) / 12);
+  const random = seeded(combineHash(hash(seed), cycle * 173 + 193));
+  const due = 11 + cycle * 12 + Math.floor(random() * 3);
+  return wave === due ? 1 + Math.floor(random() * 5) : 0;
+}
+export const bossDue = (wave, seed) => scheduledBoss(wave, seed) !== 0;
+function vec(v) { return v?.clone ? v.clone() : new THREE.Vector3(v?.x || 0, v?.y || 0, v?.z || 0); }
+function dist2(a, b) { return (a.x - b.x) ** 2 + (a.z - b.z) ** 2; }
+function angleLerp(a, b, t) { return a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, t); }
+function smooth(a, b, v) { const x = THREE.MathUtils.clamp((v - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }
+function elementName(value) {
+  if (typeof value === 'number') return ELEMENTS[value] || 'Stock';
+  const s = String(value || 'Stock').toLowerCase();
+  const alias = { fire: 'Incendiary', ice: 'Cryogenic', electric: 'Electrical', explosive: 'Explosive', kinetic: 'Kinetic' };
+  return alias[s] || ELEMENTS.find(n => n.toLowerCase() === s) || 'Stock';
+}
+
+/** Call update with the player's FEET position (not the eye/camera position).
+ * onKill is emitted exactly once. damage() accepts base damage; this module
+ * applies head/armor multipliers, status procs and source head-trauma rules.
+ */
+export class EnemyDirector {
+  constructor(scene, world, callbacks = {}) {
+    this.scene = scene;
+    this.world = world;
+    this.callbacks = { onPlayerHit: NOOP, onKill: NOOP, onWaveStart: NOOP, onWaveEnd: NOOP, onEvent: NOOP, onDrop: NOOP, ...callbacks };
+    this.enemies = [];
+    this.fields = [];
+    this.effects = [];
+    this.wave = 0;
+    this.pending = 0;
+    this.ordinal = 0;
+    this.time = 0;
+    this.nextSpawn = 0;
+    this.started = false;
+    this.waveComplete = false;
+    this.pressure = 0;
+    this.recoveryUntil = 0;
+    this.nextRecovery = 0;
+    this.nextPoolHurt = 0;
+    this.seed = hash(callbacks.mutationSeed ?? world.mutationSeed ?? world.nativeSeed ?? world.seed ?? world.options?.seed ?? 1);
+    this.random = seeded(this.seed ^ 0x9e3779b9);
+    this.visualRandom = seeded(this.seed ^ 0x46f0d9a3);
+    this.strains = mutationPool(this.seed);
+    this.lastPlayerPosition = null;
+    this.player = null;
+    this.serial = 0;
+    this.kills = 0;
+    this.disposed = false;
+    this.enemyRadius = .25;
+    this.spawnStarvedAt = null;
+    this.spawnWarning = null;
+    this.visibleSpawn = false;
+    this.atlasDuelPending = false;
+    this.lastSpawnPlayerPosition = null;
+    this.killsUntilDrop = 0;
+    this.remainingDropTypes = ['MaxAmmo', 'InfiniteAmmo', 'Nuke', 'InstaKill', 'DoublePoints'];
+  }
+
+  get alive() { return this.enemies.filter(e => e.alive); }
+  get activeCount() { let n = 0; for (const e of this.enemies) if (e.alive && !e.practice) n++; return n; }
+  get remaining() { return this.pending + this.activeCount; }
+  get remainingToSpawn() { return this.pending; }
+  get boss() { return this.enemies.find(e => e.alive && e.type === 'boss') || null; }
+
+  startWave(wave = this.wave + 1) {
+    if (this.disposed) return;
+    this.wave = Math.max(1, Math.floor(wave));
+    this.scheduledBoss = this.atlasDuelPending ? 1 : scheduledBoss(this.wave, this.seed);
+    this.atlasDuelPending = false;
+    this.pending = this.scheduledBoss ? 1 : waveCount(this.wave);
+    this.ordinal = 0;
+    this.waveComplete = false;
+    this.started = true;
+    this.bossSpawned = false;
+    this._clearSpawnWarning();
+    this.spawnStarvedAt = null;
+    this.nextSpawn = this.time;
+    this.callbacks.onWaveStart(this.wave);
+    const previous = mutationStages(this.wave - 1), current = mutationStages(this.wave);
+    if (current > previous) this.callbacks.onEvent({ type: 'mutation', text: `NEW MUTATION · ${this.strains[current - 1].toUpperCase()}`, mutation: this.strains[current - 1] });
+  }
+
+  queueAtlasDuel() { this.atlasDuelPending = true; }
+
+  nuke() {
+    for (const enemy of this.enemies) if (enemy.alive) {
+      this._burst(enemy.position.clone().add(new THREE.Vector3(0, .9, 0)), 0xe8c582, 1.4);
+      this._kill(enemy, { weaponId: 'Nuke', nuke: true, credited: false, chainDepth: 1 });
+    }
+  }
+
+  spawn(type = 'normal', position = null, options = {}) {
+    if (this.disposed) return null;
+    const p = position ? vec(position) : this._spawnPoint(this.player);
+    if (!p) return null;
+    const visibleSpawn = !position && this.visibleSpawn;
+    this.visibleSpawn = false;
+    const ordinal = options.ordinal ?? this.ordinal;
+    const wave = options.wave ?? Math.max(1, this.wave);
+    const style = (this.serial * 7 + this.seed) % 9;
+    const rig = createZombie(type, (this.seed + this.serial * 137) >>> 0);
+    const group = rig.group || rig;
+    const species = type === 'boss' ? this._bossSpecies(options.species ?? this.scheduledBoss ?? 1) : 0;
+    const scale = type === 'boss' ? BOSS_ATTACKS[species].scale : 1;
+    if (type === 'boss') group.scale.multiplyScalar(scale);
+    group.position.copy(p);
+    this.scene.add(group);
+    const maxHealth = type === 'boss' ? Math.min(5200, 560 + wave * 68) : waveHealth(wave);
+    const traits = new Set(options.mutations || this._rollMutations(wave, type, ordinal));
+    const enemy = {
+      id: ++this.serial, type, position: p, group, rig, scale,
+      name: type === 'boss' ? this._bossName(species) : type === 'stalker' ? 'Stalker' : type === 'carrier' ? 'Carrier' : 'Resident', species,
+      health: maxHealth, maxHealth, alive: true, wave, ordinal, style, traits, mutations: [...traits],
+      radius: .28, gait: gaitFor(wave, ordinal),
+      speed: paceFor(gaitFor(wave, ordinal), ordinal, style),
+      attackDamage: 20 + Math.min(28, 1.1 * Math.max(0, wave - 1)),
+      tempo: 1 + Math.min(.32, .014 * Math.max(0, wave - 1)),
+      velocity: new THREE.Vector3(), goal: p.clone(), path: [], pathIndex: 0,
+      nextPlan: this.time, nextStatus: this.time,
+      attackAge: -1, attackPattern: 0, attackCount: 0, strikeDone: false, strikeYaw: 0,
+      nextHurtInterrupt: 0, nextAttack: 0, hitAt: -10, hitSide: ordinal % 2 ? 1 : -1,
+      born: this.time, wakeUntil: options.practice ? this.time : this.time + (visibleSpawn ? 1.1 : .6), spawnDepth: visibleSpawn ? 1.15 : .15,
+      headTrauma: 0, lastDamage: this.time, boostUntil: 0, packBoost: 1,
+      burnUntil: 0, burnDamage: 0, burnTier: 0, nextBurn: 0, burnContext: null,
+      chillUntil: 0, chillStacks: 0, frozenUntil: 0, freezeTier: 0, stunUntil: 0,
+      blastUntil: 0, adaptedElement: '', adaptUntil: 0, lastProc: '',
+      phase: this.random() * Math.PI * 2, walked: 0, statusArt: '',
+      past: [], nextMemory: 0, convertedUntil: 0, allyNextAttack: 0, allyTargetId: null,
+      nextBossAction: this.time + 3.5, bossAction: null, exposedUntil: 0,
+      lastProgress: this.time, progressPoint: p.clone(), blockedSince: 0,
+      practice: !!options.practice, stationary: !!options.stationary,
+      lastContext: { weaponId: '' },
+    };
+    this._decorateTraits(enemy);
+    this.enemies.push(enemy);
+    if (type === 'boss') this.callbacks.onEvent({ type: 'boss', text: `${enemy.name.toUpperCase()} HAS ARRIVED`, enemy, position: p.clone() });
+    else if (type !== 'normal') this.callbacks.onEvent({ type: `${type}-spawn`, text: '', enemy, position: p.clone() });
+    return enemy;
+  }
+
+  update(dt, time, player) {
+    if (this.disposed || !player?.position) return;
+    dt = Math.min(Math.max(0, dt), .08);
+    this.time = Number.isFinite(time) ? time : this.time + dt;
+    this.player = player;
+    if (this.spawnWarning) {
+      this.spawnWarning.marker.material.opacity = .38 + .18 * Math.sin(this.time * 12);
+    }
+    const living = this.activeCount;
+    if (this.started && !this.waveComplete && player.health > 0 && this.pending > 0 && living < waveCap(this.wave) && this.time >= this.nextSpawn) {
+      const type = this.scheduledBoss ? 'boss' : this._variant(this.ordinal);
+      const enemy = this.spawn(type, null, { ordinal: this.ordinal });
+      if (enemy) {
+        this.pending--;
+        this.ordinal++;
+        if (type === 'boss') this.bossSpawned = true;
+        this.nextSpawn = this.time + this._spawnInterval(player, enemy.ordinal);
+      } else this.nextSpawn = this.time + .32;
+    }
+
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (!e.alive) {
+        this._animateCorpse(e);
+        if (this.time - e.died > 6.5) this._removeEnemy(i);
+        continue;
+      }
+      this._tickStatus(e);
+      if (!e.alive) continue;
+      if (this.time >= e.nextMemory) {
+        e.past.push({ time: this.time, position: e.position.clone() });
+        if (e.past.length > 13) e.past.shift();
+        e.nextMemory = this.time + .4;
+      }
+      if (e.zipRide) {
+        if (e.zipRide.update(dt, this.time, e)) { e.zipRide.dispose(); e.zipRide = null; e.nextPlan = 0; }
+      } else if (e.launchVelocity) this._tickLaunched(e, dt);
+      else if (player.health > 0 && this.time > e.wakeUntil) this._tickEnemy(e, dt, player);
+      else e.velocity.set(0, 0, 0);
+      this._animate(e, dt);
+      e.group.position.copy(e.position);
+      if (this.time < e.wakeUntil) e.group.position.y -= (e.wakeUntil - this.time) / (e.wakeUntil - e.born) * e.spawnDepth;
+    }
+    this._updateFields(dt, player);
+    this._updateEffects(dt);
+    if (this.started && !this.waveComplete && this.pending === 0 && this.activeCount === 0) {
+      this.waveComplete = true;
+      this.callbacks.onWaveEnd(this.wave);
+    }
+    this.lastPlayerPosition = vec(player.position);
+  }
+
+  damage(enemy, amount, context = {}) {
+    if (!enemy?.alive || amount <= 0 || !Number.isFinite(amount)) return { hit: false, killed: false, damage: 0, enemy };
+    const e = enemy, now = this.time;
+    const ctx = { ...context, element: elementName(context.element) };
+    const knife = /knife|melee/i.test(ctx.kind || ctx.weaponId || '');
+    const headshot = !!ctx.headshot;
+    let damage = amount;
+    if (e.traits.has('Armored') && (!ctx.region || ctx.region === 'torso' || ctx.region === 'leftArm') && !headshot) damage *= .65;
+    if (e.type === 'boss' && headshot) {
+      damage *= now < e.exposedUntil ? 2 : 1.12;
+      if (e.bossAction?.phase === 'windup') this._interruptBoss(e);
+    }
+    const raw = damage;
+    if (headshot && !knife) damage *= 1.85;
+    if (ctx.region && ctx.region !== 'head' && ctx.region !== 'torso' && !knife) damage *= .56;
+    const before = e.health;
+    e.health = ctx.instaKill ? 0 : Math.max(0, e.health - damage);
+    if (headshot && !knife && e.type !== 'boss') {
+      e.headTrauma += raw;
+      if (e.headTrauma >= 44 * (1 + Math.min(1.65, .065 * Math.max(0, e.wave - 1)))) e.health = 0;
+    }
+    e.lastDamage = now;
+    e.lastContext = ctx;
+    e.hitAt = now;
+    e.hitSide *= -1;
+    if (e.traits.has('Berserker') || (e.traits.has('Adrenal') && e.health < e.maxHealth * .4)) e.boostUntil = now + 1.8;
+    if (e.attackAge >= 0 && e.attackAge < CONTACT[e.attackPattern] * .32 && now >= e.nextHurtInterrupt) {
+      e.attackAge = -1;
+      e.nextHurtInterrupt = now + .72;
+      e.nextAttack = now + .25;
+    }
+    this._impact(e, ctx.point || e.position.clone().add(new THREE.Vector3(0, headshot ? 1.6 * e.scale : 1.05 * e.scale, 0)), headshot);
+    this.callbacks.onEvent({ type: 'enemy-hit', enemy: e, headshot, damage: before - e.health, position: e.position.clone() });
+    const killed = e.health <= 0;
+    if (killed) this._kill(e, ctx);
+    else if ((ctx.tier || 0) > 0 && ctx.element !== 'Stock' && !(ctx.chainDepth > 0)) this._applyElement(e, raw, ctx);
+    return { hit: true, killed: !e.alive, damage: before - e.health, health: e.health, enemy: e };
+  }
+
+  /** Sorted geometric hits, capped at the first opaque world surface. */
+  raycast(origin, direction, maxDistance = 100, worldAlreadyChecked = false, sweepRadius = 0) {
+    const ray = new THREE.Ray(vec(origin), vec(direction).normalize()), hits = [];
+    if (!worldAlreadyChecked) maxDistance = Math.min(maxDistance, this.world.raycastDistance?.(ray.origin, ray.direction, maxDistance) ?? maxDistance);
+    const hit = new THREE.Vector3();
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const s = e.scale;
+      const parts = [
+        { y: 1.61, r: .18, region: 'head', x: 0 },
+        { y: 1.20, r: e.type === 'carrier' ? .36 : .28, region: 'torso', x: 0 },
+        { y: .87, r: .24, region: 'torso', x: 0 },
+        { y: .43, r: .15, region: 'leftLeg', x: -.13 },
+        { y: .43, r: .15, region: 'rightLeg', x: .13 },
+      ];
+      let best = null;
+      for (const part of parts) {
+        const center = new THREE.Vector3(e.position.x + Math.cos(e.group.rotation.y) * part.x * s, e.group.position.y + part.y * s, e.position.z - Math.sin(e.group.rotation.y) * part.x * s);
+        if (!ray.intersectSphere(new THREE.Sphere(center, part.r * s + sweepRadius), hit)) continue;
+        const distance = hit.distanceTo(origin);
+        if (distance > maxDistance || (best && distance >= best.distance)) continue;
+        best = { enemy: e, distance, headshot: part.region === 'head', region: part.region, point: hit.clone() };
+      }
+      if (best) hits.push(best);
+    }
+    return hits.sort((a, b) => a.distance - b.distance);
+  }
+
+  meleeRaycast(origin, direction, reach = 1.4, radius = .15) {
+    const wall = this.world.raycastDistance?.(origin, direction, reach + radius) ?? reach + radius;
+    return this.raycast(origin, direction, Math.min(reach, Math.max(0, wall - radius)), true, radius)[0] || null;
+  }
+
+  damageRadius(position, radius, amount, context = {}) {
+    let count = 0;
+    const center = vec(position);
+    for (const e of [...this.enemies]) {
+      if (!e.alive || e === context.excludeEnemy || dist2(e.position, center) > radius * radius || Math.abs(e.position.y - center.y) > 2.0 || !this._lineClear(center, e.position, .04)) continue;
+      this.damage(e, amount, { ...context, headshot: false, chainDepth: Math.max(1, context.chainDepth || 0), point: e.position.clone().add(new THREE.Vector3(0, 1, 0)) });
+      count++;
+    }
+    return count;
+  }
+
+  stun(enemy, seconds = .5) {
+    if (!enemy?.alive) return;
+    enemy.stunUntil = Math.max(enemy.stunUntil, this.time + seconds * (enemy.traits.has('Resilient') ? .55 : 1));
+    enemy.attackAge = -1;
+  }
+
+  launch(enemy, velocity) {
+    if (!enemy?.alive || enemy.zipRide?.riding) return false;
+    const priorY = enemy.launchVelocity?.y || 0;
+    enemy.launchVelocity = vec(velocity); enemy.launchVelocity.y += priorY;
+    enemy.attackAge = -1; enemy.path = []; enemy.nextPlan = 0;
+    return true;
+  }
+
+  _tickLaunched(e, dt) {
+    const velocity = e.launchVelocity, before = e.position.clone();
+    velocity.y -= 9.8 * dt;
+    const steps = Math.max(1, Math.ceil(Math.hypot(velocity.x, velocity.z) * dt / .14));
+    for (let i = 0; i < steps; i++) {
+      const x = e.position.x + velocity.x * dt / steps, z = e.position.z + velocity.z * dt / steps;
+      if (this.world.canMove?.(x, z, e.position.y, e.radius) ?? true) { e.position.x = x; e.position.z = z; }
+      else { velocity.x = velocity.z = 0; break; }
+    }
+    const floor = this.world.groundY?.(e.position.x, e.position.z, e.position.y), y = e.position.y + velocity.y * dt;
+    if (velocity.y <= 0 && Number.isFinite(floor) && y <= floor) { e.position.y = floor; e.launchVelocity = null; e.nextPlan = 0; }
+    else if (this.world.canMove?.(e.position.x, e.position.z, y, e.radius) ?? true) e.position.y = y;
+    else velocity.y = Math.min(0, velocity.y);
+    e.velocity.copy(e.position).sub(before).divideScalar(Math.max(.001, dt));
+  }
+
+  rewind(enemy, seconds = 3) {
+    if (!enemy?.alive || enemy.type === 'boss') return false;
+    const sample = [...enemy.past].reverse().find(p => p.time <= this.time - seconds && this._valid(p.position, enemy.radius));
+    if (!sample) { this.stun(enemy, .55); return false; }
+    const route = this.world.path?.(enemy.position, sample.position) || [];
+    if (dist2(enemy.position, sample.position) > 1 && route.length === 0) return false;
+    this._burst(enemy.position.clone().add(new THREE.Vector3(0, 1, 0)), 0xb29cf5, 1);
+    enemy.position.copy(sample.position);
+    enemy.group.position.copy(enemy.position);
+    enemy.path = [];
+    enemy.attackAge = -1;
+    enemy.nextPlan = 0;
+    enemy.past = [];
+    this.stun(enemy, .25);
+    return true;
+  }
+
+  convert(enemy, seconds = 6) {
+    if (!enemy?.alive || enemy.type === 'boss') return false;
+    enemy.convertedUntil = this.time + THREE.MathUtils.clamp(seconds, 1, 10);
+    enemy.attackAge = -1;
+    enemy.nextPlan = 0;
+    this._burst(enemy.position.clone().add(new THREE.Vector3(0, 1, 0)), 0x7de8fa, .65);
+    return true;
+  }
+
+  pull(center, radius, strength, dt) {
+    for (const e of this.enemies) {
+      if (!e.alive || e.type === 'boss' || Math.abs(e.position.y - center.y) > 1.5 || dist2(e.position, center) > radius * radius) continue;
+      const d = vec(center).sub(e.position); d.y = 0;
+      if (d.lengthSq() < .15) continue;
+      d.normalize().multiplyScalar(Math.min(strength * dt, .3));
+      this._move(e, d.x, d.z, dt);
+      this.stun(e, .12);
+    }
+  }
+
+  addField(kind, position, options = {}) {
+    const p = vec(position), now = this.time;
+    const floor = this.world.groundY?.(p.x, p.z, p.y);
+    if (Number.isFinite(floor)) p.y = floor;
+    if (this.fields.some(f => f.kind === kind && dist2(f.position, p) < .84 ** 2 && Math.abs(f.position.y - p.y) < .4)) return null;
+    const same = this.fields.filter(f => f.kind === kind);
+    if (same.length >= 3) this._removeField(this.fields.indexOf(same[0]));
+    const color = kind === 'infection' ? 0xa2c748 : kind === 'volatile' ? 0xef7937 : kind === 'cryo' ? 0x8ee9d6 : 0x6ddcff;
+    const radius = options.radius || (kind === 'volatile' ? 1.48 : 1.12);
+    const duration = options.duration || (kind === 'infection' ? Math.min(8, 5.5 + .045 * this.wave) : kind === 'volatile' ? 1.35 : 3.4);
+    const g = new THREE.Group();
+    const surface = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .24, depthWrite: false, side: THREE.DoubleSide }));
+    surface.rotation.x = -Math.PI / 2;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.955, 1, 36), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .8, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = .012;
+    g.add(surface, ring);
+    for (let i = 0; i < 7; i++) {
+      const foam = new THREE.Mesh(new THREE.SphereGeometry(.04 + i % 3 * .012, 5, 4), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .6 }));
+      const a = i * 2.4;
+      foam.position.set(Math.cos(a) * (.17 + i % 4 * .17), .03, Math.sin(a) * (.17 + i % 4 * .17));
+      g.add(foam);
+    }
+    g.position.copy(p); g.position.y += .025;
+    this.scene.add(g);
+    const field = { kind, position: p, radius, born: now, duration, group: g, nextDamage: now + .77, context: options.context || { weaponId: options.weaponId || '' }, activated: false };
+    this.fields.push(field);
+    this.callbacks.onEvent({ type: 'hazard', text: kind === 'infection' ? 'Carrier spill — move clear' : '', position: p.clone(), kind });
+    return field;
+  }
+
+  clearFields(position = null, radius = Infinity) {
+    for (let i = this.fields.length - 1; i >= 0; i--) if (!position || this.fields[i].position.distanceTo(position) <= radius) this._removeField(i);
+  }
+
+  clearFieldsWhere(predicate) {
+    let removed = 0;
+    for (let i = this.fields.length - 1; i >= 0; i--) if (predicate(this.fields[i])) { this._removeField(i); removed++; }
+    return removed;
+  }
+
+  clear() {
+    this._clearSpawnWarning();
+    for (let i = this.enemies.length - 1; i >= 0; i--) this._removeEnemy(i);
+    for (let i = this.fields.length - 1; i >= 0; i--) this._removeField(i);
+    for (const effect of this.effects) this._disposeEffect(effect);
+    this.effects.length = 0;
+    this.pending = 0;
+    this.started = false;
+    this.waveComplete = true;
+  }
+  dispose() { this.clear(); this.disposed = true; }
+
+  _variant(ordinal) {
+    const wave = this.wave, seed = this.seed;
+    const stalkers = this.enemies.filter(e => e.alive && e.type === 'stalker').length;
+    const carriers = this.enemies.filter(e => e.alive && e.type === 'carrier').length;
+    if (this.time < this.recoveryUntil) return 'normal';
+    if (wave >= 5 && stalkers < 1 && ordinal % Math.max(9, 19 - Math.floor(wave / 3)) === seed % 5) return 'stalker';
+    if (wave >= 7 && carriers < 2 && (!stalkers || carriers === 0) && ordinal % Math.max(8, 17 - Math.floor(wave / 4)) === seed % 7) return 'carrier';
+    return 'normal';
+  }
+
+  _rollMutations(wave, type, ordinal) {
+    if (type === 'boss') return [];
+    const chosen = [], random = seeded(combineHash(this.seed, combineHash(wave, ordinal)));
+    for (const strain of this.strains.slice(0, mutationStages(wave))) {
+      const roll = random();
+      if (chosen.length >= 2 || roll >= Math.min(.35, .15 + .003 * wave)) continue;
+      if (type === 'carrier' && strain === 'Volatile') continue;
+      if ((strain === 'Adrenal' && chosen.includes('Berserker')) || (strain === 'Berserker' && chosen.includes('Adrenal'))) continue;
+      chosen.push(strain);
+    }
+    return chosen;
+  }
+
+  _spawnPoint(player) {
+    const rooms = (this.world.rooms || []).filter(r => r.opened);
+    if (!rooms.length) return null;
+    const candidates = [];
+    for (const point of this.world.spawnPoints || []) {
+      const p = vec(point.pos || point.position || point);
+      const room = this.world.roomAt?.(p);
+      if (!room || room.opened) candidates.push(p);
+    }
+    const nearbyRooms = player ? [...rooms].sort((a, b) => a.center.distanceToSquared(player.position) - b.center.distanceToSquared(player.position)).slice(0, 5) : rooms.slice(0, 2);
+    for (const room of nearbyRooms) {
+      const c = room.center, hw = (room.w || 12) / 2 - .7, hd = (room.d || 12) / 2 - .7;
+      for (let side = 0; side < 4; side++) {
+        for (let k = 0; k < 3; k++) {
+          const t = (k - 1) * .68;
+          candidates.push(new THREE.Vector3(c.x + (side < 2 ? (side ? -1 : 1) * hw : t * hw), c.y, c.z + (side >= 2 ? (side === 2 ? -1 : 1) * hd : t * hd)));
+        }
+      }
+    }
+    if (this.spawnWarning) {
+      const warning = this.spawnWarning;
+      const distance = player ? warning.position.distanceTo(player.position) : 10;
+      if (distance < 4.8 || !this._valid(warning.position, .3)) this._clearSpawnWarning();
+      else if (this.time >= warning.readyAt) {
+        const p = warning.position.clone();
+        this._clearSpawnWarning();
+        this.visibleSpawn = true;
+        this.spawnStarvedAt = this.time - 2.1;
+        this._burst(p.clone().add(new THREE.Vector3(0, .25, 0)), 0x917e65, .8);
+        return p;
+      } else return null;
+    }
+    const hidden = [], visible = [];
+    const forward = player?.forward;
+    for (let i = 0; i < candidates.length; i++) {
+      const p = candidates[(i + this.ordinal * 7) % candidates.length];
+      const distance = player ? p.distanceTo(player.position) : 10;
+      if (distance < 4.8 || distance > 45) continue;
+      if (!this._valid(p, .3)) continue;
+      if (this.enemies.some(e => e.alive && dist2(e.position, p) < .75 ** 2 && Math.abs(e.position.y - p.y) < 1)) continue;
+      const direction = player ? p.clone().sub(player.position).setY(0).normalize() : new THREE.Vector3();
+      const ahead = forward ? direction.dot(forward) : -1;
+      const score = -Math.abs(distance - 10) + (ahead < 0 ? 3 : 0) + this.random() * 2;
+      if (player && ahead > -.1 && this._lineClear(player.position, p, .08)) visible.push({ p, score: distance });
+      else hidden.push({ p, score });
+    }
+    const reachable = items => {
+      items.sort((a, b) => b.score - a.score);
+      for (const { p } of items) {
+        const route = player && this.world.path ? this.world.path(p, player.position) : [p];
+        if (route.length) return p;
+      }
+      return null;
+    };
+    const best = reachable(hidden);
+    if (best) { this.spawnStarvedAt = null; return best.clone(); }
+    this.spawnStarvedAt ??= this.time;
+    // A player against a wall may see every valid point. Preserve the round's
+    // budget, announce a distant emergence and give time to react before contact.
+    if (this.time - this.spawnStarvedAt >= 2.1) {
+      const fallback = reachable(visible);
+      if (fallback) {
+        const position = fallback.clone(), marker = this._groundMarker(position, .8, 0xe5c69c);
+        this.spawnWarning = { position, marker, readyAt: this.time + 1.25 };
+        this.callbacks.onEvent({ type: 'spawn-warning', text: 'RESIDENT EMERGING', position: position.clone() });
+      }
+    }
+    return null;
+  }
+
+  _clearSpawnWarning() {
+    if (this.spawnWarning) this._destroyMarker(this.spawnWarning.marker);
+    this.spawnWarning = null;
+  }
+
+  _spawnInterval(player, ordinal = Math.max(0, this.ordinal - 1)) {
+    let near = 0, specials = 0;
+    for (const e of this.enemies) if (e.alive) { if (this.time >= e.wakeUntil && dist2(e.position, player.position) < 5.2 ** 2) near++; if (e.type !== 'normal') specials++; }
+    const healthRatio = player.health / (player.maxHealth || 100);
+    const target = THREE.MathUtils.clamp(.09 * near + .16 * specials + .4 * (1 - healthRatio), 0, 1);
+    this.pressure = THREE.MathUtils.lerp(this.pressure, target, .35);
+    const phase = (ordinal + Math.floor(seeded(combineHash(this.seed, this.wave * 11))() * 6)) % 12;
+    const motion = this.lastSpawnPlayerPosition ? Math.sqrt(dist2(player.position, this.lastSpawnPlayerPosition)) : Math.sqrt(dist2(player.position, new THREE.Vector3()));
+    this.lastSpawnPlayerPosition = vec(player.position);
+    let scale = 1;
+    if (this.wave >= 3) {
+      if (this.pressure > .65 && this.time >= this.nextRecovery) { this.recoveryUntil = this.time + 2.25; this.nextRecovery = this.time + 12; }
+      if (this.time < this.recoveryUntil) scale = 1.42;
+      else if (phase < 2) scale = 1.16;
+      else if (phase < 8 && this.pressure < .62) scale = motion > 2.2 ? .69 : .80;
+      else scale = phase >= 10 ? .86 : 1.02;
+      if (this.pending < 3) scale = Math.min(1, scale);
+    }
+    return waveInterval(this.wave) * scale;
+  }
+
+  _tickEnemy(e, dt, player) {
+    e.velocity.set(0, 0, 0);
+    if (e.stationary || this.time < e.stunUntil) return;
+    if (this.time < e.convertedUntil) { this._tickAlly(e, dt); return; }
+    if (e.allyTargetId !== null) { e.allyTargetId = null; e.nextPlan = 0; e.attackAge = -1; }
+    if (e.type === 'boss' && this._tickBoss(e, dt, player)) return;
+    const mirror = this._followMirror(e, player);
+    if (mirror?.delivered) return;
+    const lure = !e.practice && e.type !== 'boss' && e.type !== 'stalker' && this.world.phoneLure?.until > this.time ? this.world.phoneLure : null;
+    if (e.phoneLure !== lure) { e.phoneLure = lure; e.nextPlan = 0; }
+    if (lure && e.attackAge < 0 && e.position.distanceToSquared(lure.position) < 1.12 ** 2) return;
+    const landing = player.transit?.kind === 'zipline' && player.transit.riding ? player.transit.route.at(-1) : player.position;
+    const cable = this._ziplineGoal(e, mirror?.goal || lure?.position || landing);
+    if (cable?.riding) return;
+    const distanceSq = dist2(e.position, player.position);
+    if (e.attackAge >= 0) {
+      const previous = e.attackAge;
+      e.attackAge += dt * e.tempo;
+      const contact = CONTACT[e.attackPattern];
+      if (!e.strikeDone && previous <= contact + .095 && e.attackAge >= contact - .035) {
+        const toPlayer = vec(player.position).sub(e.position).setY(0).normalize();
+        const facing = new THREE.Vector3(Math.sin(e.strikeYaw), 0, Math.cos(e.strikeYaw));
+        if (distanceSq < 1.49 ** 2 && Math.abs(e.position.y - player.position.y) < .8 && toPlayer.dot(facing) > .3 && this._lineClear(e.position, player.position, .05)) {
+          e.strikeDone = true;
+          this.callbacks.onPlayerHit(e.attackDamage, { type: e.name, enemy: e, position: e.position.clone() });
+        } else if (e.attackAge >= contact + .095) e.strikeDone = true;
+      }
+      if (e.attackAge >= ATTACK_LENGTH[e.attackPattern]) { e.attackAge = -1; e.nextAttack = this.time + .12; }
+      return;
+    }
+    if (distanceSq < 1.1 ** 2 && Math.abs(e.position.y - player.position.y) < .7 && this.time >= e.nextAttack && this._lineClear(e.position, player.position, .05)) {
+      e.attackPattern = (e.attackCount++ + e.style) % 3;
+      e.attackAge = 0;
+      e.strikeDone = false;
+      e.strikeYaw = Math.atan2(player.position.x - e.position.x, player.position.z - e.position.z);
+      e.group.rotation.y = e.strikeYaw;
+      this.callbacks.onEvent({ type: 'enemy-attack', enemy: e, position: e.position.clone() });
+      return;
+    }
+    if (this.time >= e.nextPlan) {
+      let target = cable?.goal || mirror?.goal || (lure ? vec(lure.position) : vec(landing));
+      if (!cable && !mirror && e.type === 'stalker') target = this._intercept(e, player);
+      e.goal.copy(target);
+      e.path = this._lineClear(e.position, target, e.radius) ? [target] : (this.world.path?.(e.position, target) || []);
+      e.pathIndex = 0;
+      e.nextPlan = this.time + (e.type === 'stalker' ? .66 : .7 + (e.id % 5) * .11);
+    }
+    let goal = e.path[e.pathIndex];
+    while (goal && e.position.distanceTo(goal) < .4 && e.pathIndex < e.path.length - 1) goal = e.path[++e.pathIndex];
+    if (!goal) return;
+    const transition = goal.teleport || goal.userData?.teleport;
+    if (transition && e.position.distanceTo(goal) < .6) {
+      const destination = vec(transition.destination || transition);
+      if (this._valid(destination, e.radius)) {
+        e.position.copy(destination); e.nextPlan = 0; e.path = []; e.attackAge = -1;
+        this.callbacks.onEvent({ type: 'enemy-transit', enemy: e, position: destination.clone() });
+      }
+      return;
+    }
+    const direction = vec(goal).sub(e.position).setY(0);
+    const distance = direction.length();
+    if (distance < .05) { e.pathIndex++; e.nextPlan = Math.min(e.nextPlan, this.time + .06); return; }
+    direction.multiplyScalar(1 / distance);
+    let factor = this.time < e.frozenUntil ? .05 : this.time < e.chillUntil ? .64 : 1;
+    factor *= this.time < e.boostUntil ? 1.22 : e.packBoost;
+    let speed = Math.min(6.175, e.speed * factor);
+    const contactGap = !lure && distanceSq < 1.5 ** 2 && Math.abs(e.position.y - player.position.y) < .8 ? Math.max(0, Math.sqrt(distanceSq) - .68) : Infinity;
+    const step = Math.min(distance, speed * dt, contactGap);
+    // Stable separation prevents bodies occupying one point, without increasing pursuit speed.
+    const separation = new THREE.Vector3();
+    for (const other of this.enemies) {
+      if (other === e || !other.alive || Math.abs(other.position.y - e.position.y) > .8) continue;
+      const d2 = dist2(e.position, other.position);
+      if (d2 > .68 ** 2 || d2 < .00001) continue;
+      const d = Math.sqrt(d2), force = (.68 - d) / .68;
+      separation.x += (e.position.x - other.position.x) / d * force;
+      separation.z += (e.position.z - other.position.z) / d * force;
+    }
+    direction.addScaledVector(separation, .7).normalize();
+    const before = e.position.clone();
+    this._move(e, direction.x * step, direction.z * step, dt);
+    e.velocity.copy(e.position).sub(before).divideScalar(Math.max(dt, .001));
+    const moving = e.velocity.length();
+    if (moving > .05) e.group.rotation.y = angleLerp(e.group.rotation.y, Math.atan2(e.velocity.x, e.velocity.z), dt * 9);
+    e.walked += moving * dt;
+    if (dist2(e.position, e.progressPoint) > .45 ** 2) { e.lastProgress = this.time; e.progressPoint.copy(e.position); }
+    else if (this.time - e.lastProgress > 2.5) { e.nextPlan = this.time + .06; e.path = []; e.lastProgress = this.time; }
+  }
+
+  _move(e, dx, dz, dt) {
+    const oldY = e.position.y;
+    const attempt = (x, z) => {
+      const y = this.world.groundY?.(x, z, oldY) ?? oldY;
+      if (!Number.isFinite(y) || Math.abs(y - oldY) > Math.max(.6, Math.hypot(dx, dz) * 1.7)) return false;
+      if (!(this.world.canMove?.(x, z, y, e.radius) ?? true)) return false;
+      e.position.set(x, y, z); return true;
+    };
+    if (attempt(e.position.x + dx, e.position.z + dz)) return;
+    if (attempt(e.position.x + dx, e.position.z)) return;
+    if (attempt(e.position.x, e.position.z + dz)) return;
+    // Slide around a local obstacle; never bypass collision or jump to a player.
+    const sign = e.id % 2 ? 1 : -1;
+    if (!attempt(e.position.x - dz * sign, e.position.z + dx * sign)) attempt(e.position.x + dz * sign, e.position.z - dx * sign);
+  }
+
+  _ziplineGoal(e, goal) {
+    const lines = this.world.nativeData?.ziplines;
+    if (e.practice || !lines?.length) return null;
+    const travelDistance = (a, b) => this.world.pursuitDistance?.(a, b) ?? this.world.physics?.pursuitDistance(a, b) ?? a.distanceTo(b);
+    if (!(this.time < e.nextCableDecision)) {
+      let best = travelDistance(e.position, goal) * .85, choice = -1;
+      for (let socket = 0; socket < lines.length * 2; socket++) {
+        const item = { socket }; if (!ziplineConnected(this.world, item)) continue;
+        const line = lines[Math.floor(socket / 2)], end = socket % 2, foot = nativePosition(line.feet[end]);
+        const approach = travelDistance(e.position, foot); if (approach >= best) continue;
+        const departure = travelDistance(nativePosition(line.feet[1 - end]), goal);
+        const total = approach + line.length / 100 * (e.speed / 23.5) + departure + 1.3;
+        if (total < best) { best = total; choice = socket; }
+      }
+      e.pursuitSocket = choice; e.nextCableDecision = this.time + .45;
+    }
+    if (!(e.pursuitSocket >= 0)) return null;
+    const item = { socket: e.pursuitSocket }, line = lines[Math.floor(item.socket / 2)], foot = nativePosition(line.feet[item.socket % 2]);
+    if (dist2(e.position, foot) < 1.25 ** 2 && canBoardZipline(this.world, item, e)) {
+      e.zipRide = new NativeZiplineRide(this.scene, this.world, item, e, this.time);
+      e.attackAge = -1; e.path = []; e.pursuitSocket = -1; e.nextCableDecision = 0;
+      this.callbacks.onEvent({ type: 'enemy-zipline', enemy: e, position: e.position.clone() });
+      return { riding: true };
+    }
+    return { goal: foot };
+  }
+
+  _followMirror(e, player) {
+    const route = this.world.mirrorTransit;
+    if (!route || e.type === 'boss' || this.time - route.usedAt > 8) return null;
+    const source = route.source, destination = route.destination;
+    if (!source || !destination || this.world.roomAt?.(e.position)?.id !== source.roomId || this.world.roomAt?.(player.position)?.id !== destination.roomId) return null;
+    const goal = vec(source.pos);
+    const distance = dist2(e.position, goal);
+    if (distance > 8.2 ** 2) return null;
+    if (distance > 1.17 ** 2 || this.time < route.nextFollowerAt) return { goal };
+    const station = destination.stationPosition ? vec(destination.stationPosition) : destination.model?.getWorldPosition ? destination.model.getWorldPosition(new THREE.Vector3()) : vec(destination.pos);
+    const forward = destination.forward ? vec(destination.forward) : destination.model?.getWorldDirection ? destination.model.getWorldDirection(new THREE.Vector3()) : new THREE.Vector3(0, 0, 1);
+    forward.y = 0; forward.normalize();
+    const side = new THREE.Vector3(forward.z, 0, -forward.x);
+    for (const along of [1.42, 2.42, 3.32]) for (const lateral of [-1.5, 1.5, 0]) {
+      const landing = station.clone().addScaledVector(forward, along).addScaledVector(side, lateral);
+      const floor = this.world.groundY?.(landing.x, landing.z, destination.pos.y);
+      if (Number.isFinite(floor)) landing.y = floor;
+      if (this.world.roomAt?.(landing)?.id !== destination.roomId || landing.distanceTo(player.position) < 3.3 || !this._valid(landing, e.radius)) continue;
+      if (this.enemies.some(other => other !== e && other.alive && other.position.distanceTo(landing) < e.radius + other.radius)) continue;
+      e.position.copy(landing); e.group.position.copy(landing); e.group.rotation.y = Math.atan2(forward.x, forward.z); e.velocity.set(0, 0, 0);
+      e.path = []; e.nextPlan = 0; this.stun(e, .48); route.nextFollowerAt = this.time + .65;
+      this.callbacks.onEvent({ type: 'enemy-transit', enemy: e, position: landing.clone() });
+      return { goal: landing, delivered: true };
+    }
+    return { goal };
+  }
+
+  _intercept(e, player) {
+    const target = vec(player.position), velocity = vec(player.velocity).setY(0);
+    if (velocity.lengthSq() < .25 || dist2(e.position, target) < 3.5 ** 2) return target;
+    const heading = velocity.clone().normalize();
+    const playerRoom = this.world.roomAt?.(target), enemyRoom = this.world.roomAt?.(e.position);
+    if (playerRoom && enemyRoom && playerRoom.id !== enemyRoom.id) {
+      let best = .35, intercept = null;
+      for (const door of this.world.doors || []) {
+        if (!door.opened || (door.a !== playerRoom.id && door.b !== playerRoom.id)) continue;
+        const mouth = vec(door.pos), delta = mouth.clone().sub(target).setY(0);
+        if (delta.length() < 2.5 || delta.normalize().dot(heading) <= best) continue;
+        const farId = door.a === playerRoom.id ? door.b : door.a;
+        const far = this.world.rooms.find(r => r.id === farId);
+        if (!far?.opened || e.position.distanceTo(far.center) > 35) continue;
+        const route = this.world.path?.(e.position, far.center) || [];
+        if (!route.length || route.some(p => this.world.roomAt?.(p)?.id === playerRoom.id)) continue;
+        best = delta.dot(heading); intercept = vec(far.center);
+      }
+      if (intercept) return intercept;
+    }
+    const ahead = target.clone().addScaledVector(heading, Math.min(4.6, velocity.length() * .85));
+    if (this._valid(ahead, e.radius) && this.world.roomAt?.(ahead)?.id === playerRoom?.id && dist2(e.position, ahead) < dist2(e.position, target) * 1.18) return ahead;
+    return target;
+  }
+
+  _tickStatus(e) {
+    if (this.time < e.nextStatus) return;
+    e.nextStatus = this.time + .35;
+    if (e.traits.has('Regenerative') && this.time - e.lastDamage > 4) e.health = Math.min(e.maxHealth, e.health + e.maxHealth * .009);
+    if (e.traits.has('Pack hunter')) e.packBoost = this._neighbors(e, 2.15, 2).length >= 2 ? 1.12 : 1;
+    if (this.time < e.burnUntil && this.time >= e.nextBurn) {
+      e.nextBurn = this.time + .65;
+      this.damage(e, e.burnDamage * (e.traits.has('Resilient') ? .78 : 1), { ...e.burnContext, element: 'Stock', chainDepth: 1, headshot: false, kind: 'burn' });
+    }
+    if (this.time >= e.burnUntil) e.burnDamage = 0;
+    const status = this.time < e.convertedUntil ? 'ally' : this.time < e.frozenUntil ? 'ice' : this.time < e.burnUntil ? 'fire' : this.time < e.chillUntil ? 'chill' : this.time < e.boostUntil ? 'rage' : '';
+    if (status !== e.statusArt) {
+      e.statusArt = status;
+      const colors = { ally: 0x178b8e, ice: 0x388b9c, fire: 0x87320b, chill: 0x164c56, rage: 0x5b130a };
+      e.group.traverse(o => {
+        if (!o.isMesh || o.userData?.trait) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) if (m?.emissive) {
+          m.userData ||= {};
+          m.userData.baseEmissive ??= m.emissive.getHex();
+          m.userData.baseEmissiveIntensity ??= m.emissiveIntensity;
+          m.emissive.setHex(colors[status] ?? m.userData.baseEmissive);
+          m.emissiveIntensity = status ? .65 : m.userData.baseEmissiveIntensity;
+        }
+      });
+    }
+  }
+
+  _applyElement(e, amount, ctx) {
+    const now = this.time, tier = THREE.MathUtils.clamp(ctx.tier, 1, 3), element = ctx.element;
+    const stamp = ctx.shotId !== undefined ? `${ctx.weaponId}:${ctx.shotId}:${element}` : '';
+    if (stamp && e.lastProc === stamp) return;
+    e.lastProc = stamp;
+    if (e.traits.has('Adaptive') && e.adaptedElement === element && now < e.adaptUntil) amount *= .74;
+    e.adaptedElement = element;
+    e.adaptUntil = now + 2;
+    const strength = THREE.MathUtils.clamp(amount * (ctx.pellets > 1 ? .65 : 1), 10, 155);
+    const precision = ctx.weaponId === 'Marksman' || ctx.weaponId === 'Magnum';
+    const cadence = ctx.automatic ? (ctx.weaponId === 'Drum' ? 7 : 5) : ctx.pellets > 1 ? 2 : 3;
+    const shot = ctx.procShot ?? ctx.shotId ?? 0;
+    const pulse = ctx.pulse ?? (precision || shot % cadence === 0);
+    if (element === 'Incendiary') {
+      e.burnUntil = now + 2 + .4 * tier; e.burnTier = tier; e.burnDamage = Math.max(e.burnDamage, strength * .27 + tier * 3); e.burnContext = { weaponId: ctx.weaponId };
+      if (tier >= 2 && pulse) for (const n of this._neighbors(e, 2.1, 2)) { n.burnUntil = now + 1.6; n.burnDamage = e.burnDamage * .6; n.burnTier = 1; n.burnContext = e.burnContext; }
+    } else if (element === 'Cryogenic') {
+      e.chillStacks = now < e.chillUntil ? e.chillStacks + 1 : 1; e.chillUntil = now + 2.4; e.freezeTier = tier;
+      if (tier >= 2 && e.chillStacks >= (precision ? 1 : 3)) { e.frozenUntil = now + .95; e.chillStacks = 0; this.stun(e, .85); }
+      if (pulse) this._burst(e.position.clone().add(new THREE.Vector3(0, 1, 0)), 0x8be8df, .5);
+    } else if (pulse && (element !== 'Kinetic' || tier === 3)) {
+      const spark = element === 'Electrical', blast = element === 'Explosive';
+      const nearby = this._neighbors(e, blast ? 1.25 + .45 * tier : 2.3 + .35 * tier, spark ? tier + 1 : blast ? 5 : 1);
+      if (spark) this.stun(e, .32 + .11 * tier);
+      for (const n of nearby) {
+        if (spark) { this.stun(n, .36 + .1 * tier); this._arc(e, n); }
+        this.damage(n, strength * (blast ? .68 : .54) + 5 * tier, { weaponId: ctx.weaponId, chainDepth: 1, headshot: false, kind: 'element' });
+      }
+      if (blast) {
+        if (tier === 3) e.blastUntil = now + .4;
+        this._burst(e.position.clone().add(new THREE.Vector3(0, .8, 0)), 0xff9446, .8 + .3 * tier);
+        this.damage(e, strength * .36, { weaponId: ctx.weaponId, chainDepth: 1, kind: 'element' });
+      }
+      if (spark && tier === 3 && shot % (cadence * 2) === 0) this.addField('discharge', e.position, { weaponId: ctx.weaponId });
+    }
+  }
+
+  _neighbors(e, range, limit) {
+    return this.enemies.filter(n => n !== e && n.alive && Math.abs(n.position.y - e.position.y) < 1.2 && dist2(n.position, e.position) < range ** 2 && this._lineClear(e.position, n.position, .04)).sort((a, b) => dist2(a.position, e.position) - dist2(b.position, e.position)).slice(0, limit);
+  }
+
+  _kill(e, ctx) {
+    if (!e.alive) return;
+    e.alive = false; e.health = 0; e.died = this.time; e.attackAge = -1;
+    e.velocity.set(0, 0, 0);
+    e.zipRide?.dispose(); e.zipRide = null; e.launchVelocity = null;
+    if (e.bossAction?.marker) this._destroyMarker(e.bossAction.marker);
+    e.bossAction = null;
+    if (ctx.credited !== false) this.kills++;
+    if (e.type === 'carrier') this.addField('infection', e.position);
+    if (e.traits.has('Volatile')) this.addField('volatile', e.position);
+    if (ctx.credited !== false && !(ctx.chainDepth > 0) && ((e.burnTier >= 3 && this.time < e.burnUntil) || (e.freezeTier === 3 && this.time < e.frozenUntil) || this.time < e.blastUntil)) {
+      const color = this.time < e.frozenUntil ? 0x9aeadd : 0xfba366;
+      this._burst(e.position.clone().add(new THREE.Vector3(0, .9, 0)), color, 1.5);
+      for (const n of this._neighbors(e, 1.95, 4)) this.damage(n, 46, { weaponId: ctx.weaponId, chainDepth: 1, kind: 'death-splash' });
+    }
+    if (ctx.headshot && e.type !== 'boss' && e.rig.head) e.rig.head.visible = false;
+    this.callbacks.onKill(e, { ...ctx, boss: e.type === 'boss', bossReward: e.species === 3 ? 'Harvester' : null, bossPoints: e.type === 'boss' ? 650 : 0, mutations: [...e.traits], position: e.position.clone(), practice: e.practice });
+    if (!e.practice && ctx.credited !== false) {
+      if (e.type === 'boss') {
+        this.callbacks.onEvent({ type: 'boss-defeated', text: `${e.name.toUpperCase()} DEFEATED`, enemy: e });
+      }
+      this._tryDrop(e);
+    }
+  }
+
+  _tryDrop(enemy) {
+    // MotelPowerup.cpp uses a kill countdown and draws without replacement.
+    if (this.killsUntilDrop <= 0) this.killsUntilDrop = 9 + Math.floor(this.random() * 9);
+    if (--this.killsUntilDrop > 0) return;
+    const index = Math.floor(this.random() * this.remainingDropTypes.length);
+    const type = this.remainingDropTypes[index];
+    if (this.callbacks.onDrop({ type, position: enemy.position.clone(), enemy }) === false) { this.killsUntilDrop = 1; return; }
+    this.remainingDropTypes.splice(index, 1);
+    if (!this.remainingDropTypes.length) this.remainingDropTypes = ['MaxAmmo', 'InfiniteAmmo', 'Nuke', 'InstaKill', 'DoublePoints'];
+    this.killsUntilDrop = 15 + Math.floor(this.random() * 13);
+  }
+
+  _tickAlly(e, dt) {
+    const target = this.enemies.filter(n => n !== e && n.alive && this.time >= n.convertedUntil).sort((a, b) => dist2(a.position, e.position) - dist2(b.position, e.position))[0];
+    if (!target || e.position.distanceTo(target.position) > 10) return;
+    if (e.allyTargetId !== target.id) { e.allyTargetId = target.id; e.nextPlan = 0; }
+    const d = vec(target.position).sub(e.position).setY(0), distance = d.length();
+    if (distance < 1.35 && this._lineClear(e.position, target.position, .05)) {
+      if (this.time >= e.allyNextAttack) { e.allyNextAttack = this.time + .72; e.attackAge = 0; this.damage(target, 55 + e.wave * 2, { weaponId: 'Hijacker', chainDepth: 1 }); this._arc(e, target); }
+    } else {
+      if (this.time >= e.nextPlan) {
+        e.path = this._lineClear(e.position, target.position, e.radius) ? [target.position.clone()] : this.world.path?.(e.position, target.position) || [];
+        e.pathIndex = 0;
+        e.nextPlan = this.time + .5;
+      }
+      let goal = e.path[e.pathIndex];
+      while (goal && e.position.distanceTo(goal) < .4 && e.pathIndex < e.path.length - 1) goal = e.path[++e.pathIndex];
+      if (goal) { const before = e.position.clone(), move = vec(goal).sub(e.position).setY(0).normalize(); this._move(e, move.x * e.speed * dt, move.z * e.speed * dt, dt); e.velocity.copy(e.position).sub(before).divideScalar(Math.max(dt, .001)); e.group.rotation.y = angleLerp(e.group.rotation.y, Math.atan2(move.x, move.z), dt * 8); e.walked += e.velocity.length() * dt; }
+    }
+    if (e.attackAge >= 0) { e.attackAge += dt; if (e.attackAge > .6) e.attackAge = -1; }
+  }
+
+  _bossSpecies(species) {
+    const venue = this.world.venue ?? this.world.options?.venue;
+    return venue === 'Inbetween' ? 4 : venue === 'Vertigo' ? 3 : venue === 'TerminalZero' ? 2 : THREE.MathUtils.clamp(Math.floor(species || 1), 1, 5);
+  }
+
+  _bossName(species) {
+    const venue = this.world.venue ?? this.world.options?.venue;
+    return venue === 'Inbetween' ? 'The Other' : venue === 'Vertigo' ? 'The Fallen' : venue === 'TerminalZero' ? 'The Conductor' : BOSS_NAMES[species];
+  }
+
+  _bossMarker(species, from, point, forward) {
+    if (species === 2) return this._groundMarker(from, 6.3, 0x6ed8ff);
+    if (species === 3) return this._groundMarker(point, 1.54, 0xe9b36f);
+    const group = new THREE.Group();
+    const material = new THREE.MeshBasicMaterial({ color: species === 4 ? 0xb79aff : 0xff9b66, transparent: true, opacity: .35, depthWrite: false, side: THREE.DoubleSide });
+    group.material = material;
+    const yaw = Math.atan2(forward.x, forward.z);
+    const box = (center, width, length, angle) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, .025, length), material);
+      mesh.position.copy(center); mesh.position.y += .06; mesh.rotation.y = angle; group.add(mesh);
+    };
+    if (species === 1) box(from.clone().lerp(point, .5), 1.56, Math.max(.1, Math.sqrt(dist2(from, point))), yaw);
+    if (species === 4) for (const sign of [-1, 1]) box(point, .76, 4.56, yaw + sign * THREE.MathUtils.degToRad(43));
+    if (species === 5) for (const sign of [-1, 1]) {
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(.98, 1.08, 32), material);
+      mesh.rotation.x = -Math.PI / 2; mesh.position.copy(point).add(new THREE.Vector3(forward.z, 0, -forward.x).multiplyScalar(.93 * sign)); mesh.position.y += .06; group.add(mesh);
+    }
+    this.scene.add(group);
+    return group;
+  }
+
+  _tickBoss(e, dt, player) {
+    const now = this.time, move = BOSS_ATTACKS[e.species];
+    if (!e.bossAction && now >= e.nextBossAction && e.attackAge < 0 && e.position.distanceTo(player.position) <= (e.species === 2 ? 6 : 7.6) && this._lineClear(e.position, player.position, .15)) {
+      const from = e.position.clone(), point = vec(player.position);
+      const ground = this.world.groundY?.(point.x, point.z, point.y);
+      if (Number.isFinite(ground)) point.y = ground;
+      from.y += .05; point.y += .05;
+      const forward = point.clone().sub(from).setY(0).normalize();
+      if (forward.lengthSq() === 0) forward.set(Math.sin(e.group.rotation.y), 0, Math.cos(e.group.rotation.y));
+      if (e.species === 1 && dist2(from, point) > 6.3 ** 2) point.copy(from).addScaledVector(forward, 6.3);
+      const marker = this._bossMarker(e.species, from, point, forward);
+      e.bossAction = { kind: move.kind, phase: 'windup', started: now, point, from, forward, marker, hit: false, lastPhase: 0, released: false };
+      e.attackAge = -1;
+      e.group.rotation.y = Math.atan2(forward.x, forward.z);
+      const warning = ['', 'RAIL CHARGE · MOVE ASIDE', 'GROUND CHORD · JUMP THE RING', 'BELL DROP · CLEAR THE MARK', 'CROSSED CUT · CLEAR THE LINES', 'TWIN VENTS · CLEAR THE MARKS'][e.species];
+      this.callbacks.onEvent({ type: 'boss-warning', text: warning, enemy: e, position: point.clone() });
+    }
+    const action = e.bossAction;
+    if (!action) return false;
+    const age = now - action.started;
+    action.marker.material.opacity = .35 + Math.sin(now * 12) * .15;
+    if (age < move.windup) return true;
+    action.phase = 'active';
+    const phase = THREE.MathUtils.clamp((age - move.windup) / move.release, 0, 1), prior = action.lastPhase;
+    const side = new THREE.Vector3(action.forward.z, 0, -action.forward.x);
+    if (!action.released) {
+      action.released = true;
+      if (e.name === 'The Other') {
+        const destination = action.point.clone().addScaledVector(side, 2.38); destination.y -= .05;
+        if (this.world.roomAt?.(destination)?.id === this.world.roomAt?.(action.from)?.id && this._valid(destination, e.radius) && destination.distanceTo(player.position) > .65) e.position.copy(destination);
+      }
+    }
+    let hit = false;
+    const foot = vec(player.position), height = foot.y - (e.species < 3 ? action.from.y : action.point.y);
+    const pointSegment = (p, a, b) => new THREE.Line3(a, b).closestPointToPoint(p, true, new THREE.Vector3()).distanceTo(p);
+    if (e.species === 1) {
+      const previous = e.position.clone();
+      const distance = Math.sqrt(dist2(action.from, action.point));
+      const ease = value => 1 - (1 - value) ** 1.55;
+      const step = distance * (ease(phase) - ease(prior));
+      this._move(e, action.forward.x * step, action.forward.z * step, dt);
+      hit = pointSegment(foot.clone().add(new THREE.Vector3(0, .88, 0)), previous.add(new THREE.Vector3(0, .87, 0)), e.position.clone().add(new THREE.Vector3(0, .87, 0))) <= .78;
+    } else if (e.species === 2) {
+      const radius = Math.sqrt(dist2(foot, action.from));
+      hit = height > -.48 && height < .43 && radius >= THREE.MathUtils.lerp(.12, 6.3, prior) - .34 && radius <= THREE.MathUtils.lerp(.12, 6.3, phase) + .34;
+      const scale = THREE.MathUtils.lerp(.12, 6.3, phase) / 6.3; action.marker.scale.set(scale, scale, 1);
+    } else if (e.species === 3) {
+      hit = prior < .21 && phase >= .21 && Math.abs(height) < 1.92 && dist2(foot, action.point) < 1.54 ** 2;
+    } else if (e.species === 4 && Math.abs(height) < 1.42) {
+      for (const sign of [-1, 1]) {
+        const offset = sign > 0 ? .39 : 0;
+        if (phase < offset || prior > offset + 1 / 4.5) continue;
+        const axis = action.forward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(43 * sign));
+        const a = action.point.clone().addScaledVector(axis, 2.28 * (2 * THREE.MathUtils.clamp((prior - offset) * 4.5, 0, 1) - 1));
+        const b = action.point.clone().addScaledVector(axis, 2.28 * (2 * THREE.MathUtils.clamp((phase - offset) * 4.5, 0, 1) - 1));
+        const target = foot.clone(); target.y = action.point.y;
+        hit ||= pointSegment(target, a, b) < .38;
+      }
+    } else if (e.species === 5 && Math.abs(height) < 1.95) {
+      for (const sign of [-1, 1]) {
+        const trigger = sign > 0 ? .54 : .15;
+        if (prior < trigger && phase >= trigger) hit ||= dist2(foot, action.point.clone().addScaledVector(side, .93 * sign)) < 1.08 ** 2;
+      }
+    }
+    if (hit && !action.hit && this._lineClear(e.position, player.position, .05)) {
+      action.hit = true;
+      this.callbacks.onPlayerHit(move.damage, { type: e.name, enemy: e, position: e.position.clone() });
+    }
+    action.lastPhase = phase;
+    if (phase >= 1) this._finishBoss(e, false);
+    return true;
+  }
+
+  _interruptBoss(e) {
+    this.callbacks.onEvent({ type: 'boss-interrupted', text: 'WEAK POINT EXPOSED', enemy: e });
+    this._finishBoss(e, true);
+  }
+
+  _finishBoss(e, interrupted = false) {
+    const missed = !e.bossAction?.hit;
+    if (e.bossAction?.marker) this._destroyMarker(e.bossAction.marker);
+    e.bossAction = null;
+    e.nextBossAction = this.time + (interrupted ? 4 : e.health < e.maxHealth * .48 ? 3.65 : 5.15);
+    if (interrupted || missed) { e.exposedUntil = this.time + 2.5; this.stun(e, interrupted ? .85 : .54); }
+  }
+
+  _updateFields(dt, player) {
+    for (let i = this.fields.length - 1; i >= 0; i--) {
+      const f = this.fields[i], age = this.time - f.born;
+      if (age >= f.duration) { this._removeField(i); continue; }
+      const grow = (.5 + .5 * smooth(0, .65, age)) * f.radius;
+      f.group.scale.set(grow, 1, grow);
+      const fade = Math.min(1, f.duration - age);
+      f.group.children[0].material.opacity = .24 * fade;
+      f.group.children[1].material.opacity = (.55 + .25 * Math.sin(this.time * 7)) * fade;
+      for (let k = 2; k < f.group.children.length; k++) f.group.children[k].position.y = .025 + Math.max(0, Math.sin(age * 3 + k * 2.4)) * .08;
+      if (age < .77 || age > f.duration - .25 || this.time < f.nextDamage) continue;
+      f.nextDamage = this.time + (f.kind === 'volatile' ? 2 : .7);
+      if (f.kind === 'discharge') this.damageRadius(f.position, f.radius, 32, { ...f.context, chainDepth: 1, kind: 'field' });
+      else if (f.kind === 'cryo') {
+        for (const e of this.enemies) if (e.alive && dist2(e.position, f.position) < f.radius ** 2 && Math.abs(e.position.y - f.position.y) < 1.2 && this._lineClear(f.position, e.position, .04)) { e.chillUntil = this.time + 1; this.stun(e, .3); }
+      } else {
+        if (f.kind === 'volatile' && !f.activated) { f.activated = true; this._burst(f.position.clone().add(new THREE.Vector3(0, .3, 0)), 0xfba561, f.radius); }
+        if (player.health > 0 && this.time >= this.nextPoolHurt && dist2(player.position, f.position) < f.radius ** 2 && Math.abs(player.position.y - f.position.y) < 1.24 && this._lineClear(f.position, player.position, .02)) {
+          this.nextPoolHurt = this.time + .65;
+          this.callbacks.onPlayerHit(f.kind === 'volatile' ? 22 : 8, { type: f.kind === 'volatile' ? 'Volatile' : 'Carrier pool', position: f.position.clone() });
+        }
+      }
+    }
+  }
+
+  _animate(e, dt) {
+    const limbs = e.rig.limbs || {}, now = this.time;
+    const moving = Math.min(1, e.velocity.length() / 1.2);
+    const stride = e.walked * (e.type === 'stalker' ? 6.1 : 4.9) + e.phase;
+    const swing = Math.sin(stride) * .48 * moving;
+    const flinch = Math.max(0, 1 - (now - e.hitAt) / .32);
+    const breath = Math.sin(now * 2 + e.phase) * .02;
+    let leftArm = -.2 - swing * .6, rightArm = -.2 + swing * .6;
+    if (e.attackAge >= 0) {
+      const contact = CONTACT[e.attackPattern], a = e.attackAge;
+      const windup = smooth(0, contact * .75, a) * (1 - smooth(contact * .75, contact, a));
+      const slash = smooth(contact * .55, contact, a) * (1 - smooth(contact + .08, ATTACK_LENGTH[e.attackPattern], a));
+      if (e.attackCount % 2) rightArm = .65 * windup - 1.75 * slash;
+      else leftArm = .65 * windup - 1.75 * slash;
+    }
+    if (e.bossAction) { const lift = smooth(0, .65, now - e.bossAction.started); leftArm = rightArm = -2.1 * lift; }
+    if (limbs.leftArm) limbs.leftArm.rotation.x = leftArm + flinch * .5;
+    if (limbs.rightArm) limbs.rightArm.rotation.x = rightArm - flinch * .35;
+    if (limbs.leftLeg) limbs.leftLeg.rotation.x = swing;
+    if (limbs.rightLeg) limbs.rightLeg.rotation.x = -swing;
+    if (e.rig.knees?.left) e.rig.knees.left.rotation.x = Math.max(0, -Math.sin(stride)) * .5 * moving;
+    if (e.rig.knees?.right) e.rig.knees.right.rotation.x = Math.max(0, Math.sin(stride)) * .5 * moving;
+    if (e.rig.elbows?.left) e.rig.elbows.left.rotation.x = -.15 - Math.max(0, -leftArm) * .3;
+    if (e.rig.elbows?.right) e.rig.elbows.right.rotation.x = -.15 - Math.max(0, -rightArm) * .3;
+    if (e.rig.torso) { e.rig.torso.rotation.x = (e.type === 'stalker' ? .13 : .025) + breath + flinch * -.2; e.rig.torso.rotation.z = moving * Math.sin(stride) * .03 + flinch * e.hitSide * .08; }
+    if (e.rig.head) { e.rig.head.rotation.x = breath * -1.5 - flinch * .25; e.rig.head.rotation.z = .025 * Math.sin(now * 1.4 + e.phase) + flinch * e.hitSide * .14; }
+    e.group.rotation.z = moving * Math.sin(stride) * .012;
+    if (this.time < e.frozenUntil) { if (limbs.leftArm) limbs.leftArm.rotation.x = -.7; if (limbs.rightArm) limbs.rightArm.rotation.x = -.5; }
+  }
+
+  _animateCorpse(e) {
+    const age = this.time - e.died, fall = smooth(0, .65, age);
+    e.group.rotation.x = -1.48 * fall;
+    e.group.rotation.z = e.hitSide * .23 * fall;
+    e.group.position.y = e.position.y + .12 * fall - Math.max(0, age - 4.5) * .38;
+    const limbs = e.rig.limbs || {};
+    if (limbs.leftArm) limbs.leftArm.rotation.x = -.7 * fall;
+    if (limbs.rightArm) limbs.rightArm.rotation.x = -.8 * fall;
+    if (limbs.leftLeg) limbs.leftLeg.rotation.x = .22 * fall;
+    if (limbs.rightLeg) limbs.rightLeg.rotation.x = -.15 * fall;
+  }
+
+  _decorateTraits(e) {
+    if (!e.traits.size) return;
+    const geometry = new THREE.IcosahedronGeometry(.055, 0);
+    e.ownedGeometry = geometry;
+    let n = 0;
+    for (const trait of e.traits) {
+      const idx = MUTATIONS.indexOf(trait), color = MUTATION_COLORS[idx];
+      for (const side of [-1, 1]) {
+        const m = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .45, roughness: .65 }));
+        m.userData.trait = true;
+        m.position.set(side * .24, 1.24 + n * .09, .12);
+        m.scale.set(trait === 'Armored' ? 3 : 1, 1.8, 1);
+        e.group.add(m);
+      }
+      n++;
+    }
+  }
+
+  _valid(p, radius = .25) {
+    const room = this.world.roomAt?.(p);
+    return (!room || room.opened) && (this.world.canMove?.(p.x, p.z, p.y, radius) ?? true);
+  }
+  _lineClear(a, b, radius = .05) {
+    const distance = a.distanceTo(b);
+    if (distance < .05) return true;
+    if (this.world.raycastDistance) {
+      const origin = a.clone().add(new THREE.Vector3(0, 1, 0)), direction = b.clone().sub(a).normalize();
+      if (this.world.raycastDistance(origin, direction, distance) < distance - .04) return false;
+    }
+    const steps = Math.min(150, Math.ceil(distance / .32));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps, x = THREE.MathUtils.lerp(a.x, b.x, t), z = THREE.MathUtils.lerp(a.z, b.z, t), y = THREE.MathUtils.lerp(a.y, b.y, t);
+      if (!(this.world.canMove?.(x, z, y, radius) ?? true)) return false;
+    }
+    return true;
+  }
+
+  _groundMarker(position, radius, color) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(radius * .91, radius, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .55, depthWrite: false, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2; m.position.copy(position); m.position.y += .06;
+    this.scene.add(m); return m;
+  }
+  _destroyMarker(m) {
+    this.scene.remove(m);
+    const materials = new Set();
+    m.traverse(object => { object.geometry?.dispose(); if (object.material) materials.add(object.material); });
+    for (const material of materials) material.dispose();
+  }
+  _impact(e, point, headshot) {
+    if (this.effects.length > 90) return;
+    const count = headshot ? 6 : 3;
+    const points = new Float32Array(count * 3), velocities = [];
+    for (let i = 0; i < count; i++) { points.set([point.x, point.y, point.z], i * 3); velocities.push(new THREE.Vector3((this.visualRandom() - .5) * 2, .5 + this.visualRandom(), (this.visualRandom() - .5) * 2)); }
+    const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.BufferAttribute(points, 3));
+    const object = new THREE.Points(geometry, new THREE.PointsMaterial({ color: e.type === 'carrier' ? 0xb5bb56 : 0x7b2d25, size: .055, transparent: true, opacity: .9, depthWrite: false }));
+    this.scene.add(object); this.effects.push({ object, born: this.time, life: .45, velocities });
+  }
+  _burst(position, color, radius) {
+    if (this.effects.length > 90) return;
+    const object = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .24, wireframe: true, depthWrite: false }));
+    object.position.copy(position); object.scale.setScalar(.15);
+    this.scene.add(object); this.effects.push({ object, born: this.time, life: .45, radius });
+  }
+  _arc(a, b) {
+    if (this.effects.length > 90) return;
+    const start = a.position.clone().add(new THREE.Vector3(0, 1.15, 0)), end = b.position.clone().add(new THREE.Vector3(0, 1.15, 0));
+    const points = [];
+    for (let i = 0; i <= 5; i++) { const p = start.clone().lerp(end, i / 5); if (i && i < 5) p.add(new THREE.Vector3((this.visualRandom() - .5) * .22, (this.visualRandom() - .5) * .24, (this.visualRandom() - .5) * .22)); points.push(p); }
+    const object = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0x8ce9ff, transparent: true, opacity: .95 }));
+    this.scene.add(object); this.effects.push({ object, born: this.time, life: .2 });
+  }
+  _updateEffects(dt) {
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const f = this.effects[i], age = this.time - f.born;
+      if (age >= f.life) { this._disposeEffect(f); this.effects.splice(i, 1); continue; }
+      f.object.material.opacity = (1 - age / f.life) * (f.radius ? .25 : .9);
+      if (f.radius) f.object.scale.setScalar(.1 + age / f.life * f.radius);
+      if (f.velocities) {
+        const positions = f.object.geometry.attributes.position;
+        for (let k = 0; k < f.velocities.length; k++) { const v = f.velocities[k]; v.y -= 4 * dt; positions.setXYZ(k, positions.getX(k) + v.x * dt, positions.getY(k) + v.y * dt, positions.getZ(k) + v.z * dt); }
+        positions.needsUpdate = true;
+      }
+    }
+  }
+  _disposeEffect(f) { this.scene.remove(f.object); f.object.geometry.dispose(); f.object.material.dispose(); }
+  _removeEnemy(index) {
+    const e = this.enemies[index];
+    if (!e) return;
+    e.zipRide?.dispose();
+    if (e.bossAction?.marker) this._destroyMarker(e.bossAction.marker);
+    this.scene.remove(e.group);
+    e.group.userData.dispose?.();
+    e.group.traverse(o => { if (o.userData?.trait) o.material.dispose(); });
+    e.ownedGeometry?.dispose();
+    this.enemies.splice(index, 1);
+  }
+  _removeField(index) {
+    const f = this.fields[index]; if (!f) return;
+    this.scene.remove(f.group);
+    f.group.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    this.fields.splice(index, 1);
+  }
+}

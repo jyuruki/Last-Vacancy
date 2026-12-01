@@ -1,0 +1,106 @@
+{
+  "provenance": "Portable original-source C++ capture, g++ C++20 -O1, 2026-12-01; this is not an Unreal engine runtime capture.",
+  "limitation": "Source expressions with multiple random calls in function arguments have compiler-dependent evaluation order. Therefore GCC/WASM equality covers full Ferry/Atlas capture fields and Motel/Mall primary layout fields; Nature uses replay, facility and physical validation instead. Exact UE5.7.4 seed equivalence is not asserted.",
+  "snapshots": [
+    {
+      "venue": "Motel",
+      "seed": 557846663,
+      "size": 1,
+      "facilitySeed": 16417,
+      "roomCount": 25,
+      "reference": {
+        "rooms": "fc0d556617e9627a36d98ec3e3a3ed5ab659393dbaa930f7b1c41a4e2e15e6af",
+        "passages": "027156edac1703ed61f258298f6e2334a5f5444478cc803c3b3f038c9cd78f99",
+        "entrances": "a20e0911f42d5d18777a7c447ba11cf46756dbcae35245e424532f29f8d44895",
+        "spawn": "f273cbb3a05731488fd625f5f55929adf89f27a6d32e9ea2580694a62153cc0c",
+        "stations": "e3a7fa37260cf65545d86f509ad411a0040b34f3b7e771010e3e6bb46fae1555"
+      }
+    },
+    {
+      "venue": "Ferry",
+      "seed": 591396941,
+      "size": 1,
+      "facilitySeed": 16417,
+      "roomCount": 23,
+      "reference": {
+        "rooms": "d8492df5760dc0009faa8f291a8028ae9bbeaffb648c24ca225a2a0909b0c31b",
+        "passages": "b33b5f06ad37420cbf9b5810f3ad1d89e5fce6adeef65b51010666304393e816",
+        "entrances": "4424ba420259de5e2edd4f82e4d64c075901be541a39e4b374724ed081f85643",
+        "spawn": "316efc62b48d3b4afcdb9ab71ac4fb5e75a45c9f0bbd5e212c2900232e5b8432",
+        "shapes": "969f5191e24883f42df5ae185411e4b1a1314d074dd6e484fadaaca6860a2cd7",
+        "interiors": "904ff533581b7f003190d1f98073d513382dc14fc2bf0031723ae29855389c3e",
+        "stations": "266c1a6d765bccee5187eca4294cc5c22edd4c9a432976c97a76cc693b036d86"
+      }
+    },
+    {
+      "venue": "Mall",
+      "seed": 624951373,
+      "size": 1,
+      "facilitySeed": 16417,
+      "roomCount": 23,
+      "reference": {
+        "rooms": "3120f274d3f640684bc87d1f91fde3143453a2f6dfa57a8c690258ff32099d27",
+        "passages": "26a2456f03f21b65227df23d6a05f2b7f434ddbe170039636066251c73641486",
+        "entrances": "2c90774196115a2bd28d8d5f8b4f48df42344b58336d3a7c17901a756062f5f5",
+        "spawn": "52e2b927c3391b92709b20489c33bb6fbadfd6a34b871a2cb26215b08bc9d141",
+        "stations": "c7f9a25d30f7318d64dc1f2510f2ce4fc0ce5541afe90e4bbe585b3b6ed82bf7"
+      }
+    },
+    {
+      "venue": "Nature",
+      "seed": 654311501,
+      "size": 0,
+      "facilitySeed": 16417,
+      "roomCount": 9,
+      "reference": {}
+    },
+    {
+      "venue": "Inbetween",
+      "seed": 692060237,
+      "size": 1,
+      "facilitySeed": 16417,
+      "roomCount": 23,
+      "reference": {
+        "rooms": "478beb965599f493a70cc4e020f5adc77940696b0a03e78e57a70d64bb2f327a",
+        "passages": "1973c3da52dc9623f1f601153548b2267bda0c3b2f5a55bc9f0622e3efc5e650",
+        "entrances": "4b8fd84fa169bd63ad87618b6385b43f71401cf9c2c6464239b3f3b7c25bfb84",
+        "spawn": "2da7c8c3c8c2ff311e2904615f80d44a1a5a018f230ef37834ed2c5b9c4bf17c",
+        "shapes": "05102f2db899198bb772d1ea9ab3815bcb2c3643f9518d4abc132d43a0c52438",
+        "interiors": "3f2ef510fb91ac3f3cf7da32025688f693eb67dc75dd1096618663490ce59222",
+        "stations": "22658a8322dbd3ffccd767a6d73b317d2d813d2c77b5c0f51e9e19bf73f18e9e"
+      }
+    },
+    {
+      "venue": "Vertigo",
+      "seed": 725614669,
+      "size": 1,
+      "facilitySeed": 16417,
+      "roomCount": 23,
+      "reference": {
+        "rooms": "f7c71c5ef0e470127768a774e15bb18ba5e7958b6d639060141937139387d4a6",
+        "passages": "84a3b43211108ca2077c872e728dbd25efca03afd2d655260b23f8f43e6ef6a9",
+        "entrances": "9c05df41c22be7d129424602653ab6a097251e7c72065116d843a307561699a8",
+        "spawn": "337732b674e5b63e93306285bda91f9d65bc977fb75573bf8e0278f7f654336f",
+        "shapes": "d38351d9994d3267abab75912f18c142f0cdbc0773e93203dd2d9727c4e2b8a5",
+        "interiors": "86a01c57f3f5a15eeeb38f5ede9388661983b8b5352b4ef2c692e718966d6234",
+        "stations": "d0a6f10d334b8bba6a0b88b01149b3b47395d36650dcf540a99fb0a716483f7c"
+      }
+    },
+    {
+      "venue": "TerminalZero",
+      "seed": 759189401,
+      "size": 1,
+      "facilitySeed": 16417,
+      "roomCount": 19,
+      "reference": {
+        "rooms": "b39f6b68975025f762b73e6196ec849a50cb806aa2a442289684d67b933c9884",
+        "passages": "ab9abac8f0c483d3d7dacbdb39393ed0e9ae9e6dd6377b9980fa41d5493eba4e",
+        "entrances": "8d384b94db64e827ba13c1af08c2c99fb6c679bdc83636653ff9f2be3d0774a1",
+        "spawn": "bc23bc5c502c1a1bf31b88b57dccfacf4ba5fe772a72a7e232e4d346b45837ec",
+        "shapes": "cae2a6539ebec233a4c5dfd9a7946806abacafd7aebfa590343dc93efd9ee5b5",
+        "interiors": "9b537e40f999a8eb5e93ba1f4e5def74a6db9f555707eed9cfce7e04eac550d9",
+        "stations": "7098445532ad7c10344b4f5edcb51c26af5915a091fb2e307bd59f057576965e"
+      }
+    }
+  ]
+}

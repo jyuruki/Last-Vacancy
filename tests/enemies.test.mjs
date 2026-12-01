@@ -1,0 +1,441 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { EnemyDirector, waveHealth, waveCount, waveCap, waveInterval, gaitFor, paceFor, mutationStages, mutationPool, bossDue, scheduledBoss, BOSS_ATTACKS } from '../src/enemies.js';
+import { World } from '../src/world.js';
+
+const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+function fixture(overrides = {}, callbacks = {}) {
+  const room = { id: 0, name: 'Test room', center: v(), w: 30, d: 30, level: 0, opened: true };
+  const world = { seed: 1327, venue: 'TerminalZero', rooms: [room], doors: [],
+    roomAt: () => room,
+    canMove: (x, z, y, radius = .25) => Math.abs(x) + radius < 15 && Math.abs(z) + radius < 15 && Math.abs(y) < .5,
+    groundY: () => 0,
+    path: (a, b) => [b.clone()],
+    raycastDistance: (o, d, max) => max,
+    ...overrides };
+  const scene = new THREE.Scene(), director = new EnemyDirector(scene, world, callbacks);
+  const player = { position: v(), velocity: v(), forward: v(0, 0, 1), health: 100, maxHealth: 100 };
+  return { world, scene, director, player };
+}
+function steps(d, p, from, to, dt = .02) {
+  for (let t = from + dt; t <= to + 1e-8; t += dt) d.update(dt, t, p);
+}
+
+test('solo wave counts, health, active caps and gaits retain the native rules', () => {
+  assert.deepEqual([1, 3, 5, 10, 20].map(waveCount), [5, 11, 20, 38, 74]);
+  assert.equal(waveHealth(1), 100);
+  assert.equal(waveHealth(5), 195.2);
+  assert.ok(Math.abs(waveHealth(20) - 1036.7) < 1e-9);
+  assert.equal(waveHealth(100), 1200);
+  assert.deepEqual([1, 5, 20, 50].map(waveCap), [4, 8, 23, 26]);
+  assert.equal(waveInterval(1), 1.94);
+  assert.ok(waveInterval(30) > .38 && waveInterval(30) < .42);
+  const mix = wave => [0, 1, 2, 3].map(g => Array.from({ length: 20 }, (_, n) => gaitFor(wave, n)).filter(x => x === g).length);
+  assert.deepEqual(mix(1), [20, 0, 0, 0]);
+  assert.deepEqual(mix(3), [14, 6, 0, 0]);
+  assert.deepEqual(mix(6), [2, 14, 4, 0]);
+  assert.deepEqual(mix(10), [0, 1, 16, 3]);
+  assert.equal(paceFor(0, 0, 0), 1.365);
+  assert.equal(paceFor(3, 8, 0), 6.175);
+  assert.deepEqual([9, 10, 20, 30, 50].map(mutationStages), [0, 1, 2, 3, 4]);
+  assert.equal(new Set(mutationPool(7)).size, 8);
+  assert.deepEqual(mutationPool(7), mutationPool(7));
+  assert.equal([11, 12, 13].filter(n => bossDue(n, 7)).length, 1);
+});
+
+test('a wave consumes a fixed visible budget and completes exactly once', t => {
+  let killed = 0, ended = 0, peak = 0;
+  const { director: d, player: p } = fixture({}, { onKill: () => killed++, onWaveEnd: () => ended++ });
+  t.after(() => d.dispose());
+  d.startWave(1);
+  assert.equal(d.remaining, 5);
+  for (let at = .05; at < 18; at += .05) {
+    d.update(.05, at, p);
+    peak = Math.max(peak, d.activeCount);
+    if (at > 10) for (const e of d.alive) d.damage(e, 5000, { weaponId: 'Test' });
+    assert.equal(d.remaining + killed, 5);
+  }
+  assert.equal(killed, 5);
+  assert.equal(ended, 1);
+  assert.equal(d.remaining, 0);
+  assert.ok(peak <= 4);
+});
+
+test('head, armor and death attribution are applied once', t => {
+  const deaths = [];
+  const { director: d } = fixture({}, { onKill: (e, ctx) => deaths.push({ e, ctx }) });
+  t.after(() => d.dispose());
+  const armored = d.spawn('normal', v(0, 0, 5), { mutations: ['Armored'] });
+  assert.equal(d.damage(armored, 20, { weaponId: 'Pistol' }).damage, 13);
+  const a = d.damage(armored, 30, { weaponId: 'Pistol', headshot: true });
+  assert.equal(a.damage, 55.5);
+  assert.equal(a.killed, false);
+  assert.equal(d.damage(armored, 14, { weaponId: 'Pistol', headshot: true }).killed, true);
+  assert.equal(d.damage(armored, 999, { weaponId: 'Pistol' }).hit, false);
+  assert.equal(deaths.length, 1);
+  assert.equal(deaths[0].ctx.weaponId, 'Pistol');
+  assert.equal(deaths[0].ctx.headshot, true);
+  assert.deepEqual(deaths[0].ctx.mutations, ['Armored']);
+  assert.equal(armored.rig.head.visible, false);
+});
+
+test('facing a room from the back wall cannot stall the round; visible spawns announce their emergence', t => {
+  const warnings = [];
+  const { director: d, player: p } = fixture({}, { onEvent: event => { if (event.type === 'spawn-warning') warnings.push({ at: d.time, event }); } });
+  t.after(() => d.dispose());
+  p.position.set(-14, 0, 0); p.forward.set(1, 0, 0);
+  d.startWave(1);
+  steps(d, p, 0, 2);
+  assert.equal(d.ordinal, 0);
+  steps(d, p, 2, 7);
+  assert.ok(warnings.length > 0);
+  assert.ok(d.ordinal > 0);
+  const e = d.enemies[0];
+  assert.ok(e.born >= warnings[0].at + 1.25);
+  assert.ok(e.wakeUntil - e.born >= 1.09);
+  assert.ok(warnings[0].event.position.distanceTo(p.position) >= 4.8);
+  assert.equal(d.remaining, 5);
+});
+
+test('element chains stop at neighbors and shotgun pellets cannot stack one cryo proc', t => {
+  const { director: d, player: p } = fixture();
+  t.after(() => d.dispose());
+  const a = d.spawn('normal', v(0, 0, 5), { wave: 20, mutations: [], stationary: true });
+  const b = d.spawn('normal', v(.7, 0, 5), { wave: 20, mutations: [], stationary: true });
+  const c = d.spawn('normal', v(1.4, 0, 5), { wave: 20, mutations: [], stationary: true });
+  const base = a.health;
+  d.damage(a, 20, { element: 'Explosive', tier: 3, weaponId: 'Pistol', pulse: true, shotId: 1 });
+  assert.ok(Math.abs(a.health - (base - 27.2)) < 1e-8);
+  assert.ok(Math.abs(b.health - (base - 28.6)) < 1e-8);
+  assert.ok(Math.abs(c.health - (base - 28.6)) < 1e-8);
+  d.damage(b, 1, { element: 'Cryogenic', tier: 2, weaponId: 'Shotgun', shotId: 1, pellets: 8 });
+  d.damage(b, 1, { element: 'Cryogenic', tier: 2, weaponId: 'Shotgun', shotId: 1, pellets: 8 });
+  assert.equal(b.chillStacks, 1);
+  d.damage(b, 1, { element: 'Cryogenic', tier: 2, weaponId: 'Shotgun', shotId: 2, pellets: 8 });
+  d.damage(b, 1, { element: 'Cryogenic', tier: 2, weaponId: 'Shotgun', shotId: 3, pellets: 8 });
+  assert.equal(b.frozenUntil, .95);
+  d.update(.02, .1, p);
+  assert.equal(b.statusArt, 'ice');
+  d.update(.02, 3, p);
+  assert.equal(b.statusArt, '');
+});
+
+test('overlapping pools warn before damage, share one damage timer and expire', t => {
+  const hits = [];
+  const { director: d, player: p } = fixture({}, { onPlayerHit: amount => hits.push(amount) });
+  t.after(() => d.dispose());
+  const a = d.addField('infection', v(-.45, 1.5, 0));
+  const b = d.addField('infection', v(.45, 0, 0));
+  assert.equal(a.position.y, 0);
+  assert.ok(b);
+  assert.equal(d.addField('infection', v(.5, 0, 0)), null);
+  d.update(.02, .7, p);
+  assert.equal(hits.length, 0);
+  d.update(.02, .8, p);
+  assert.deepEqual(hits, [8]);
+  d.update(.02, 1.05, p);
+  assert.deepEqual(hits, [8]);
+  d.update(.02, 1.6, p);
+  assert.deepEqual(hits, [8, 8]);
+  d.update(.02, 9, p);
+  assert.equal(d.fields.length, 0);
+});
+
+test('a converted resident fights enemies, then immediately resumes player pursuit when conversion expires', t => {
+  let hits = 0;
+  const { director: d, player: p } = fixture({}, { onPlayerHit: () => hits++ });
+  t.after(() => d.dispose());
+  const ally = d.spawn('normal', v(0, 0, 5), { mutations: [] });
+  const target = d.spawn('normal', v(), { wave: 20, mutations: [], stationary: true });
+  p.position.set(10, 0, 5);
+  d.convert(ally, 4);
+  steps(d, p, 0, 4.5, .025);
+  assert.ok(target.health < target.maxHealth);
+  assert.equal(hits, 0);
+  assert.equal(ally.allyTargetId, null);
+  assert.ok(ally.goal.distanceTo(p.position) < .01);
+});
+
+test('Carrier death produces one bounded pool and field count remains capped', t => {
+  const { director: d } = fixture();
+  t.after(() => d.dispose());
+  const e = d.spawn('carrier', v(0, 0, 4), { mutations: [] });
+  d.damage(e, 10000, {}); d.damage(e, 10000, {});
+  assert.equal(d.fields.length, 1);
+  for (let i = 0; i < 5; i++) d.addField('infection', v(2 + i * 2, 0, 0));
+  assert.equal(d.fields.length, 3);
+});
+
+test('enemy movement and melee respect a locked wall, then pursue through an opened door', t => {
+  let opened = false, damage = 0;
+  const { director: d, player: p } = fixture({
+    canMove: (x, z, y, r = .25) => Math.abs(x) < 15 && Math.abs(z) < 15 && (opened || Math.abs(x) > r + .15),
+    path: (a, b) => opened ? [b.clone()] : [],
+    raycastDistance: (o, dir, max) => !opened && o.x * (o.x + dir.x * max) < 0 ? Math.abs(o.x / dir.x) : max,
+  }, { onPlayerHit: amount => damage += amount });
+  t.after(() => d.dispose());
+  p.position.set(2, 0, 0);
+  const e = d.spawn('stalker', v(-2, 0, 0), { mutations: [] });
+  steps(d, p, 0, 4);
+  assert.ok(e.position.x < -.4);
+  assert.equal(damage, 0);
+  opened = true;
+  steps(d, p, 4, 10);
+  assert.ok(e.position.x > .5);
+  assert.ok(damage > 0);
+  assert.ok(e.position.distanceTo(p.position) >= .68 - 1e-6);
+});
+
+test('physical Vertigo stairs carry enemies between floors without teleporting', t => {
+  const scene = new THREE.Scene(), world = new World(scene, { venue: 'Vertigo', size: 0, seed: 'enemy-nav-validation' });
+  for (let pass = 0; pass < world.rooms.length; pass++) for (const door of world.doors) world.unlock(door.id);
+  const stairs = world.doors.find(door => world.rooms[door.a].level !== world.rooms[door.b].level);
+  assert.ok(stairs);
+  let hits = 0;
+  const d = new EnemyDirector(scene, world, { onPlayerHit: () => hits++ });
+  t.after(() => { d.dispose(); world.dispose(); });
+  const from = world.rooms[stairs.a].center.clone(), to = world.rooms[stairs.b].center.clone();
+  const e = d.spawn('normal', from, { wave: 10, mutations: [] });
+  const p = { position: to, velocity: v(), health: 100 };
+  let previous = e.position.clone();
+  for (let n = 1; n <= 800 && !hits; n++) {
+    d.update(.025, n * .025, p);
+    assert.ok(e.position.distanceTo(previous) < .2, 'enemy must travel along the ramp in bounded steps');
+    assert.ok(world.canMove(e.position.x, e.position.z, e.position.y, e.radius));
+    previous.copy(e.position);
+  }
+  assert.ok(hits > 0, 'enemy must reach the player across floors');
+  assert.ok(Math.abs(e.position.y - to.y) < .1);
+});
+
+test('an attack has a windup and moving out of its fixed strike aim avoids it', t => {
+  let hits = 0;
+  const { director: d, player: p } = fixture({}, { onPlayerHit: () => hits++ });
+  t.after(() => d.dispose());
+  const e = d.spawn('normal', v(0, 0, .8), { mutations: [] });
+  e.wakeUntil = 0;
+  d.update(.02, .02, p);
+  assert.equal(e.attackAge, 0);
+  assert.equal(hits, 0);
+  steps(d, p, .02, .2);
+  assert.equal(hits, 0);
+  p.position.set(4, 0, 0);
+  steps(d, p, .2, 1.1);
+  assert.equal(hits, 0);
+});
+
+test('boss attacks are telegraphed, never damage their source, and headshots interrupt', t => {
+  let hits = 0;
+  const { director: d, player: p } = fixture({ venue: 'Vertigo' }, { onPlayerHit: () => hits++ });
+  t.after(() => d.dispose());
+  const e = d.spawn('boss', v(), { wave: 11 });
+  const original = e.health;
+  e.wakeUntil = 0; e.nextBossAction = 0; p.position.set(2, 0, 0);
+  d.update(.02, .02, p);
+  assert.equal(e.bossAction.phase, 'windup');
+  assert.equal(hits, 0);
+  d.update(.02, 1.3, p);
+  assert.equal(hits, 0);
+  d.update(.02, 1.6, p);
+  assert.equal(hits, 1);
+  assert.equal(e.health, original);
+  d.update(.02, 2.3, p);
+  e.nextBossAction = 0;
+  d.update(.02, 2.4, p);
+  assert.equal(e.bossAction.phase, 'windup');
+  d.damage(e, 10, { headshot: true, weaponId: 'Pistol' });
+  assert.equal(e.bossAction, null);
+  assert.ok(e.exposedUntil > d.time);
+});
+
+test('geometric head hits stop at opaque world geometry', t => {
+  let wall = true;
+  const { director: d } = fixture({ raycastDistance: (o, dir, max) => wall ? Math.min(max, 2) : max });
+  t.after(() => d.dispose());
+  const e = d.spawn('normal', v(0, 0, 5), { mutations: [] });
+  assert.equal(d.raycast(v(0, 1.61, 0), v(0, 0, 1)).length, 0);
+  wall = false;
+  const [hit] = d.raycast(v(0, 1.61, 0), v(0, 0, 1));
+  assert.equal(hit.enemy, e);
+  assert.equal(hit.headshot, true);
+  assert.ok(Math.abs(hit.distance - 4.82) < 1e-8);
+  e.group.position.y = 1;
+  assert.equal(d.raycast(v(0, 2.61, 0), v(0, 0, 1))[0]?.headshot, true, 'hit geometry follows visible emergence and lift offsets');
+});
+
+test('visual effects do not advance gameplay randomness, and disposal preserves shared mesh geometry', t => {
+  const a = fixture(), b = fixture();
+  t.after(() => { a.director.dispose(); b.director.dispose(); });
+  const ea = a.director.spawn('normal', v(0, 0, 5), { mutations: [] });
+  const eb = b.director.spawn('normal', v(0, 0, 5), { mutations: [] });
+  a.director.damage(ea, 1, {});
+  assert.equal(a.director.random(), b.director.random());
+  let disposed = false;
+  eb.rig.head.children[0].geometry.addEventListener('dispose', () => { disposed = true; });
+  a.director.dispose();
+  assert.equal(a.scene.children.length, 0);
+  assert.equal(disposed, false);
+  assert.equal(eb.alive, true);
+});
+
+test('scheduled and quest boss waves spend a one-enemy duel budget', t => {
+  let completed = 0;
+  const { director: d, player: p } = fixture({}, { onWaveEnd: () => completed++ });
+  t.after(() => d.dispose());
+  for (let cycle = 0; cycle < 5; cycle++) {
+    const window = [11, 12, 13].map(w => w + cycle * 12);
+    assert.equal(window.filter(w => scheduledBoss(w, d.seed)).length, 1);
+    for (const wave of window) assert.ok(scheduledBoss(wave, d.seed) >= 0 && scheduledBoss(wave, d.seed) <= 5);
+  }
+  const wave = [11, 12, 13].find(w => scheduledBoss(w, d.seed));
+  d.startWave(wave);
+  assert.equal(d.remaining, 1);
+  d._spawnPoint = () => v(0, 0, 10);
+  d.update(.02, .02, p);
+  assert.equal(d.activeCount, 1);
+  assert.equal(d.pending, 0);
+  assert.equal(d.boss.species, 2, 'Terminal Zero uses its native Cantor-derived Conductor');
+  d.damage(d.boss, 10000, { weaponId: 'Pistol' });
+  d.update(.02, .04, p);
+  assert.equal(completed, 1);
+  d.queueAtlasDuel(); d.startWave(4);
+  assert.equal(d.remaining, 1);
+  d.update(.02, .06, p);
+  assert.equal(d.boss.name, 'The Conductor');
+});
+
+test('a nuke removes bosses and residents without credit, drops, or a weapon kill', t => {
+  const killed = [], drops = [];
+  const { director: d } = fixture({}, { onKill: (e, context) => killed.push(context), onDrop: drop => drops.push(drop) });
+  t.after(() => d.dispose());
+  d.spawn('normal', v(0, 0, 4), { mutations: [] });
+  d.spawn('carrier', v(3, 0, 4), { mutations: [] });
+  d.spawn('boss', v(-3, 0, 4), { mutations: [] });
+  d.nuke(); d.nuke();
+  assert.equal(d.activeCount, 0);
+  assert.equal(d.kills, 0);
+  assert.equal(killed.length, 3);
+  assert.ok(killed.every(context => context.nuke && context.credited === false));
+  assert.equal(drops.length, 0);
+  assert.equal(d.fields.filter(field => field.kind === 'infection').length, 1);
+});
+
+test('powerup drops use the native kill-count windows and exhaust all five kinds before repeating', t => {
+  const drops = [];
+  let count = 0;
+  const { director: d } = fixture({}, { onDrop: drop => drops.push({ type: drop.type, count }) });
+  t.after(() => d.dispose());
+  for (count = 1; count <= 150 && drops.length < 5; count++) {
+    const enemy = d.spawn('normal', v(0, 0, 5), { mutations: [], stationary: true });
+    d.damage(enemy, 10000, { weaponId: 'Pistol' });
+    d._removeEnemy(d.enemies.indexOf(enemy));
+  }
+  assert.equal(drops.length, 5);
+  assert.ok(drops[0].count >= 9 && drops[0].count <= 17);
+  for (let i = 1; i < drops.length; i++) assert.ok(drops[i].count - drops[i - 1].count >= 15 && drops[i].count - drops[i - 1].count <= 27);
+  assert.equal(new Set(drops.map(drop => drop.type)).size, 5);
+});
+
+test('stalker/carrier simultaneous caps and pressure recovery match the source', t => {
+  const { director: d } = fixture({}, { mutationSeed: 1327 });
+  t.after(() => d.dispose());
+  d.wave = 30;
+  const stalkerOrdinal = Array.from({ length: 100 }, (_, i) => i).find(i => d._variant(i) === 'stalker');
+  assert.ok(stalkerOrdinal !== undefined);
+  const first = d.spawn('stalker', v(0, 0, 5), { mutations: [] });
+  assert.notEqual(d._variant(stalkerOrdinal), 'stalker');
+  const carrierOrdinal = Array.from({ length: 100 }, (_, i) => i).find(i => d._variant(i) === 'carrier');
+  assert.ok(carrierOrdinal !== undefined);
+  d.spawn('carrier', v(4, 0, 5), { mutations: [] });
+  assert.notEqual(d._variant(carrierOrdinal), 'carrier');
+  d.damage(first, 10000, { weaponId: 'Pistol' });
+  assert.equal(d._variant(carrierOrdinal), 'carrier');
+  d.recoveryUntil = 5;
+  assert.equal(d._variant(carrierOrdinal), 'normal');
+  assert.equal(d._variant(stalkerOrdinal), 'normal');
+});
+
+test('a missed expanding chord exposes its caster and jumping clears the source height check', t => {
+  let hits = 0;
+  const { director: d, player: p } = fixture({}, { onPlayerHit: () => hits++ });
+  t.after(() => d.dispose());
+  const enemy = d.spawn('boss', v(), { wave: 11 });
+  enemy.wakeUntil = 0; enemy.nextBossAction = 0; p.position.set(0, 0, 2);
+  d.update(.02, .02, p);
+  assert.equal(enemy.bossAction.kind, 'shock');
+  p.position.y = .65;
+  steps(d, p, .02, 2.6);
+  assert.equal(hits, 0);
+  assert.equal(enemy.bossAction, null);
+  assert.ok(enemy.exposedUntil > d.time);
+  assert.equal(BOSS_ATTACKS[enemy.species].damage, 25);
+});
+
+test('mirror followers use a clear landing, respect the player exclusion radius, and expire after eight seconds', t => {
+  const left = { id: 0, opened: true }, right = { id: 1, opened: true };
+  const route = { source: { roomId: 0, pos: v(-5, 0, 0) }, destination: { roomId: 1, pos: v(5, 0, 0), stationPosition: v(5, 0, -1), forward: v(0, 0, 1) }, usedAt: 0, nextFollowerAt: 1.45 };
+  const { director: d, player: p } = fixture({ mirrorTransit: route, roomAt: point => point.x < 0 ? left : right });
+  t.after(() => d.dispose());
+  p.position.set(10, 0, 10);
+  const e = d.spawn('normal', v(-5, 0, 0), { mutations: [] });
+  d.time = 1;
+  assert.equal(d._followMirror(e, p).delivered, undefined);
+  d.time = 1.5;
+  assert.equal(d._followMirror(e, p).delivered, true);
+  assert.ok(e.position.x > 0);
+  assert.ok(e.position.distanceTo(p.position) >= 3.3);
+  assert.equal(route.nextFollowerAt, 2.15);
+  assert.equal(e.stunUntil, 1.98);
+  e.position.set(-5, 0, 0); d.time = 8.01;
+  assert.equal(d._followMirror(e, p), null);
+});
+
+test('a level knife sweep reaches the native head height and stops at walls', t => {
+  const { director: d, world } = fixture(); t.after(() => d.dispose());
+  const enemy = d.spawn('normal', v(0, 0, 1.3), { stationary: true });
+  const hit = d.meleeRaycast(v(0, 1.54, 0), v(0, 0, 1));
+  assert.equal(hit.enemy, enemy); assert.equal(hit.region, 'head');
+  world.raycastDistance = () => .6;
+  assert.equal(d.meleeRaycast(v(0, 1.54, 0), v(0, 0, 1)), null);
+});
+
+test('a ringing service phone diverts residents and carriers while stalkers retain their target', t => {
+  const { director: d, world, player } = fixture(); t.after(() => d.dispose());
+  player.position.set(8, 0, 0); world.phoneLure = { position: v(-8, 0, 0), until: 9 };
+  const resident = d.spawn('normal', v(0, 0, 2), { wave: 8, mutations: [] });
+  const carrier = d.spawn('carrier', v(0, 0, -2), { wave: 8, mutations: [] });
+  const stalker = d.spawn('stalker', v(0, 0, 4), { wave: 8, mutations: [] });
+  steps(d, player, 0, 2);
+  assert.ok(resident.position.x < -1); assert.ok(carrier.position.x < -1); assert.ok(stalker.position.x > 1);
+  const before = resident.position.x; world.phoneLure.until = 2;
+  steps(d, player, 2, 3);
+  assert.ok(resident.position.x > before);
+});
+
+test('train launch follows a bounded ballistic path and settles onto the real floor', t => {
+  const { director: d, player } = fixture(); t.after(() => d.dispose());
+  const enemy = d.spawn('normal', v(0, 0, 5), { stationary: true, mutations: [] });
+  assert.equal(d.launch(enemy, v(4.8, 1.75, 0)), true);
+  steps(d, player, 0, .15, .01);
+  assert.ok(enemy.position.x > .6 && enemy.position.y > .1);
+  steps(d, player, .15, .6, .01);
+  assert.equal(enemy.launchVelocity, null);
+  assert.equal(enemy.position.y, 0);
+  assert.ok(enemy.position.x > 1 && enemy.position.x < 2);
+});
+
+test('residents select an open rescue line when its native travel cost beats walking', t => {
+  let rides = 0;
+  const { director: d, world, player } = fixture({}, { onEvent: event => { if (event.type === 'enemy-zipline') rides++; } });
+  t.after(() => d.dispose());
+  world.rooms.push({ ...world.rooms[0], id: 1, center: v(10, 0, 0) });
+  world.nativeData = { ziplines: [{ areas: [0, 1], feet: [[0, 0, 0], [1000, 0, 0]], cable: [[0, 0, 300], [1000, 0, 300]], length: 1000, names: ['Near bank', 'Far bank'] }] };
+  player.position.set(12, 0, 0);
+  const enemy = d.spawn('normal', v(), { wave: 10, mutations: [] });
+  steps(d, player, 0, 5);
+  assert.equal(rides, 1);
+  assert.equal(enemy.zipRide, null);
+  assert.ok(enemy.position.x > 10.5);
+  assert.ok(Math.abs(enemy.position.y) < .1);
+});
