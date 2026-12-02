@@ -1,6 +1,10 @@
-# Source port coverage — 0.27.0
+# Source port coverage — 0.28.0
 
 This release is built from the creator’s supplied **Last Vacancy 0.24.0 / Unreal Engine 5.7.4** handoff. Its purpose is to preserve the authored game while making it launchable in a browser. This document separates direct source reuse, tested behavior ports, and remaining differences; **a literal, complete Unreal/browser 1:1 equivalence is not certified**.
+
+## VR in 0.28.0
+
+WebXR uses the same seven venue builders, layouts, encounters, economy, quests and profile as screen play. Headset sessions use independent eye projections, tracked controller aiming and a floor-relative player rig. The right hand operates the equipped weapon and the other holds the flashlight. World-space panels present menus, controls, HUD, map and results. Browser-to-Unreal differences documented below also apply to VR. Physical headset comfort, sustained frame rate and memory limits on larger maps require hardware testing.
 
 ## What changed in 0.27.0
 
@@ -93,7 +97,7 @@ Rebuild the committed generator with `npm run build:native` when its portable C+
 
 Regression checks cover all seven generator namespaces, deterministic browser replay, declared source-reference fields, required facilities, standable control positions, source collision and slopes/stairs, delayed gate opening, moving transit, zipline locks and landing, machine custody, quest states, enemy rules, cosmetic save boundaries and multitouch capture. Full NativeWorld integration also checks original visible primitive counts, shared mesh buffers, clear spawns and retained geometry in every venue.
 
-CPU inspection of the captured Motel geometry shows continuous full-height source walls and the authored spawn room. That is not a Safari play recording. The available review browser has WebGL disabled: the lobby, Home Screen help, editable fields and selection suppression can be reviewed there, but the browser cannot validate 3D gameplay. **Actual iPhone/Safari and GPU-enabled desktop play testing remain outstanding.** Build success and source-capture tests do not establish literal 1:1 equivalence or a guaranteed phone frame rate.
+CPU inspection of the captured Motel geometry shows continuous full-height source walls and the authored spawn room. That is not a Safari play recording. The browser used for the 0.26–0.27 interface review had WebGL disabled: the lobby, Home Screen help, editable fields and selection suppression can be reviewed there, but the browser cannot validate 3D gameplay. **Actual iPhone/Safari and GPU-enabled desktop play testing remain outstanding.** Build success and source-capture tests do not establish literal 1:1 equivalence or a guaranteed phone frame rate.
 
 ## Main source correspondence
 

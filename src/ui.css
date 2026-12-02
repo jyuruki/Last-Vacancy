@@ -19,3 +19,6 @@
 .install-notes p{font-size:12px;margin:0 0 7px;color:#98a68f}
 .install-status{padding:14px 18px;border:1px solid #8dba8a50;background:#1c332590;color:#c6d6b8;font-size:13px;margin:0 0 20px}
 @media(max-width:600px){.install-grid{grid-template-columns:1fr}.install-intro{gap:14px}.install-intro img{width:64px;height:64px;border-radius:13px}.install-intro h2{font-size:24px}.install-intro p{font-size:12px}.install-card{padding:20px}.install-card h3{font-size:22px}.home-screen-link{margin-top:8px}}
+
+.menu-nav [data-vr-entry] { color: #f5d3a1; border-color: #be9864; }
+body.immersive #touch-controls { display: none; }

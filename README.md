@@ -6,11 +6,29 @@ This repository contains the editable browser source and runtime assets. See [PO
 
 ## Play
 
+**[Open Last Vacancy](https://last-vacancy-mobile.insub.chatgpt.site)** on a phone, computer, or WebXR headset.
+
 The GitHub Pages deployment is configured for **[jyuruki.github.io/Last-Vacancy/](https://jyuruki.github.io/Last-Vacancy/)**. That URL becomes available after Pages is enabled and the deployment workflow completes successfully. The workflow’s `github-pages` environment reports the deployed URL.
 
 Choose a location, map size and seed, then select **Check in**. Touch controls appear on touch devices. Landscape orientation gives the view and controls more room. The first interaction enables browser audio.
 
 **Point the crosshair at a zombie to fire automatically.** Auto-fire uses the equipped weapon’s ordinary ammunition, firing rate and reload behavior. It requires a living target within range and a clear shot; a zombie behind a wall does not trigger it. Manual firing remains available, and **Settings → Auto-fire** can turn automatic shooting off. Auto-fire stops when the game is paused or backgrounded.
+
+### VR headset
+
+Open the game directly in a WebXR headset browser over HTTPS. Choose **Enter VR** in the lobby, then point at **Check in** and squeeze a trigger. You can also choose a venue, size and seed, visit your collection, or open the shooting range from inside the headset. **Play in VR** on a screen without immersive support opens connection instructions.
+
+| Quest-style controller | Action |
+| --- | --- |
+| Left stick / click | Move relative to your head / toggle sprint |
+| Right stick left or right / click | Snap-turn 30° / toggle crouch |
+| Right trigger / grip | Fire / knife |
+| Left trigger / grip | Aim / swap weapons |
+| A / B | Use the indicated door or machine / reload |
+| X / Y | Jump / pause |
+| In menus | Point and pull either trigger to select. Move a stick up or down to turn a page. B goes back. Y or a stick click brings the panel back in front of you. |
+
+The right controller aims the weapon independently of your head. When auto-fire is enabled, pointing it at a visible living zombie fires normally. The other controller aims the flashlight. Bring a magnified optic to your eye to use its lens. The pause menu includes the map and a way to leave VR. If tracking is interrupted during play, the run pauses. Desktop and phone controls are also available from the same URL.
 
 ### iPhone Home Screen
 

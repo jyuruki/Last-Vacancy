@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as THREE from 'three';
+import { WeaponPointer, WeaponScope } from '../src/vr-weapon.js';
 import { autoFireIntent, autoFireTarget } from '../src/auto-fire.js';
 import { EnemyDirector } from '../src/enemies.js';
 import { makeWeapon, weaponStats } from '../src/rules.js';
@@ -27,7 +28,10 @@ function fixture(t, weapon = 'Pistol') {
   const options = { inputActive: true };
   const target = () => autoFireTarget(game, camera.position, direction, options);
   const spawn = (position = v(0, 0, -5)) => director.spawn('normal', position, { wave: 100, mutations: [], stationary: true, practice: true });
-  return { world, director, camera, direction, game, options, target, spawn };
+  const vr = { active: false, head: new THREE.Object3D() }, combatRay = new THREE.Ray();
+  const weaponPointer = new WeaponPointer();
+  const readWeaponRay = () => weaponPointer.read(vr, camera, world, game.time, combatRay);
+  return { world, director, camera, direction, game, options, target, spawn, vr, combatRay, readWeaponRay };
 }
 
 // Exercise the actual browser combat path without constructing the DOM or a
@@ -40,6 +44,7 @@ const burst = main.split('\n').find(line => line.startsWith(' if(game.burstLeft&
 function shooting(f) {
   const context = vm.createContext({ ...f, THREE, weaponStats, SURVIVOR,
     active: () => f.game.state === 'playing', clamp: THREE.MathUtils.clamp,
+    gunModel: { userData: { muzzlePosition: v(0,.05,-.25) } },
     visualRandom: () => .5, sound: { play() {} }, beam() {}, applyWonder() {}, hitUntil: 0 });
   vm.runInContext(`${combat}\n${reload}\nfunction advanceBurst(){${burst}}`, context);
   return {
@@ -257,4 +262,79 @@ test('post-movement acquisition rechecks visibility instead of firing from stale
   assert.ok(intent());
   f.world.raycastDistance = () => 1;
   assert.equal(f.target(), null, 'changed occlusion must be checked again before a trigger');
+});
+
+function trackedRightHand(f, origin, pointing) {
+  f.vr.active = true;
+  f.vr.head.position.copy(f.camera.position);
+  f.vr.aim = (from, direction) => {
+    from.copy(origin); direction.copy(pointing);
+    return true;
+  };
+}
+
+test('in VR the gun can hit a zombie to the side while the headset keeps looking forward', t => {
+  const f = fixture(t), atHand = f.spawn(v(5, 0, 0)), atHead = f.spawn(v(0, 0, -5));
+  trackedRightHand(f, v(.25, 1.18, 0), v(1, 0, 0));
+  assert.ok(f.readWeaponRay());
+  assert.equal(autoFireTarget(f.game, f.combatRay.origin, f.combatRay.direction, f.options)?.enemy, atHand);
+  const oldHealth = atHead.health, fire = shooting(f);
+  fire.trigger();
+  assert.equal(atHead.health, oldHealth);
+  assert.ok(atHand.health < oldHealth);
+  assert.equal(f.game.pitch, 0, 'recoil does not rotate the head');
+});
+
+test('a hand behind a wall or an untracked controller cannot fire, auto-acquire, or consume a round', t => {
+  const f = fixture(t), position = v(.5, 1.2, 0), aim = v(1, 0, 0);
+  trackedRightHand(f, position, aim);
+  f.world.raycastDistance = (_from, _dir, max) => Math.min(max, .24);
+  const fire = shooting(f);
+  assert.equal(f.readWeaponRay(), false);
+  const ammo = f.game.weapons[0].mag;
+  fire.trigger();
+  assert.equal(f.game.weapons[0].mag, ammo);
+  position.x = .10;
+  assert.equal(f.readWeaponRay(), true, 'pulling back onto this side reacquires input the same frame');
+  f.vr.aim = () => false;
+  assert.equal(f.readWeaponRay(), false);
+  fire.trigger();
+  assert.equal(f.game.weapons[0].mag, ammo);
+});
+
+test('VR use and knife follow the hand ray with independent head orientation', t => {
+  const f=fixture(t);
+  f.world.interactables = [
+    {type:'power', roomId:0, pos:v(1,0,0), usePosition:v(1,1.2,0)},
+    {type:'perk', roomId:0, pos:v(0,0,-1), usePosition:v(0,1.2,-1)}
+  ];
+  trackedRightHand(f, v(.1,1.2,0), v(1,0,0));
+  const context = vm.createContext({...f, THREE, SURVIVOR, hitUntil:0, sound:{play(){}}, clamp:THREE.MathUtils.clamp});
+  const find = main.slice(main.indexOf('function findInteraction()'), main.indexOf('function interactionText('));
+  const contact = main.slice(main.indexOf('function resolveKnife()'), main.indexOf('function jump('));
+  vm.runInContext(find+'\n'+contact,context);
+  assert.equal(context.findInteraction(), f.world.interactables[0]);
+  const enemy=f.spawn(v(.9,0,0)), oldHealth=enemy.health;
+  context.resolveKnife();
+  assert.ok(enemy.health<oldHealth);
+  f.vr.aim=()=>false;
+  assert.equal(context.findInteraction(), null);
+});
+
+test('magnified VR optics restore the stereo framebuffer and use a separate lens camera', () => {
+  const model=new THREE.Group(), scene=new THREE.Scene();
+  model.userData.optic=new THREE.Group();model.add(model.userData.optic);
+  model.userData.sightHeight=0;scene.add(model);
+  const scope=new WeaponScope(model), originalTarget={}, vr={head:new THREE.Object3D()};
+  vr.head.position.set(0,0,.22);
+  let target=originalTarget, calls=0;
+  const renderer={xr:{enabled:true}, getRenderTarget:()=>target, setRenderTarget:t=>{target=t;},
+    clear(){}, render(world,camera){calls++;assert.equal(world, scene);assert.equal(camera,scope.camera);
+      assert.equal(this.xr.enabled,false);assert.equal(scope.lens.visible,false);assert.equal(target,scope.target);}};
+  scope.update(renderer,scene,vr,0,true);
+  assert.equal(calls,1);assert.equal(renderer.xr.enabled,true);assert.equal(target,originalTarget);
+  assert.equal(scope.lens.visible,true);
+  scope.update(renderer,scene,vr,.01,true);assert.equal(calls,1,'lens redraws at a capped rate');
+  vr.head.position.x=1;scope.update(renderer,scene,vr,1,true);assert.equal(scope.lens.visible,false);
+  scope.dispose();assert.equal(scope.lens.parent,null);
 });
