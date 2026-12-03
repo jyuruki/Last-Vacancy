@@ -5,6 +5,7 @@ import { createGun, createKnife } from './models.js';
 import { level, threshold, itemName, wearName } from './profile.js';
 import { assetUrl } from './assets-manifest.js';
 import { createAppShell } from './app-shell.js';
+import { CaseReel, prepareCaseReel, showFinishIllustration } from './case-reel.js';
 import './ui.css';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -16,7 +17,7 @@ const pct=n=>`${(n*100).toLocaleString(undefined,{maximumFractionDigits:2})}%`;
 
 export class UI {
   constructor(options) {
-    Object.assign(this,options);this.root=document.querySelector('#menu');this.ready=false;this.preview=null;this.previewFrame=0;this.previewRequest=0;this.revealTimer=0;this.toastTimer=0;
+    Object.assign(this,options);this.root=document.querySelector('#menu');this.ready=false;this.preview=null;this.previewFrame=0;this.previewRequest=0;this.caseReel=null;this.toastTimer=0;
     this.selection={venue:options.profile.data.settings.venue||'TerminalZero',size:options.profile.data.settings.size??1,seed:randomSeed()};
     this.collectionFilter={weapon:'all',rarity:'all',sort:'newest',favorite:false};
     const appRoot=document.querySelector('#app');
@@ -26,7 +27,7 @@ export class UI {
   sound(key='MenuConfirm'){try{this.onSound?.(key);}catch{}}
   run(fn){return async e=>{this.sound();try{await fn(e);}catch(error){this.toast(error.message||'That action could not be completed.');}};}
   bind(selector,fn,scope=this.root){scope.querySelectorAll(selector).forEach(el=>el.addEventListener('click',this.run(e=>fn(el,e))));}
-  show(html){this.stopPreview();clearTimeout(this.revealTimer);this.root.classList.remove('hidden');this.root.innerHTML=html;this.root.scrollTop=0;document.getElementById('startup-shell')?.remove();}
+  show(html){this.stopPreview();this.stopCaseReel();this.root.classList.remove('hidden');this.root.innerHTML=html;this.root.scrollTop=0;document.getElementById('startup-shell')?.remove();}
   header(){const p=this.profile.data;return `<header class="topbar"><div class="brand-mini"><span class="brand-mark">LV</span> LAST VACANCY</div><div class="topstatus"><span class="optional">SOLO SURVIVAL</span><span class="level">LEVEL ${level(p.xp)}</span><span>${num(p.kills)} kills</span></div></header>`;}
   footer(){return `<footer class="menu-footer"><span>LAST VACANCY <span class="optional">/ BROWSER ADAPTATION</span> 0.28.0</span><a href="${assetUrl('CREDITS.txt')}" target="_blank" rel="noopener">Original art &amp; recording credits ↗</a></footer>`;}
   screen(title,kicker='',back=()=>this.home()){
@@ -63,7 +64,7 @@ export class UI {
     this.bind('#start-run',()=>{this.selection.seed=this.root.querySelector('#seed').value.trim()||randomSeed();return this.onStart?.({...this.selection});});
     this.bind('[data-vr-entry]',()=>this.onVR());this.bind('[data-nav]',el=>this[el.dataset.nav]());this.bind('[data-help]',()=>this.help());this.bind('[data-install]',()=>this.installApp());this.bind('[data-pending]',()=>{const item=p.items.find(i=>i.id===p.pendingReveal);if(item)this.revealItem(item);});update();
   }
-  hide(){this.stopPreview();clearTimeout(this.revealTimer);this.root.classList.add('hidden');this.root.innerHTML='';}
+  hide(){this.stopPreview();this.stopCaseReel();this.root.classList.add('hidden');this.root.innerHTML='';}
   loading(progress=0,label='Loading original art…'){
     let layer=document.querySelector('#lv-loading');if(!layer){layer=document.createElement('div');layer.id='lv-loading';layer.className='loading';layer.innerHTML='<strong>LAST VACANCY</strong><div class="load-track"><i></i></div><p></p>';document.body.appendChild(layer);}
     layer.querySelector('i').style.width=`${Math.max(1,Math.min(100,progress*100))}%`;layer.querySelector('p').textContent=label;
@@ -77,7 +78,7 @@ export class UI {
   pause(summary={}){this.inPauseMenu=true;this.pauseSummary=summary;this.modal({title:summary.practice?'FIRING RANGE':'TAKE A BREATH',kicker:'PAUSED',body:`<p>${esc(VENUES[summary.venue]?.name||summary.location||'Survival run')} · Wave ${num(summary.wave||1)}</p><div class="pause-stats"><span>${num(summary.kills)} kills</span><span>${duration(summary.seconds)}</span></div><p class="small">${summary.practice?'Practice earns no XP, mastery, cases or career records.':'Your run stays paused while this menu is open.'}</p>`,buttons:[{label:summary.practice?'Resume practice':'Resume survival',primary:true,onClick:()=>this.onResume?.()},{label:'Map',onClick:()=>this.onMap()},{label:'Inspect weapon',onClick:()=>this.onInspect()},{label:this.vrLabel(),vr:true,onClick:()=>this.onVR()},{label:'Settings',onClick:()=>this.settings(()=>this.pause(summary))},{label:'Controls',onClick:()=>this.help(()=>this.pause(summary))},{label:summary.practice?'Leave practice':'End run & collect rewards',onClick:()=>summary.practice?this.onEndRun?.():this.confirmEnd(summary)}]});}
   confirmEnd(summary){this.modal({title:'FINISH THIS WATCH?',kicker:'BANK YOUR PROGRESS',body:'<p>This ends the current survival run. Earned experience, mastery progress and cosmetic rewards will be recorded. Your in-match equipment resets.</p>',buttons:[{label:'End run',primary:true,onClick:()=>this.onEndRun?.()},{label:'Keep playing',onClick:()=>this.pause(summary)}]});}
   help(back=()=>this.home()){
-    this.modal({title:'YOUR FIRST WATCH',kicker:'SURVIVAL GUIDE',body:`<p>You start with the Desk Clerk, 100 health and 500 points. Shoot the undead, buy doors, and find the main breaker. Power brings Pack-a-Punch and the other perk machines online. Quick Revive is available before power.</p><p>Auto-fire is on by default: keep the crosshair over a visible zombie to shoot at your weapon’s normal rate. Shots use ammunition and respect reloads. You can still fire manually, or turn auto-fire off in Settings.</p><section><h3>VR controllers</h3><p>Move with the left stick. Click it to toggle sprint. Flick the right stick sideways to snap-turn 30°. Click it to toggle crouch. Point the right controller at a zombie for auto-fire or squeeze its trigger to shoot.</p><p>A uses doors and machines. B reloads. Right grip uses the knife. Left trigger aims, left grip swaps weapons, X jumps and Y pauses. In a menu, point and squeeze a trigger to select, use the right stick to change pages, or press B to go back. Open Map from Pause.</p></section><div class="help-columns"><section><h3>Touch</h3><p>Left thumb: move. Drag the right side: look. Use FIRE, AIM, RELOAD, USE, JUMP, KNIFE and SWAP. AIM and SPRINT toggle. Fully push the stick forward to sprint.</p></section><section><h3>Keyboard & mouse</h3><p>WASD move · Mouse look<br>Left click fire · Right click aim<br>Shift sprint · Ctrl crouch · Space jump<br>E use · R reload · Q / wheel swap<br>1 / 2 weapon slots · 3 knife · I inspect<br>M / Tab map · Esc pause</p></section></div><p class="small">Permanent rewards are cosmetics only. New and experienced players begin each run with the same equipment and combat stats. The shooting range awards no progression.</p>`,buttons:[{label:'Got it',primary:true,onClick:back}]});
+    this.modal({title:'YOUR FIRST WATCH',kicker:'SURVIVAL GUIDE',body:`<p>You start with the Desk Clerk, 100 health and 500 points. Shoot the undead, buy doors, and find the main breaker. Power brings Pack-a-Punch and the other perk machines online. Quick Revive is available before power.</p><p>Auto-fire is on by default: keep the crosshair over a visible zombie to shoot at your weapon’s normal rate. Shots use ammunition and respect reloads. You can still fire manually, or turn auto-fire off in Settings.</p><section><h3>VR controllers</h3><p>Move with the left stick. Click it to toggle sprint. Flick the right stick sideways to snap-turn 30°. Click it to toggle crouch. Point the right controller at a zombie for auto-fire or squeeze its trigger to shoot.</p><p>A uses doors and machines. B reloads. Right grip uses the knife. Left trigger aims, left grip swaps weapons, X jumps and Y pauses. In a menu, point and squeeze a trigger to select, use the right stick to change pages, or press B to go back. Open Map from Pause.</p></section><div class="help-columns"><section><h3>Touch</h3><p>Move with the left stick and drag the right side to look. Aim at a nearby door or machine and tap its button at the bottom center. With auto-fire off, tap the look area to shoot. AIM and SPRINT toggle. Push the stick fully forward to sprint.</p></section><section><h3>Keyboard & mouse</h3><p>WASD move · Mouse look<br>Left click fire · Right click aim<br>Shift sprint · Ctrl crouch · Space jump<br>E use · R reload · Q / wheel swap<br>1 / 2 weapon slots · 3 knife · I inspect<br>M / Tab map · Esc pause</p></section></div><p class="small">Permanent rewards are cosmetics only. New and experienced players begin each run with the same equipment and combat stats. The shooting range awards no progression.</p>`,buttons:[{label:'Got it',primary:true,onClick:back}]});
   }
   installApp(back=()=>this.home()){
     const body=this.screen('ADD TO HOME SCREEN','LAST VACANCY · ON YOUR PHONE',back);
@@ -100,13 +101,25 @@ export class UI {
   itemCard(i){const r=RARITIES[i.rarity],c=CASES[i.caseIndex],equipped=this.profile.data.equipped[i.weaponId]===i.id;return `<button class="item-card" data-item="${esc(i.id)}" style="--item-color:${r.color};--pattern:url('${c.texture}')"><div class="item-art" aria-hidden="true"></div><span class="small" style="color:${r.color}">${r.name} ${i.favorite?'· ★':''}</span><h3>${esc(itemName(i))}</h3><p>${esc(weaponName(i.weaponId))}</p><span class="pill">${wearName(i.wear)}</span>${equipped?'<span class="pill">EQUIPPED</span>':''}</button>`;}
   renderCases(container){const p=this.profile.data;container.innerHTML=`<div class="cases-odds">${RARITIES.map(r=>`<span style="color:${r.color}">${r.name} ${pct(r.probability)}</span>`).join('')}</div><p class="small">Cases are earned in play and open without keys. Rewards are saved before the reveal. Cosmetic scraps: ${num(p.dust)}.</p><div class="card-grid">${CASES.map(c=>`<button class="item-card case-card" data-case="${c.index}" style="--item-color:${RARITIES[c.index%6].color};--pattern:url('${c.texture}')"><div class="case-art"><div style="background-image:url('${c.texture}')"></div><b>LV</b></div><h3>${esc(c.name)}</h3><p>${p.cases[c.index]} available</p><span class="pill">${c.index===5?'Knife collection':c.index>=6?'Map collection':'Weapon collection'}</span></button>`).join('')}</div>`;this.bind('[data-case]',el=>this.caseDetail(+el.dataset.case),container);}
   caseDetail(index){
+    prepareCaseReel();
     const c=CASES[index],count=this.profile.data.cases[index],possible=index===5?['Collectible knife shapes']:Array.from(new Set(Array.from({length:6},(_,j)=>WEAPONS[(index+j*5)%WEAPONS.length].name)));
     this.modal({title:c.name,kicker:`${count} AVAILABLE`,body:`<div class="case-collection-banner" style="background-image:url('${c.texture}')"></div><p>${index===5?'Six original knife silhouettes with identical melee properties.':esc(possible.join(' · '))}${index>=6?' · Includes a one-in-six chance of a knife instead of a firearm.':''}</p><div class="finish-list">${RARITIES.map(r=>`<button data-finish="${r.id}" style="--item-color:${r.color}"><span>${esc(c.finishes[r.id])}</span><small>${r.name} · ${pct(r.probability)}</small></button>`).join('')}</div><p class="small">Every reward is cosmetic. The percentages above are the exact rarity odds for this case.</p>`,buttons:[{label:count?'Open case':'No cases available',primary:!!count,disabled:!count,onClick:()=>this.openCase(index)},{label:'Craft case · 100 scraps',disabled:this.profile.data.dust<100,onClick:()=>{this.profile.craftCase(index);this.caseDetail(index);this.toast('Cosmetic case crafted.');}},{label:'Back to cases',onClick:()=>this.collection('cases')}]});
     this.bind('[data-finish]',el=>{const rarity=+el.dataset.finish;this.inspectItem({id:'preview',caseIndex:index,rarity,weaponId:index===5?'Knife':WEAPONS[(index+rarity*5)%WEAPONS.length].id,shape:rarity,wear:.04,pattern:41273,acquired:0},()=>this.caseDetail(index),true);});
   }
+  stopCaseReel(){this.caseReel?.stop();this.caseReel=null;}
   openCase(index){
-    const item=this.profile.openCase(index);if(!item)return;this.sound('BoxJingle');
-    this.modal({title:'OPENING YOUR CASE',kicker:CASES[item.caseIndex].name,body:`<div class="case-roll" aria-hidden="true">${Array.from({length:16},(_,i)=>`<i style="border-color:${RARITIES[i%6].color}"></i>`).join('')}</div><p>Your item has been saved. The reveal is just presentation.</p>`,buttons:[{label:'Skip reveal',onClick:()=>{clearTimeout(this.revealTimer);this.revealItem(item);}}]});this.revealTimer=setTimeout(()=>this.revealItem(item),1900);
+    const item=this.profile.openCase(index);
+    if(!item)return;
+    this.sound('BoxJingle');
+    const finish=()=>{
+      if(this.caseReel!==reel || this.profile.data.pendingReveal!==item.id)return;
+      this.revealItem(item);
+    };
+    this.modal({title:'Opening your case',kicker:CASES[item.caseIndex].name,
+      body:'<canvas class="finish-reel" role="img" aria-label="Weapon finishes scrolling beneath the center marker"></canvas>',
+      buttons:[{label:'Skip reveal',onClick:finish}]});
+    const reel=new CaseReel(this.root.querySelector('.finish-reel'),item,finish);
+    this.caseReel=reel;
   }
   revealItem(item){try{this.profile.revealDone();}catch(e){this.toast(e.message);}this.inspectItem(item,()=>this.collection('cases'),false,true);}
   inspectItem(item,back=()=>this.collection(),locked=false,newReward=false){
@@ -142,21 +155,26 @@ export class UI {
     const container=this.root.querySelector(selector);
     if(!container)return;
     this.stopPreview();
-    if(this.graphicsUnavailable){container.textContent='This browser has disabled 3D model previews.';return;}
+    const illustrated=skin && typeof skin==='object' && showFinishIllustration(container,skin);
+    if(this.graphicsUnavailable){
+      if(!illustrated)container.textContent='This browser has disabled 3D model previews.';
+      return;
+    }
     const request=this.previewRequest;
     if(this.onPreparePreview){
-      container.textContent='Loading model…';
+      if(!illustrated)container.textContent='Loading model…';
       try{await this.onPreparePreview(id,skin);}
       catch(error){
         if(request!==this.previewRequest || !container.isConnected)return;
-        container.textContent='The model could not load. ';
+        if(!illustrated)container.textContent='The model could not load. ';
         const retry=document.createElement('button');retry.textContent='Retry preview';
         retry.onclick=()=>this.startPreview(selector,id,skin);container.append(retry);
         console.warn('Model preview:',error);return;
       }
       if(request!==this.previewRequest || !container.isConnected)return;
       container.replaceChildren();
-    }else if(!this.ready){container.textContent='Original model is loading…';return;}
+    }else if(!this.ready){if(!illustrated)container.textContent='Original model is loading…';return;}
+    if(illustrated)container.replaceChildren();
     try {
       if(this.inVR?.()){
         const model=id==='Knife'?createKnife(skin):createGun(id,skin);

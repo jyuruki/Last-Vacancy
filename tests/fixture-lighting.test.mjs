@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {FixtureLighting} from '../src/fixture-lighting.js';
+
+const lamp = (x, y = 0, intensity = 75) => ({
+  position: new THREE.Vector3(x, y, 0), reach: 550, rgb: new THREE.Color(1, .5, .25), intensity
+});
+function fixturesAt(field, x, y, z) {
+  const p = new THREE.Vector3(x, y, z).sub(field.origin).divideScalar(field.cellSize).floor();
+  const cell = p.x + field.dims.x * (p.y + field.dims.y * p.z);
+  return [...field.cells.image.data.slice(8 * cell, 8 * cell + 8)].filter(Boolean);
+}
+
+test('distant rooms and tower floors retain their own authored light fixtures', () => {
+  const sources = [lamp(0), lamp(55), lamp(55, 16)];
+  const field = new FixtureLighting(sources);
+  assert.deepEqual(fixturesAt(field, 0, 0, 0), [1]);
+  assert.deepEqual(fixturesAt(field, 55, 0, 0), [2]);
+  assert.deepEqual(fixturesAt(field, 55, 16, 0), [3]);
+  const version = field.emitters.version;
+  field.update(2);
+  assert.equal(field.emitters.version, version);
+  sources[2].intensity = 12;
+  field.update(2);
+  assert.equal(field.emitters.version, version + 1);
+  assert.deepEqual([...field.emitters.image.data.slice(20, 23)], [12, 6, 3]);
+  assert.deepEqual(fixturesAt(field, 55, 16, 0), [3]);
+  field.dispose();
+});
+
+test('crowded and wide layouts bound per-surface work and world texture memory', () => {
+  const lamps = Array.from({length: 40}, (_, i) => lamp(0, 0, i + 1));
+  lamps.push(lamp(750, 100));
+  const field = new FixtureLighting(lamps);
+  assert.deepEqual(fixturesAt(field, 0, 0, 0), [40, 39, 38, 37, 36, 35, 34, 33]);
+  assert.deepEqual(fixturesAt(field, 750, 100, 0), [41]);
+  assert.ok(field.cells.image.data.byteLength <= 2 * 1024 * 1024 + 2048);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  const original = mesh.material.onBeforeCompile;
+  field.apply(mesh);
+  const key = mesh.material.customProgramCacheKey();
+  field.apply(mesh);
+  assert.equal(mesh.material.customProgramCacheKey(), key);
+  mesh.material.dispose();
+  assert.equal(mesh.material.onBeforeCompile, original);
+  assert.equal(field.materials.size, 0);
+  field.dispose();
+  mesh.geometry.dispose();
+});

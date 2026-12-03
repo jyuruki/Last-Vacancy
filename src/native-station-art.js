@@ -115,6 +115,7 @@ export function buildNativeStationArt(world, raw, item) {
     reward.scale.setScalar(id === 'Pistol' || id === 'Magnum' ? 1.45 : 1);
     const bounds = new THREE.Box3().setFromObject(reward), center = bounds.getCenter(new THREE.Vector3());
     reward.position.copy(center).negate().add(new THREE.Vector3(0, .05, 0)); prize.add(reward);
+    world.fixtureLighting?.apply(reward);
   }
   if (raw.kind === 3) setReward(raw.item);
   if (raw.kind === 4 || raw.kind === 6) prize.visible = false;

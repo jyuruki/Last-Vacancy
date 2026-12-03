@@ -170,7 +170,7 @@ export class VRPanel {
     const entries = elements.map(el => this.entry(el));
     if (/controls|your first watch|settings/i.test(title)) entries.unshift({title:'Headset controls',action:()=>this.openSub('guide')});
     return {title, kicker:copy(scope.querySelector('.eyebrow')), subtitle:doc[0] || '', docs:doc, map:q('#full-map'), preview:this.ui?.preview?.immersive,
-      back:!!q('[data-modal-close],[data-back]'), entries};
+      back:!!q('[data-modal-close],[data-back]'), reel:this.ui?.caseReel, illustration:q('.finish-preview'), entries};
   }
 
   hit(x,y) { return this.actions.findIndex(box => !box.disabled && x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h); }
@@ -233,11 +233,19 @@ export class VRPanel {
     write(ctx,model.title,MARGIN,58,940,43,INK,1,700);
     write(ctx,model.subtitle || '',MARGIN,124,940,23,MUTED,2);
     this.pages = 1;
-    if (model.preview) {
+    if (model.reel) {
+      const canvas=model.reel.canvas;
+      const height=Math.min(338,940*canvas.height/canvas.width),width=height*canvas.width/canvas.height;
+      ctx.drawImage(canvas,(W-width)/2,210,width,height);
+      if(model.entries[0])this.card(MARGIN,552,940,84,model.entries[0]);
+    } else if (model.preview || model.illustration) {
+      if(model.illustration)ctx.drawImage(model.illustration,MARGIN,267,451,205);
       this.pages = Math.max(1,Math.ceil(model.entries.length/4)); this.page=Math.min(this.page,this.pages-1);
       model.entries.slice(this.page*4,this.page*4+4).forEach((entry,i)=>this.card(520,196+i*113,462,101,entry));
-      this.card(MARGIN,549,216,77,{title:'‹ Rotate',action:()=>{this.display.rotation.y-=Math.PI/6;}});
-      this.card(273,549,216,77,{title:'Rotate ›',action:()=>{this.display.rotation.y+=Math.PI/6;}});
+      if(model.preview){
+        this.card(MARGIN,549,216,77,{title:'‹ Rotate',action:()=>{this.display.rotation.y-=Math.PI/6;}});
+        this.card(273,549,216,77,{title:'Rotate ›',action:()=>{this.display.rotation.y+=Math.PI/6;}});
+      }
     } else if (model.map) {
       const map = model.map, scale = Math.min(920/map.width, 400/map.height);
       ctx.drawImage(map,(W-map.width*scale)/2,176,map.width*scale,map.height*scale);
@@ -359,6 +367,12 @@ export class VRPanel {
       // The terminal stays where it was opened so aiming does not move the target.
       if(!menu.visible || menu.position.distanceToSquared(this.position)>16){menu.position.copy(this.position).addScaledVector(this.forward,1.48);menu.position.y-=.08;menu.lookAt(this.position);menu.visible=true;this.dirty=true;}
       menu.updateMatrixWorld(true);
+      const reel=this.ui?.caseReel;
+      if(reel){
+        // Headsets may suspend ordinary window RAF while the XR session is live.
+        reel.paint(timeMs);
+        if(this.lastReelRevision!==reel.revision){this.lastReelRevision=reel.revision;this.dirty=true;}
+      }else this.lastReelRevision=-1;
       if(this.dirty)this.drawMenu();
       this.syncPreview();
       const hovered=this.point(ray);

@@ -116,7 +116,6 @@ export class TransitRide {
     this.cabin = new THREE.Group();
     this.cabin.name = this.venue === 'TerminalZero' ? 'Atlas train cabin' : 'Atlas passenger lift';
     this.cabin.quaternion.copy(this.cabinRotation);
-    this.scene.add(this.cabin);
     this.boxGeometry = new THREE.BoxGeometry(1, 1, 1);
     const panels = new Map();
     const colors = { steel: 0x576871, ink: 0x1c2b35, cream: 0xdcd6ba, lamp: 0xf8e0a0, seat: 0x226f6c };
@@ -164,6 +163,7 @@ export class TransitRide {
     light.position.set(0, 1.8, 0);
     light.castShadow = false;
     this.cabin.add(light);
+    this.scene.add(this.cabin);
   }
 
   _moveCabin(player) {

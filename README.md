@@ -47,10 +47,10 @@ A connection is needed to open the game and load its art and sound. **Offline pl
 | --- | --- | --- |
 | Move / look | WASD / mouse | Left stick / drag the right side |
 | Auto-fire | Keep the crosshair on a visible zombie | Keep the crosshair on a visible zombie |
-| Manual fire / aim | Left / right mouse button | FIRE / AIM toggle |
+| Manual fire / aim | Left / right mouse button | Tap the look area with auto-fire off / AIM toggle |
 | Sprint | Shift | SPRINT toggle; full forward stick also sprints |
 | Crouch / jump | Left Ctrl / Space | JUMP; crouch is keyboard-only |
-| Interact / reload | E / R | USE / RELOAD |
+| Interact / reload | E / R | Bottom-center action when looking at a nearby object / RELOAD |
 | Switch weapon | Q, mouse wheel, 1 or 2 | SWAP |
 | Knife / inspect | 3 / I | KNIFE; cosmetic inspection through collection menus |
 | Map / pause | M or Tab / Esc | On-screen map / pause buttons |

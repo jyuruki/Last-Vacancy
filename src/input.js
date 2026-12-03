@@ -37,6 +37,7 @@ export class Input {
   };
   const update = (contact, point) => {
    const dx = point.clientX - contact.x, dy = point.clientY - contact.y;
+   if (contact.target === zone && Math.hypot(point.clientX-contact.startX,point.clientY-contact.startY)>10) contact.dragged=true;
    if (contact.target === stick) {
     const limit = 42, distance = Math.max(limit, Math.hypot(dx, dy));
     this.move.x = dx / distance;
@@ -53,6 +54,7 @@ export class Input {
    if (!this.active || this.immersive || !target) return false;
    for (const contact of contacts.values()) if (contact.target === target) return false;
    const contact = {target, pointerId, pointerType:point.pointerType, x:point.clientX, y:point.clientY};
+   if (target === zone) Object.assign(contact,{startX:point.clientX,startY:point.clientY,started:performance.now(),dragged:false});
    contacts.set(key, contact);
    if (pointerId !== undefined) {
     // Window-level move and release also work when the browser rejects capture.
@@ -69,9 +71,17 @@ export class Input {
     else if (name === 'aim' || name === 'sprint') {
      this[name] = !this[name];
      target.classList.toggle('engaged', this[name]);
-    } else this.actions[name]?.();
+    } else if (name === 'interact') this.actions.touchInteract?.();
+    else this.actions[name]?.();
    }
    return true;
+  };
+  const release = (key,point) => {
+   const contact = contacts.get(key);
+   const tap = this.active && !this.immersive && contact?.target===zone && !contact.dragged &&
+    performance.now()-contact.started<=300 && Math.hypot(point.clientX-contact.startX,point.clientY-contact.startY)<=10;
+   end(key);
+   if(tap) this.actions.tapFire?.();
   };
   const controlFor = node => controls.find(target => target === node || target.contains?.(node));
   this.resetTouch = () => { for (const key of contacts.keys()) end(key); };
@@ -80,6 +90,7 @@ export class Input {
    // Each TouchEvent carries the full set of fingers still on the screen.
    // Reconcile on every event, including touches that start outside the controls.
    const handleTouch = event => {
+    if (event.type === 'touchend') for (const touch of event.changedTouches) release(touch.identifier,touch);
     const live = new Set(Array.from(event.touches, touch => touch.identifier));
     for (const [key, contact] of contacts) {
      if (contact.pointerId === undefined && !live.has(key)) end(key);
@@ -122,7 +133,8 @@ export class Input {
    update(contact, event);
    if (event.cancelable) event.preventDefault();
   }, {capture:true, passive:false});
-  for (const type of ['pointerup','pointercancel']) addEventListener(type, event => end(pointerKey(event)), true);
+  addEventListener('pointerup', event => release(pointerKey(event),event), true);
+  addEventListener('pointercancel', event => end(pointerKey(event)), true);
   addEventListener('lostpointercapture', event => {
    const key = pointerKey(event), contact = contacts.get(key);
    if (!contact) return;

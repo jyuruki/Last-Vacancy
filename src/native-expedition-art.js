@@ -73,6 +73,8 @@ export class NativeExpeditionArt {
     else if (kind === 'Washdown') this._valve(item, state);
     else if (kind === 'ShopShutter') this._shutter(item, state);
     else this._panel(item, state);
+    this.world.fixtureLighting?.apply(root);
+    if (state.art.prize && state.art.prize.parent !== root) this.world.fixtureLighting?.apply(state.art.prize);
   }
   _panel(item, state) {
     const { root } = state.art, b = this._builder(root), k = item.panelKind;

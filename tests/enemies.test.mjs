@@ -439,3 +439,67 @@ test('residents select an open rescue line when its native travel cost beats wal
   assert.ok(enemy.position.x > 10.5);
   assert.ok(Math.abs(enemy.position.y) < .1);
 });
+
+test('real scheduled arrivals accelerate to their source wave gait and cover the corresponding distance', t => {
+  const distances=[];
+  for (const [wave,gait,lo,hi] of [[1,0,1.365,1.69],[3,1,2.392,3.094],[6,2,3.9,4.862],[10,3,5.733,6.175]]) {
+    const {director:d, player:p}=fixture({canMove:()=>true});
+    t.after(()=>d.dispose());
+    p.position.set(0,0,100);
+    d._spawnPoint=()=>v();
+    d.startWave(wave);
+    d.update(.02,.02,p);
+    const e=d.enemies[0];
+    assert.equal(e.wave,wave);
+    assert.equal(e.gait,gait);
+    assert.ok(e.speed>=lo && e.speed<=hi);
+    d.pending=0;
+    steps(d,p,.02,.64);
+    assert.ok(e.velocity.length()>0 && e.velocity.length()<e.speed, 'chase accelerates after emergence');
+    steps(d,p,.64,2);
+    const start=e.position.clone(), startPhase=e.stridePhase;
+    steps(d,p,2,3);
+    const travelled=e.position.distanceTo(start);
+    assert.ok(Math.abs(travelled-e.speed)<1e-5, `wave ${wave}: ${travelled} m in one second`);
+    distances.push(travelled);
+    assert.ok(e.stridePhase>startPhase,'visible footsteps advance with actual pursuit');
+  }
+  assert.ok(distances.every((x,i)=>i===0||x>distances[i-1]));
+  const mix = wave => Array.from({length:20},(_,i)=>gaitFor(wave,i)).reduce((totals,gait)=>(totals[gait]++,totals),[0,0,0,0]);
+  assert.deepEqual(mix(5),[6,14,0,0]);
+  assert.deepEqual(mix(9),[2,5,13,0]);
+  assert.deepEqual(mix(16),[0,1,10,9]);
+  assert.deepEqual(mix(23),[0,1,3,16]);
+  assert.deepEqual(mix(60),mix(23));
+});
+
+test('Stalker plants four independently moving hands and feet and can be shot at its crawling head', t => {
+  const {director:d,player:p}=fixture({canMove:()=>true});
+  t.after(()=>d.dispose());p.position.set(0,0,100);
+  const e=d.spawn('stalker',v(),{wave:5,ordinal:0,practice:true,mutations:[]});
+  const armHeights=[], standing=v(-3,1.55,0), across=v(1,0,0);
+  assert.deepEqual(d.raycast(standing,across,6,true),[],'standing chest height shoots over a Stalker');
+  const last=e.crawl.contacts.map(c=>({end:c.end.getWorldPosition(v()), planted:false}));
+  let stable=0;
+  for(let i=1;i<=120;i++){
+    d.update(1/60,i/60,p);
+    const head=e.rig.head.localToWorld(v(0,.13,.04)), hips=e.rig.hips.getWorldPosition(v());
+    assert.ok(head.y<.65 && hips.y<.3);
+    assert.ok(head.z-hips.z>.4,'the torso extends forward close to the floor');
+    assert.ok(e.crawl.contacts.every(c=>Number.isFinite(c.end.quaternion.length())));
+    for(let j=0;j<4;j++){
+      const c=e.crawl.contacts[j], end=c.end.getWorldPosition(v());
+      if(c.progress===1 && last[j].planted && end.distanceTo(last[j].end)<.001) stable++;
+      last[j].end.copy(end);last[j].planted=c.progress===1;
+    }
+    armHeights.push(e.crawl.contacts[0].end.getWorldPosition(v()).y);
+  }
+  assert.ok(stable>30,'supporting limbs stay fixed in world space as the body moves');
+  assert.ok(Math.max(...armHeights)-Math.min(...armHeights)>.08,'moving palms visibly lift off the ground');
+  const head=e.rig.head.localToWorld(v(0,.13,.04));
+  assert.equal(d.raycast(head.clone().add(v(-2,0,0)),across,3,true)[0]?.region,'head');
+  assert.equal(d.raycast(v(-2,1.55,e.position.z),across,5,true).length,0);
+  d.damage(e,10000,{weaponId:'Pistol',point:head});
+  steps(d,p,2,3);
+  assert.ok(e.rig.hips.getWorldPosition(v()).y<.2,'the crawling corpse settles onto the floor');
+});

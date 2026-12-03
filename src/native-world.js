@@ -44,6 +44,7 @@ export class NativeWorld extends World {
    for(const raw of data.externalMeshes||[]){const external=buildNativeExternal(raw);this.group.add(external);this._nativeExtras.push(external);}
    if(!this._capturedSky){const sky=createNativeSky(this.venue,this.bounds);if(sky){this.group.add(sky);this._nativeExtras.push(sky);}}
   }
+  this._installFixtureLighting(this._sourceLights);
   this._refreshSpawns();this._refreshTransit();this.update(1,0,this.spawn);
  }
  _nativeMaterials(palette){
@@ -65,7 +66,6 @@ export class NativeWorld extends World {
   this.scene.fog=new THREE.FogExp2(daylight?0x97ada4:0x182631,daylight?.0013:.0018);
   const ambient=new THREE.HemisphereLight(daylight?0xe4ebdc:0x7d9db6,night?0x3d2d23:0x212831,daylight?1.5:.58);this.group.add(ambient);
   const sun=new THREE.DirectionalLight(daylight?0xffedc6:0x91b6d6,daylight?2.3:.48);sun.position.set(-55,85,38);this.group.add(sun);
-  this._lights=[];for(let i=0;i<12;i++){const light=new THREE.PointLight(0xffffff,0,1,2);light.visible=false;this.group.add(light);this._lights.push(light);}
   this._sourceLights=this.nativeData.lights.map(light=>({...light,position:nativePosition(light.position),rgb:colorRGB(light.color)}));
  }
  _nativeGeometry(){
@@ -210,7 +210,6 @@ export class NativeWorld extends World {
   const current=this.roomAt(position);if(current)current.visited=true;
   for(const room of this.rooms){const dx=Math.max(0,Math.abs(position.x-room.center.x)-room.w/2),dz=Math.max(0,Math.abs(position.z-room.center.z)-room.d/2),dy=Math.max(0,Math.abs(position.y-room.center.y)-room.height);room.group.visible=dx*dx+dz*dz<110*110&&dy<28||room.id===current?.id;}
   for(const door of this.doors)door.group.visible=this.rooms[door.a].group.visible||this.rooms[door.b].group.visible;
-  const lights=this._sourceLights.filter(light=>!this.rooms[light.room]||this.rooms[light.room].group.visible).map(light=>({light,distance:light.position.distanceToSquared(position)})).filter(entry=>entry.distance<(entry.light.reach/100+18)**2).sort((a,b)=>a.distance-b.distance);
-  this._lights.forEach((light,index)=>{const source=lights[index]?.light;light.visible=!!source;if(source){light.position.copy(source.position);light.color.copy(source.rgb);light.intensity=source.intensity;light.distance=source.reach/100;}});
+  this.fixtureLighting.update(this.nativeData.lights.length);
  }
 }
