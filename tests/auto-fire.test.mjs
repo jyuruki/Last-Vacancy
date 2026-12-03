@@ -273,11 +273,29 @@ function trackedRightHand(f, origin, pointing) {
   };
 }
 
+test('entering VR suppresses aim-triggered shots and sprint interruption without changing the flat preference', t => {
+  const f = fixture(t);
+  f.spawn();
+  const controls = movement(f);
+  assert.equal(controls.select().autoIntent, true);
+  trackedRightHand(f, v(0,1.2,0), v(0,0,-1));
+  f.vr.syncPlayer = () => {};
+  let traces = 0;
+  f.world.raycastDistance = (_, __, limit) => { traces++; return limit; };
+  const held = controls.select();
+  assert.equal(held.autoIntent, false);
+  assert.equal(held.sprint, true);
+  assert.equal(traces, 0);
+  assert.equal(controls.profile.data.settings.autoFire, true);
+  f.vr.active = false;
+  assert.equal(controls.select().autoIntent, true);
+});
+
 test('in VR the gun can hit a zombie to the side while the headset keeps looking forward', t => {
   const f = fixture(t), atHand = f.spawn(v(5, 0, 0)), atHead = f.spawn(v(0, 0, -5));
   trackedRightHand(f, v(.25, 1.18, 0), v(1, 0, 0));
   assert.ok(f.readWeaponRay());
-  assert.equal(autoFireTarget(f.game, f.combatRay.origin, f.combatRay.direction, f.options)?.enemy, atHand);
+  assert.equal(f.director.raycast(f.combatRay.origin, f.combatRay.direction, 120, true)[0]?.enemy, atHand);
   const oldHealth = atHead.health, fire = shooting(f);
   fire.trigger();
   assert.equal(atHead.health, oldHealth);

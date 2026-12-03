@@ -39,3 +39,46 @@ test('all seven rendered native worlds retain source walls, meshes, facilities a
   world.dispose();assert.equal(scene.children.length,0,'disposing releases the world scene');
  }
 });
+
+test('occlusion keeps a doorway visible to either eye and restores it for later camera passes', () => {
+  const scene = new THREE.Scene(), group = new THREE.Group();
+  scene.add(group);
+  const target = new THREE.Mesh(new THREE.BoxGeometry(.02, .02, .02), new THREE.MeshBasicMaterial());
+  target.position.set(-.01,0,-3);
+  group.add(target);
+  const blocker = new THREE.Box3(new THREE.Vector3(-1,-1,-1.55),new THREE.Vector3(-.001,1,-1.45));
+  const world = {
+    scene, group, rooms: [], doors: [],
+    _occluders: [{box:blocker,center:blocker.getCenter(new THREE.Vector3()),depth:'z',u:'x',v:'y',area:2}]
+  };
+  const before = scene.onBeforeRender, after = scene.onAfterRender;
+  NativeWorld.prototype._installVisibility.call(world);
+  const eye = x => {
+    const camera = new THREE.PerspectiveCamera(85,1,.05,50);
+    camera.position.x=x;
+    camera.updateMatrixWorld();
+    return camera;
+  };
+  const left=eye(-.04), right=eye(.04);
+  scene.onBeforeRender(null,scene,left);
+  assert.equal(target.visible,false,'the wall fully covers the object in the left eye');
+  scene.onAfterRender();
+  assert.equal(target.visible,true);
+  scene.onBeforeRender(null,scene,new THREE.ArrayCamera([left,right]));
+  assert.equal(target.visible,true,'the right eye can see around the edge');
+  scene.onAfterRender();
+  const scope=eye(.04);
+  scope.rotation.y=Math.PI;
+  scope.updateMatrixWorld();
+  scene.onBeforeRender(null,scene,scope);
+  assert.equal(target.visible,false,'the scope points the other way');
+  scene.onAfterRender();
+  scene.onBeforeRender(null,scene,right);
+  assert.equal(target.visible,true,'the next camera gets an independent view');
+  scene.onAfterRender();
+  world._restoreVisibility();
+  assert.equal(scene.onBeforeRender,before);
+  assert.equal(scene.onAfterRender,after);
+  target.geometry.dispose();
+  target.material.dispose();
+});

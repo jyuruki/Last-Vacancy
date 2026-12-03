@@ -170,6 +170,10 @@ export class NativeCollision {
     this.triangleScratch = { type: 'triangle', a, b, c, triangle: new THREE.Triangle(a, b, c), min: new THREE.Vector3(), max: new THREE.Vector3() };
     this.rooms = (data.rooms || []).map(room => ({ ...room, center: nativePosition(room.center), half: [room.half[0] / 100, room.half[1] / 100], height: room.height / 100 }));
     this.passages = (data.passages || []).map((passage, id) => ({ ...passage, id, path: passage.path.map(p => nativePosition(p)), width: passage.width / 100, widths: passage.widths.map(w => w / 100), gateDepth: passage.gateDepth / 100, normal: HORIZONTAL[passage.side].clone() }));
+    for (const passage of this.passages) {
+      const start = passage.path[0];
+      passage.depths = passage.path.map(point => point.clone().sub(start).dot(passage.normal));
+    }
     this.interiors = new Map((data.interiors || []).map(interior => {
       const value = { ...interior, origin: nativePosition(interior.origin), nodes: interior.nodes.map(p => nativePosition(p)), distances: interior.distances.map(d => d / 100),
         platforms: interior.platforms.map(([a, b]) => ({ min: nativePosition(a), max: nativePosition(b) })),
@@ -251,15 +255,19 @@ export class NativeCollision {
       this._add(primitive(collider.nativeShape ?? 0, position, half, collider.quaternion?.clone() || new THREE.Quaternion(), collider));
     }
   }
-  _near(x, z, radius = 0) {
+  *_near(x, z, radius = 0, includeGates = false) {
     this._syncDynamic();
-    const ids = new Set(), triangles = new Set();
-    for (let ix = Math.floor((x - radius) / this.cell); ix <= Math.floor((x + radius) / this.cell); ix++) for (let iz = Math.floor((z - radius) / this.cell); iz <= Math.floor((z + radius) / this.cell); iz++) {
-      const key = `${ix},${iz}`;
-      for (const id of this.bins.get(key) || []) ids.add(id);
-      for (const id of this.meshBins.get(key) || []) triangles.add(id);
+    // Floor and capsule tests only need the best height or the first blocker.
+    // A boundary shape can be visited twice without building sets every step.
+    for (let ix = Math.floor((x - radius) / this.cell); ix <= Math.floor((x + radius) / this.cell); ix++) {
+      for (let iz = Math.floor((z - radius) / this.cell); iz <= Math.floor((z + radius) / this.cell); iz++) {
+        const key = `${ix},${iz}`;
+        const shapes = this.bins.get(key), triangles = this.meshBins.get(key);
+        if (shapes) for (const id of shapes) yield this.shapes[id];
+        if (triangles) yield* triangles;
+      }
     }
-    return [...ids].map(id => this.shapes[id]).filter(shape => shape.reference?.enabled !== false).concat([...triangles]);
+    if (includeGates) yield* this._gates();
   }
   _gates() {
     const out = [];
@@ -295,6 +303,7 @@ export class NativeCollision {
     for (const candidate of this._near(x, z)) {
       const shape = this._resolve(candidate);
       if (shape.type === 3 || shape.pawnOnly || shape.reference?.enabled === false || shape.min.y > origin.y || shape.max.y < nearY - 40) continue;
+      if (x < shape.min.x - 1e-8 || x > shape.max.x + 1e-8 || z < shape.min.z - 1e-8 || z > shape.max.z + 1e-8) continue;
       const hit = this._ray(shape, origin, DOWN, 40 + maxStep);
       if (hit && hit.normal.y >= .69) best = Math.max(best, origin.y - hit.distance);
     }
@@ -322,8 +331,7 @@ export class NativeCollision {
     const stepA = new THREE.Vector3(x, feet + step + radius, z);
     const stepB = new THREE.Vector3(x, Math.max(stepA.y, b.y), z);
     const threshold = Math.max(0, radius - .004) ** 2;
-    const shapes = this._near(x, z, radius); if (includeGates) shapes.push(...this._gates());
-    for (const candidate of shapes) {
+    for (const candidate of this._near(x, z, radius, includeGates)) {
       const shape = this._resolve(candidate);
       if (shape.reference?.enabled === false) continue;
       if (shape.max.y < feet + .003 || shape.min.y > feet + height || shape.max.x < x - radius || shape.min.x > x + radius || shape.max.z < z - radius || shape.min.z > z + radius) continue;
@@ -344,34 +352,55 @@ export class NativeCollision {
     this._syncDynamic();
     if (!Number.isFinite(maxDist)) maxDist = this.bounds.isEmpty() ? 100 : origin.distanceTo(this.bounds.getCenter(new THREE.Vector3())) + this.bounds.getSize(new THREE.Vector3()).length() + 1;
     if (!(maxDist > 0)) return 0;
-    const dir = direction.clone().normalize(), ray = new THREE.Ray(origin, dir), ids = new Set(), triangles = new Set();
-    const horizontal = Math.hypot(dir.x, dir.z), count = Math.max(1, Math.ceil(maxDist * horizontal / (this.cell * .45)));
-    for (let i = 0; i <= count; i++) {
-      const t = maxDist * i / count, x = Math.floor((origin.x + dir.x * t) / this.cell), z = Math.floor((origin.z + dir.z * t) / this.cell);
-      // Include neighboring cells so a diagonal sample never skips a thin wall.
-      for (let ix = x - 1; ix <= x + 1; ix++) for (let iz = z - 1; iz <= z + 1; iz++) {
-        const key = `${ix},${iz}`;
-        for (const id of this.bins.get(key) || []) ids.add(id);
-        for (const id of this.meshBins.get(key) || []) triangles.add(id);
-      }
-    }
+    const dir = direction.clone().normalize(), ray = new THREE.Ray(origin, dir);
     let best = maxDist;
-    const shapes = [...ids].map(id => this.shapes[id]).concat(this._gates(), [...triangles]);
-    for (const candidate of shapes) {
-      const shape = this._resolve(candidate);
-      if (shape.type === 3 || shape.pawnOnly || shape.reference?.enabled === false || ignoreReferences?.has(shape.reference) || !ray.intersectsBox(new THREE.Box3(shape.min, shape.max))) continue;
-      const hit = this._ray(shape, origin, dir, best); if (hit) best = Math.min(best, hit.distance);
+    const test = shape => {
+      if (shape.type === 3 || shape.pawnOnly || shape.reference?.enabled === false || ignoreReferences?.has(shape.reference)) return;
+      // Each collision shape already exposes the min/max bounds Three needs.
+      if (!ray.intersectsBox(shape)) return;
+      const hit = this._ray(shape, origin, dir, best);
+      if (hit) best = Math.min(best, hit.distance);
+    };
+    for (const gate of this._gates()) test(gate);
+
+    // Walk only cells crossed by the ray, nearest first. Most headset traces
+    // run just from eye to hand and finish inside their starting cell.
+    let x = Math.floor(origin.x / this.cell), z = Math.floor(origin.z / this.cell);
+    const stepX = Math.sign(dir.x), stepZ = Math.sign(dir.z);
+    const dx = this.cell / Math.abs(dir.x), dz = this.cell / Math.abs(dir.z);
+    let nextX = stepX ? ((x + (stepX > 0 ? 1 : 0)) * this.cell - origin.x) / dir.x : Infinity;
+    let nextZ = stepZ ? ((z + (stepZ > 0 ? 1 : 0)) * this.cell - origin.z) / dir.z : Infinity;
+    const visit = (ix, iz) => {
+      const key = `${ix},${iz}`;
+      const shapes = this.bins.get(key), triangles = this.meshBins.get(key);
+      if (shapes) for (const id of shapes) test(this.shapes[id]);
+      if (triangles) for (const id of triangles) test(this._resolve(id));
+    };
+    while (true) {
+      visit(x, z);
+      if (!(Math.min(nextX, nextZ) < best)) break;
+      // At a corner, include both touching cells for thin walls on the edge.
+      if (Math.abs(nextX - nextZ) < 1e-9) {
+        visit(x + stepX, z);
+        visit(x, z + stepZ);
+        x += stepX; z += stepZ; nextX += dx; nextZ += dz;
+        continue;
+      }
+      if (nextX <= nextZ) { x += stepX; nextX += dx; }
+      else { z += stepZ; nextZ += dz; }
     }
     return best;
   }
   _passageAt(position) {
     for (const passage of this.passages) {
-      const start = passage.path[0], depth = position.clone().sub(start).dot(passage.normal), total = passage.path[passage.path.length - 1].clone().sub(start).dot(passage.normal);
+      const start = passage.path[0], normal = passage.normal, depths = passage.depths;
+      const depth = (position.x - start.x) * normal.x + (position.z - start.z) * normal.z;
+      const total = depths[depths.length - 1];
       if (depth < -.01 || depth > total + .01) continue;
       for (let i = 1; i < passage.path.length; i++) {
-        const end = passage.path[i].clone().sub(start).dot(passage.normal);
+        const end = depths[i];
         if (depth > end && i + 1 < passage.path.length) continue;
-        const begin = passage.path[i - 1].clone().sub(start).dot(passage.normal), t = clamp((depth - begin) / Math.max(.01, end - begin), 0, 1);
+        const begin = depths[i - 1], t = clamp((depth - begin) / Math.max(.01, end - begin), 0, 1);
         const center = passage.path[i - 1].clone().lerp(passage.path[i], t), width = THREE.MathUtils.lerp(passage.widths[i - 1] ?? passage.width, passage.widths[i] ?? passage.width, t);
         const side = passage.side < 2 ? Math.abs(position.z - center.z) : Math.abs(position.x - center.x);
         if (side <= width + .12 && position.y >= center.y - .45 && position.y <= center.y + 3.15) return { passage, depth, segment: i - 1, t, center };

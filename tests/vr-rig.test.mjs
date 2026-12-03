@@ -140,3 +140,105 @@ test('visible torch and gun stay inside the near wall while raw pointing remains
   near(f.rig.gunMount.position.distanceTo(f.rig.head.position),.145);
   assert.ok(f.rig.pointerRay('right').origin.distanceTo(f.rig.head.position)>.3);
 });
+
+test('a lost right pose cannot fire from the other hand or momentarily swap the displayed equipment',()=>{
+  const f=fixture(), right=f.add('right'), left=f.add('left');
+  f.frame();
+  const before=f.rig.gunMount.position.clone(), tracked=right.targetRaySpace.pose;
+  left.gamepad.buttons[0].pressed=true;
+  right.targetRaySpace.pose=null;
+  f.frame();
+  assert.equal(f.rig.aim(new THREE.Vector3(),new THREE.Vector3()),false);
+  assert.equal(f.rig.poll().fire,false);
+  assert.deepEqual(f.callbacks,[]);
+  assert.ok(f.rig.gunMount.visible);
+  near(before.distanceTo(f.rig.gunMount.position),0);
+  for(let i=0;i<6;i++) f.frame();
+  assert.equal(f.rig.gunMount.visible,false);
+  right.targetRaySpace.pose=tracked; f.frame();
+  assert.ok(f.rig.gunMount.visible);
+  f.session.inputSources=[left]; f.frame();
+  assert.equal(f.rig.poll().fire,false,'held aim cannot become fire on disconnect');
+  left.gamepad.buttons[0].pressed=false; f.frame();
+  left.gamepad.buttons[0].pressed=true; f.frame();
+  assert.deepEqual(f.callbacks,[['trigger']]);
+});
+
+test('physical standing stays one-to-one across the crouch transition; virtual stair steps settle separately',()=>{
+  const f=fixture();
+  f.frame();
+  f.view=pose(.9,1.25,-.45); f.frame(); assert.ok(f.rig.poll().crouch);
+  f.game.crouching=true;
+  f.view=pose(.9,1.31,-.45); f.frame(); assert.ok(f.rig.poll().crouch);
+  f.view=pose(.9,1.42,-.45); f.frame(); assert.equal(f.rig.poll().crouch,false);
+  near(f.camera.position.y,3.42);
+  f.game.crouching=false; f.game.position.y+=.2;
+  f.rig.syncPlayer(f.game,f.camera); near(f.camera.position.y,3.42);
+  for(let i=0;i<60;i++) f.frame();
+  near(f.camera.position.y,3.62);
+});
+
+test('stationary simulation slices reuse pose and wall checks without traversing the entire held model',()=>{
+  const f=fixture(); f.add('right');
+  let traces=0, descendantUpdates=0;
+  f.world.raycastDistance=(origin,dir,max)=>{ traces++; return max; };
+  const model=new THREE.Object3D();
+  model.updateMatrixWorld=()=>{descendantUpdates++;};
+  f.rig.gunMount.add(model);
+  f.frame();
+  for(let i=0;i<4;i++) f.rig.syncPlayer(f.game,f.camera);
+  assert.equal(f.rig.aimClear(f.world),true);
+  assert.equal(traces,1);
+  assert.equal(descendantUpdates,0);
+  f.world.raycastDistance=()=>.2;
+  f.frame();
+  assert.equal(f.rig.aimClear(f.world),false);
+});
+
+test('auto responds to sustained frame misses, ignores loading stalls, and recovers conservatively',()=>{
+  const f=fixture(); f.frame();
+  const levels=[];
+  f.rig.renderer.xr={setFoveation:value=>levels.push(value)};
+  f.rig.foveationSupported=true; f.session.frameRate=72;
+  f.rig.observeFrame(.9); assert.equal(levels.length,0);
+  for(let i=0;i<76;i++) f.rig.observeFrame(2/72);
+  near(levels[0],.45);
+  for(let i=0;i<460;i++) f.rig.observeFrame(1/72);
+  near(levels[levels.length-1],.40);
+  f.rig.quality='high';
+  const count=levels.length;
+  for(let i=0;i<160;i++) f.rig.observeFrame(2/72);
+  assert.equal(levels.length,count);
+});
+
+test('headset quality controls the eye buffer at session creation, with older-layer fallback',async t=>{
+  const old=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+  t.after(()=>{if(old) Object.defineProperty(globalThis,'navigator',old);else delete globalThis.navigator;});
+  const session=new EventTarget();session.requestReferenceSpace=async()=>({});session.end=async()=>session.dispatchEvent(new Event('end'));
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{xr:{requestSession:async()=>session}}});
+  let scale,level;
+  const renderer={xr:{setReferenceSpaceType(){},setFramebufferScaleFactor(v){scale=v;},async setSession(){},getReferenceSpace:()=>({}),setFoveation(v){level=v;}}};
+  const rig=new VRRig({scene:new THREE.Scene(),renderer});
+  for(const [quality,expected,edge] of [['low',.80,.65],['medium',.95,.35],['high',1.10,.10],['auto',.95,.35]]){
+    await rig.enter(quality);near(scale,expected);near(level,edge);await rig.exit();
+  }
+  renderer.xr.setFoveation=()=>{throw Error('read-only XR layer');};
+  await rig.enter('auto');assert.ok(rig.active);assert.equal(rig.foveationSupported,false);await rig.exit();
+  delete renderer.xr.setFoveation;
+  await rig.enter('auto');assert.ok(rig.active);await rig.exit();
+});
+
+test('one missing viewer sample blocks stale action without recentering or opening a menu',()=>{
+  const f=fixture(); f.add('right'); f.frame();
+  const view=f.view;
+  f.view=null; f.frame();
+  assert.equal(f.rig.tracked,false);
+  assert.equal(f.rig.pointerRay(),null);
+  assert.equal(f.rig.poll().fire,false);
+  f.view=pose(view.transform.position.x+.05,1.67,-.45,.25);
+  f.frame();
+  assert.ok(f.rig.tracked);
+  near(f.camera.position.x,8.05);
+  near(f.game.yaw,.25);
+  assert.deepEqual(f.callbacks,[]);
+});

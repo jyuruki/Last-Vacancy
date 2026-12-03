@@ -7,7 +7,7 @@ const ROW = 256;
 const MAX_CELLS = 131072;
 
 function texture(array, texels, format, type) {
-  const width = Math.min(ROW, texels);
+  const width = ROW;
   const height = Math.ceil(texels / width);
   const data = new array.constructor(width * height * 4);
   data.set(array);
@@ -34,8 +34,8 @@ uniform highp sampler2D fixtureSources;
 uniform vec3 fixtureOrigin;
 uniform vec3 fixtureGridSize;
 uniform float fixtureCellSize;
-ivec2 fixtureTexel(int index, int width) {
-  return ivec2(index % width, index / width);
+ivec2 fixtureTexel(int index) {
+  return ivec2(index & 255, index >> 8);
 }
 `;
 
@@ -44,36 +44,69 @@ ivec3 fixtureCell = ivec3(floor((vFixturePosition - fixtureOrigin) / fixtureCell
 ivec3 fixtureDims = ivec3(fixtureGridSize);
 if (all(greaterThanEqual(fixtureCell, ivec3(0))) && all(lessThan(fixtureCell, fixtureDims))) {
   int cellAddress = 2 * (fixtureCell.x + fixtureDims.x * (fixtureCell.y + fixtureDims.y * fixtureCell.z));
-  int cellWidth = textureSize(fixtureCells, 0).x;
-  int sourceWidth = textureSize(fixtureSources, 0).x;
+  vec3 fixtureNormal = geometryNormal * mat3(viewMatrix);
+  #ifdef LV_ROUGH_ROOM
+    // The broad dielectric highlight on plaster, wood and painted trim uses
+    // Schlick-Smith visibility. Accumulate diffuse before applying the albedo.
+    vec3 roomDiffuse = vec3(0.0);
+    vec3 roomSpecular = vec3(0.0);
+    vec3 fixtureView = geometryViewDir * mat3(viewMatrix);
+    float nv = saturate(dot(geometryNormal, geometryViewDir));
+    float alpha = material.roughness * material.roughness;
+    float alpha2 = alpha * alpha;
+    float viewWeight = mix(2.0 * nv, 1.0, alpha);
+  #endif
   for (int group = 0; group < 2; group++) {
-    uvec4 ids = texelFetch(fixtureCells, fixtureTexel(cellAddress + group, cellWidth), 0);
+    uvec4 ids = texelFetch(fixtureCells, fixtureTexel(cellAddress + group), 0);
     if (ids.x == 0u) break;
     for (int j = 0; j < 4; j++) {
       if (ids[j] == 0u) break;
       int address = 2 * (int(ids[j]) - 1);
-      vec4 lamp = texelFetch(fixtureSources, fixtureTexel(address, sourceWidth), 0);
+      vec4 lamp = texelFetch(fixtureSources, fixtureTexel(address), 0);
       vec3 delta = lamp.xyz - vFixturePosition;
       float d2 = dot(delta, delta);
-      if (d2 >= lamp.w * lamp.w) continue;
-      vec3 lightDir = mat3(viewMatrix) * delta * inversesqrt(max(d2, 0.0001));
-      if (dot(geometryNormal, lightDir) <= 0.0) continue;
-      vec4 emission = texelFetch(fixtureSources, fixtureTexel(address + 1, sourceWidth), 0);
-      float dRatio = d2 / (lamp.w * lamp.w);
+      float facing = dot(fixtureNormal, delta);
+      float dRatio = d2 * lamp.w;
+      if (dRatio >= 1.0 || facing <= 0.0) continue;
+      vec4 emission = texelFetch(fixtureSources, fixtureTexel(address + 1), 0);
       float window = 1.0 - dRatio * dRatio;
-      directLight.direction = lightDir;
-      float falloff = emission.a == 2.0 ? d2 : pow(d2, 0.5 * emission.a);
-      directLight.color = emission.rgb * (window * window / max(falloff, 0.01));
-      directLight.visible = true;
-      RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+      float falloff = d2;
+      #ifdef LV_LEGACY_DECAY
+        falloff = pow(d2, .5 * emission.a);
+      #endif
+      vec3 lightColor = emission.rgb * (window * window / max(falloff, 0.01));
+      float invRange = inversesqrt(max(d2, 0.0001));
+      #ifdef LV_ROUGH_ROOM
+        float nl = saturate(facing * invRange);
+        vec3 irradiance = nl * lightColor;
+        roomDiffuse += irradiance;
+        float vh2 = max(.0001, .5 + .5 * dot(delta, fixtureView) * invRange);
+        float nh2 = min(1.0, .25 * (nv + nl) * (nv + nl) / vh2);
+        float denominator = 1.0 + nh2 * (alpha2 - 1.0);
+        float visibility = .5 / max(.0001, nl * viewWeight + alpha * nv);
+        float grazing = 1.0 - sqrt(vh2);
+        float fresnel = .04 + .96 * pow2(pow2(grazing)) * grazing;
+        roomSpecular += irradiance * (visibility * fresnel / (denominator * denominator));
+      #else
+        directLight.direction = mat3(viewMatrix) * (delta * invRange);
+        directLight.color = lightColor;
+        directLight.visible = true;
+        RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+      #endif
     }
+    if (ids.w == 0u) break;
   }
+  #ifdef LV_ROUGH_ROOM
+    reflectedLight.directDiffuse += roomDiffuse * BRDF_Lambert(material.diffuseColor);
+    reflectedLight.directSpecular += roomSpecular * (RECIPROCAL_PI * alpha2);
+  #endif
 }
 `;
 
 export class FixtureLighting {
   constructor(sources) {
     this.sources = sources;
+    this.legacyDecay = sources.some(light => light.decay && light.decay !== 2);
     this.materials = new Map();
     // Massive maps retain every fixture. Increase cell size only when the index
     // texture would exceed its 2 MiB budget for ordinary 16-bit fixture IDs.
@@ -99,7 +132,7 @@ export class FixtureLighting {
     this.lastIntensities = new Float32Array(sources.length);
     for (let index = 0; index < sources.length; index++) {
       const light = sources[index], p = light.position, reach = light.reach / 100;
-      data.set([p.x, p.y, p.z, reach], index * 8);
+      data.set([p.x, p.y, p.z, reach > 0 ? 1 / (reach * reach) : 1e20], index * 8);
       data[index * 8 + 7] = light.decay ?? 2;
       const energy = Math.max(1, light.intensity) * Math.max(light.rgb.r, light.rgb.g, light.rgb.b);
       lower.copy(p).addScalar(-reach).sub(this.origin).divideScalar(this.cellSize).floor().clampScalar(0, Infinity);
@@ -165,11 +198,22 @@ export class FixtureLighting {
         material.onBeforeCompile = (shader, renderer) => {
           compile.call(material, shader, renderer);
           Object.assign(shader.uniforms, this.uniforms);
+          if (this.legacyDecay) shader.fragmentShader = '#define LV_LEGACY_DECAY\n' + shader.fragmentShader;
           shader.vertexShader = 'varying vec3 vFixturePosition;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + vertex);
           shader.fragmentShader = fragmentUniforms + shader.fragmentShader.replace('#include <lights_fragment_end>', fragmentLight + '\n#include <lights_fragment_end>');
         };
-        material.customProgramCacheKey = () => originalKey + '/native-fixtures-1';
+        material.customProgramCacheKey = () => originalKey + (this.legacyDecay ? '/legacy-fixtures-2' : '/native-fixtures-2');
         material.needsUpdate = true;
+      }
+    });
+  }
+
+  remove(object) {
+    object.traverse(node => {
+      if (!node.isMesh) return;
+      for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+        const release = this.materials.get(material);
+        if (release) { release(); material.needsUpdate = true; }
       }
     });
   }

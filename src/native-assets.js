@@ -130,7 +130,7 @@ export function createNativeSky(venue, bounds) {
   const material = new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color().setRGB(spec.luminance, spec.luminance, spec.luminance), side: THREE.DoubleSide, depthWrite: false, fog: false });
   const sky = new THREE.Mesh(geometry, material);
   sky.name = `Native ${spec.texture} sky`;
-  sky.renderOrder = -100;
+  sky.renderOrder = 100000;
   sky.userData.radius = radius;
   sky.userData.dispose = () => { geometry.dispose(); material.dispose(); sky.removeFromParent(); };
   return sky;

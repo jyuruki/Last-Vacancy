@@ -107,3 +107,17 @@ test('focus rays can ignore the target station, finite rays retain it and unlimi
   collider.enabled = false;
   assert.equal(c.raycastDistance(v(0, 1, 0), v(1, 0, 0), 5), 5);
 });
+
+test('short hand traces and long diagonal rays cross cell boundaries in either direction', () => {
+  const edge = 5.12;
+  const {collision:c} = fixture([
+    shape(v(edge + .08, 1, 0), v(.02, 2, 1)),
+    shape(v(-edge - .2, 1, -edge - .2), v(.1, 2, .1))
+  ]);
+  assert.ok(Math.abs(c.raycastDistance(v(edge-.1,1,0),v(1,0,0),.4)-.17)<1e-6);
+  assert.equal(c.raycastDistance(v(edge-.1,1,0),v(1,0,0),.15),.15);
+  const distance = (edge + .15) * Math.SQRT2;
+  assert.ok(Math.abs(c.raycastDistance(v(0,1,0),v(-1,0,-1),Infinity)-distance)<1e-6);
+  assert.ok(Math.abs(c.raycastDistance(v(-7,1,-7),v(1,0,1),10)-(7-edge-.25)*Math.SQRT2)<1e-6);
+  assert.ok(Math.abs(c.raycastDistance(v(0,1,0),v(0,-1,0),2)-1)<1e-6);
+});
