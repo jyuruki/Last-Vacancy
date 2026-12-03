@@ -11,9 +11,22 @@
    fields deliberately keep native selection, paste and file-picker behavior. */
 :root{--safe-t:env(safe-area-inset-top,0px)}
 #app{position:relative;height:100%;height:100dvh}
-#app,#lv-loading,#lv-toast{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-#app input,#app textarea,#app [contenteditable]:not([contenteditable="false"]),#app [data-allow-selection]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
-#app select{-webkit-user-select:auto;user-select:auto;-webkit-touch-callout:default}
+html, body, :is(#app, #startup-shell, #lv-loading, #lv-toast),
+:is(#app, #startup-shell, #lv-loading, #lv-toast) * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#app :where(textarea, input:not([type]), input:is([type="text"],[type="search"],[type="email"],[type="tel"],[type="url"],[type="password"],[type="number"]), [contenteditable]:not([contenteditable="false"]), [data-allow-selection]),
+#app :where([contenteditable]:not([contenteditable="false"]), [data-allow-selection]) * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+  -webkit-user-drag: auto;
+}
+.stick-knob, .stick::after { pointer-events: none; }
 #menu button,#hud button{touch-action:manipulation}
 #menu{overscroll-behavior:contain;padding-top:max(26px,var(--safe-t));padding-bottom:max(20px,var(--safe-b))}
 .modal-shade{padding:max(12px,var(--safe-t)) max(20px,var(--safe-r)) max(12px,var(--safe-b)) max(20px,var(--safe-l))}
