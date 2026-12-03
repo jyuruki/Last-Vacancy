@@ -16,7 +16,7 @@ const pct=n=>`${(n*100).toLocaleString(undefined,{maximumFractionDigits:2})}%`;
 
 export class UI {
   constructor(options) {
-    Object.assign(this,options);this.root=document.querySelector('#menu');this.ready=false;this.preview=null;this.previewFrame=0;this.revealTimer=0;this.toastTimer=0;
+    Object.assign(this,options);this.root=document.querySelector('#menu');this.ready=false;this.preview=null;this.previewFrame=0;this.previewRequest=0;this.revealTimer=0;this.toastTimer=0;
     this.selection={venue:options.profile.data.settings.venue||'TerminalZero',size:options.profile.data.settings.size??1,seed:randomSeed()};
     this.collectionFilter={weapon:'all',rarity:'all',sort:'newest',favorite:false};
     const appRoot=document.querySelector('#app');
@@ -26,7 +26,7 @@ export class UI {
   sound(key='MenuConfirm'){try{this.onSound?.(key);}catch{}}
   run(fn){return async e=>{this.sound();try{await fn(e);}catch(error){this.toast(error.message||'That action could not be completed.');}};}
   bind(selector,fn,scope=this.root){scope.querySelectorAll(selector).forEach(el=>el.addEventListener('click',this.run(e=>fn(el,e))));}
-  show(html){this.stopPreview();clearTimeout(this.revealTimer);this.root.classList.remove('hidden');this.root.innerHTML=html;this.root.scrollTop=0;}
+  show(html){this.stopPreview();clearTimeout(this.revealTimer);this.root.classList.remove('hidden');this.root.innerHTML=html;this.root.scrollTop=0;document.getElementById('startup-shell')?.remove();}
   header(){const p=this.profile.data;return `<header class="topbar"><div class="brand-mini"><span class="brand-mark">LV</span> LAST VACANCY</div><div class="topstatus"><span class="optional">SOLO SURVIVAL</span><span class="level">LEVEL ${level(p.xp)}</span><span>${num(p.kills)} kills</span></div></header>`;}
   footer(){return `<footer class="menu-footer"><span>LAST VACANCY <span class="optional">/ BROWSER ADAPTATION</span> 0.28.0</span><a href="${assetUrl('CREDITS.txt')}" target="_blank" rel="noopener">Original art &amp; recording credits ↗</a></footer>`;}
   screen(title,kicker='',back=()=>this.home()){
@@ -48,12 +48,18 @@ export class UI {
   home(){
     this.inPauseMenu=false;
     const p=this.profile.data;if(!VENUES[this.selection.venue])this.selection.venue='TerminalZero';const def=VENUES[this.selection.venue];
-    this.show(`${this.header()}<div class="menu-layout"><section class="hero"><div class="tag">EVERY NIGHT IS DIFFERENT</div><h1>LAST<br><span>VACANCY</span></h1><p>Find the power. Open another door.<br>Make it through one more wave.</p><nav class="menu-nav"><button data-vr-entry>${this.vrLabel()}</button><button data-nav="collection">Collection ${p.items.length?`<small>${p.items.length}</small>`:''}</button><button data-nav="career">Career</button><button data-nav="headquarters">Headquarters</button><button data-nav="range">Shooting range</button><button data-nav="settings">Settings</button></nav>${p.runs===0?'<button class="first-watch" data-help>First watch? Read the survival guide ↗</button>':''}${p.pendingReveal?'<button class="pending-reveal" data-pending>Unrevealed case reward · View item</button>':''}${this.appShell.standalone()?'':'<button class="home-screen-link" data-install>Add to Home Screen ↗</button>'}</section><section class="setup"><div class="section-title"><h2>NEW SURVIVAL RUN</h2><span class="small">01 PLAYER</span></div><label class="field-label" for="venue">Location</label><select id="venue" class="venue-select">${Object.entries(VENUES).map(([id,v])=>`<option value="${id}" ${id===this.selection.venue?'selected':''}>${esc(v.name)}</option>`).join('')}</select><p class="map-description" id="map-description">${esc(def.subtitle)}</p><label class="field-label">Map size</label><div class="sizes">${SIZE_NAMES.map((n,i)=>`<button data-size="${i}" class="${i===this.selection.size?'selected':''}" aria-pressed="${i===this.selection.size}">${n}</button>`).join('')}</div><div class="size-detail"><span id="space-estimate"></span><span id="scale-estimate"></span></div><p id="map-memory-note" class="small hidden">Original terrain detail. Compact uses the least memory on a phone.</p><label class="field-label" for="seed">Layout seed</label><div class="seed-row"><input id="seed" value="${esc(this.selection.seed)}" maxlength="48" spellcheck="false" inputmode="numeric" aria-label="Layout seed"><button id="random-seed" aria-label="Choose a fresh map seed">↻ New</button></div><button class="start" id="start-run">CHECK IN <span aria-hidden="true">→</span></button><p class="setup-foot">Fresh run · Standard equipment · Cosmetic progression</p><p class="portrait-note">Turn your phone sideways for more room to play.</p></section></div>${this.footer()}`);
+    this.show(`${this.header()}<div class="menu-layout"><section class="hero"><div class="tag">EVERY NIGHT IS DIFFERENT</div><h1>LAST<br><span>VACANCY</span></h1><p>Find the power. Open another door.<br>Make it through one more wave.</p><nav class="menu-nav"><button data-vr-entry>${this.vrLabel()}</button><button data-nav="collection">Collection ${p.items.length?`<small>${p.items.length}</small>`:''}</button><button data-nav="career">Career</button><button data-nav="headquarters">Headquarters</button><button data-nav="range">Shooting range</button><button data-nav="settings">Settings</button></nav>${p.runs===0?'<button class="first-watch" data-help>First watch? Read the survival guide ↗</button>':''}${p.pendingReveal?'<button class="pending-reveal" data-pending>Unrevealed case reward · View item</button>':''}${this.appShell.standalone()?'':'<button class="home-screen-link" data-install>Add to Home Screen ↗</button>'}</section><section class="setup"><div class="section-title"><h2>NEW SURVIVAL RUN</h2><span class="small">01 PLAYER</span></div><div class="location-label-row"><label class="field-label" for="venue">Location</label><button type="button" id="preview-location">Preview location</button></div><select id="venue" class="venue-select">${Object.entries(VENUES).map(([id,v])=>`<option value="${id}" ${id===this.selection.venue?'selected':''}>${esc(v.name)}</option>`).join('')}</select><p class="map-description" id="map-description">${esc(def.subtitle)}</p><label class="field-label">Map size</label><div class="sizes">${SIZE_NAMES.map((n,i)=>`<button data-size="${i}" class="${i===this.selection.size?'selected':''}" aria-pressed="${i===this.selection.size}">${n}</button>`).join('')}</div><div class="size-detail"><span id="space-estimate"></span><span id="scale-estimate"></span></div><p id="map-memory-note" class="small hidden">Original terrain detail. Compact uses the least memory on a phone.</p><label class="field-label" for="seed">Layout seed</label><div class="seed-row"><input id="seed" value="${esc(this.selection.seed)}" maxlength="48" spellcheck="false" inputmode="numeric" aria-label="Layout seed"><button id="random-seed" aria-label="Choose a fresh map seed">↻ New</button></div><button class="start" id="start-run">CHECK IN <span aria-hidden="true">→</span></button><p class="setup-foot">Fresh run · Standard equipment · Cosmetic progression</p><p class="portrait-note">Turn your phone sideways for more room to play.</p></section></div>${this.footer()}`);
     const update=(preview=true)=>{const {venue,size}=this.selection;const [lo,hi]=SIZE_RANGES[size];this.root.querySelector('#space-estimate').textContent=`${lo}–${hi} playable spaces`;this.root.querySelector('#scale-estimate').textContent=venue==='Vertigo'?['2 floors','4–5 floors','7–10 floors','12–18 floors'][size]:venue==='TerminalZero'?['2 stations','3–4 stations','5–7 stations','9–12 stations'][size]:['Close quarters','Balanced exploration','Wide exploration','Expansive layout'][size];this.root.querySelector('#map-description').textContent=VENUES[venue].subtitle;this.root.querySelector('#map-memory-note').classList.toggle('hidden',venue!=='Nature');this.root.querySelectorAll('[data-size]').forEach(b=>{const selected=+b.dataset.size===size;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));});if(preview)this.onPreview?.({...this.selection});};
     this.root.querySelector('#venue').addEventListener('change',this.run(e=>{this.selection.venue=e.target.value;this.profile.settings({venue:this.selection.venue});update();}));
     this.bind('[data-size]',el=>{this.selection.size=+el.dataset.size;this.profile.settings({size:this.selection.size});update();});
     this.root.querySelector('#seed').addEventListener('change',()=>{this.selection.seed=this.root.querySelector('#seed').value.trim()||randomSeed();this.root.querySelector('#seed').value=this.selection.seed;update();});
     this.bind('#random-seed',()=>{this.selection.seed=randomSeed();this.root.querySelector('#seed').value=this.selection.seed;update();});
+    this.bind('#preview-location',async button=>{
+      const config={...this.selection,seed:this.root.querySelector('#seed').value.trim()||this.selection.seed};
+      button.disabled=true;button.textContent='Preparing preview…';
+      try{await this.onRequestPreview?.(config);}
+      finally{button.disabled=false;button.textContent='Preview location';}
+    });
     this.bind('#start-run',()=>{this.selection.seed=this.root.querySelector('#seed').value.trim()||randomSeed();return this.onStart?.({...this.selection});});
     this.bind('[data-vr-entry]',()=>this.onVR());this.bind('[data-nav]',el=>this[el.dataset.nav]());this.bind('[data-help]',()=>this.help());this.bind('[data-install]',()=>this.installApp());this.bind('[data-pending]',()=>{const item=p.items.find(i=>i.id===p.pendingReveal);if(item)this.revealItem(item);});update();
   }
@@ -132,10 +138,26 @@ export class UI {
     this.bind('#import-save',()=>body.querySelector('#save-file').click());body.querySelector('#save-file').addEventListener('change',this.run(async e=>{const file=e.target.files[0];if(!file)return;if(file.size>16e6)throw Error('This save is too large.');const text=await file.text(),raw=JSON.parse(text);if(raw.version!==1||!Array.isArray(raw.items)||!Array.isArray(raw.cases))throw Error('Choose a Last Vacancy browser save JSON file.');this.modal({title:'RESTORE THIS BACKUP?',body:`<p>This will replace this browser’s profile with the selected backup: ${num(raw.items.length)} items and ${num(raw.xp)} XP.</p>`,buttons:[{label:'Restore backup',primary:true,onClick:()=>{this.profile.import(text);this.onSettings?.(this.profile.data.settings);this.toast('Backup restored.');this.settings(back);}},{label:'Cancel',onClick:()=>this.settings(back)}]});}));
     this.bind('#settings-controls',()=>this.help(()=>this.settings(back)));this.bind('#settings-install',()=>this.installApp(()=>this.settings(back)));
   }
-  startPreview(selector,id,skin){
-    const container=this.root.querySelector(selector);if(!container)return;if(!this.ready){container.innerHTML=`<p class="small">${this.graphicsUnavailable?'This browser has disabled 3D model previews.':'Original model is loading…'}</p>`;return;}
+  async startPreview(selector,id,skin){
+    const container=this.root.querySelector(selector);
+    if(!container)return;
+    this.stopPreview();
+    if(this.graphicsUnavailable){container.textContent='This browser has disabled 3D model previews.';return;}
+    const request=this.previewRequest;
+    if(this.onPreparePreview){
+      container.textContent='Loading model…';
+      try{await this.onPreparePreview(id,skin);}
+      catch(error){
+        if(request!==this.previewRequest || !container.isConnected)return;
+        container.textContent='The model could not load. ';
+        const retry=document.createElement('button');retry.textContent='Retry preview';
+        retry.onclick=()=>this.startPreview(selector,id,skin);container.append(retry);
+        console.warn('Model preview:',error);return;
+      }
+      if(request!==this.previewRequest || !container.isConnected)return;
+      container.replaceChildren();
+    }else if(!this.ready){container.textContent='Original model is loading…';return;}
     try {
-      this.stopPreview();
       if(this.inVR?.()){
         const model=id==='Knife'?createKnife(skin):createGun(id,skin);
         this.preview={selector,id,skin,model,immersive:true};
@@ -158,6 +180,7 @@ export class UI {
     if(current && !!current.immersive!==!!this.inVR?.())this.startPreview(current.selector,current.id,current.skin);
   }
   stopPreview(){
+    this.previewRequest++;
     cancelAnimationFrame(this.previewFrame);
     if(!this.preview)return;
     const {renderer,model,observer}=this.preview;

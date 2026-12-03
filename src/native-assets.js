@@ -4,7 +4,7 @@ import { assetUrl, TEXTURES } from './assets-manifest.js';
 
 const SEDAN = '/Game/Motel/Service/ServiceSedan.ServiceSedan';
 const models = new Map(), skies = new Map();
-let loading;
+const loading = new Map();
 const SKY = Object.freeze({
   Motel: { texture: 'SundownNight', luminance: 5.2 },
   Ferry: { texture: 'BlackwaterNight', luminance: 4.4 },
@@ -13,26 +13,46 @@ const SKY = Object.freeze({
   Vertigo: { texture: 'BlackwaterNight', luminance: 3.6, radius: 720, full: true },
 });
 
-/** Load once before constructing a native world. Source GLB materials include
- * the original ServicePalette; skies are the source-authored panoramas. */
+async function fetchNativeAsset(key) {
+  if (key === SEDAN) {
+    const gltf = await new GLTFLoader().loadAsync(assetUrl('assets/models/ServiceSedan.glb'));
+    models.set(key, gltf.scene);
+    return;
+  }
+  const texture = await new THREE.TextureLoader().loadAsync(TEXTURES[key]);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  // Native procedural meshes use image-space V, with 0 at the top.
+  texture.flipY = false;
+  texture.wrapS = THREE.RepeatWrapping;
+  skies.set(key, texture);
+}
+
+function loadNativeAsset(key) {
+  if (!loading.has(key)) {
+    const request = fetchNativeAsset(key).catch(() => fetchNativeAsset(key)).catch(error => {
+      loading.delete(key);
+      const name = key === SEDAN ? 'ServiceSedan.glb' : key;
+      throw new Error(`Could not load the original ${name} art.`, { cause: error });
+    });
+    loading.set(key, request);
+  }
+  return loading.get(key);
+}
+
+/** Enclosed maps have no panorama. Only the motel workshop references the
+ * external sedan. When a capture is supplied, use its actual mesh placements. */
+export function loadNativeAssetsForVenue(venue, capturedWorld) {
+  const keys = [];
+  if (SKY[venue]) keys.push(SKY[venue].texture);
+  const needsSedan = capturedWorld ? capturedWorld.externalMeshes?.some(mesh => mesh.path === SEDAN) : venue === 'Motel';
+  if (needsSedan) keys.push(SEDAN);
+  return Promise.all(keys.map(loadNativeAsset));
+}
+
 export function preloadNativeAssets(onProgress = () => {}) {
-  if (loading) return loading;
-  const textureNames = [...new Set(Object.values(SKY).map(s => s.texture))];
+  const keys = [SEDAN, ...new Set(Object.values(SKY).map(s => s.texture))];
   let done = 0;
-  const complete = () => onProgress(++done / (textureNames.length + 1));
-  loading = Promise.all([
-    new GLTFLoader().loadAsync(assetUrl('assets/models/ServiceSedan.glb')).then(gltf => { models.set(SEDAN, gltf.scene); complete(); }),
-    ...textureNames.map(async name => {
-      const texture = await new THREE.TextureLoader().loadAsync(TEXTURES[name]);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      // Native procedural meshes use image-space V, with 0 at the top.
-      texture.flipY = false;
-      texture.wrapS = THREE.RepeatWrapping;
-      skies.set(name, texture);
-      complete();
-    }),
-  ]).catch(error => { loading = null; throw error; });
-  return loading;
+  return Promise.all(keys.map(key => loadNativeAsset(key).then(() => onProgress(++done / keys.length))));
 }
 
 /** B * R(Unreal) * B^-1, with B(X,Y,Z)=(X,Z,Y). The GLB is already baked
