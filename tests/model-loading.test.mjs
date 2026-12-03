@@ -32,7 +32,9 @@ test('individual inspections, retry, and full check-in share the original model 
   t.mock.method(globalThis, 'fetch', async url => {
     const name = url.split('/').pop();
     register(name);
-    return new Response(modelBytes(name));
+    // Node 22's Response implementation itself uses Object.hasOwn. Keep that
+    // host-only dependency out of this older-browser compatibility check.
+    return {ok: true, arrayBuffer: async () => modelBytes(name)};
   });
   t.mock.method(GLTFLoader.prototype, 'parseAsync', async data => {
     const {name} = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 20))).extras;
