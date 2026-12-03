@@ -1,6 +1,10 @@
-# Source port coverage — 0.28.0
+# Source port coverage — 0.28.1
 
 This release is built from the creator’s supplied **Last Vacancy 0.24.0 / Unreal Engine 5.7.4** handoff. Its purpose is to preserve the authored game while making it launchable in a browser. This document separates direct source reuse, tested behavior ports, and remaining differences; **a literal, complete Unreal/browser 1:1 equivalence is not certified**.
+
+## Loading recovery in 0.28.1
+
+Original weapon and vehicle model downloads are validated before parsing. An incomplete response or transient failure gets one fresh download that bypasses the suspect cached response. Repeated failures identify the asset, and load diagnostics distinguish artwork, native generation and scene construction. The source models and procedural generator are unchanged. A truncated-model reproduction is covered by regression tests; the user's intermittent iPhone failure has not been captured on the physical device. The PC 0.34 content merge remains separate and awaits its editable source.
 
 ## VR in 0.28.0
 

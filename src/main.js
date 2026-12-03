@@ -80,6 +80,7 @@ viewScene.add(new THREE.HemisphereLight(0xe1eddf,0x3e3430,2.1));
 const gunLight=new THREE.DirectionalLight(0xffd5a9,3.1);gunLight.position.set(-1,2,2);viewScene.add(gunLight);
 const gunPivot=new THREE.Group();viewScene.add(gunPivot);
 let world=null,game=null,gunModel=null,knifeModel=null,arms=null,loaded=false,previewConfig=null,previewTime=0,starting=false,previewAbort=null,previewRequest=0;
+let lastLoadFailure=null;
 let last=performance.now(),frameCount=0,fpsTime=0,adaptiveScale=1,hudTick=0,lastFootstep=0,noticeUntil=0,hitUntil=0,saveAt=0;
 const visualRandom=randomFor('last-vacancy-web-visuals');
 const temp=new THREE.Vector3(),direction=new THREE.Vector3();
@@ -222,6 +223,7 @@ async function start(config,practice=false,practiceGun='Pistol'){
  if(!graphicsReady){ui.modal({title:'3D graphics are unavailable',kicker:'WEBGL REQUIRED',body:'<p>This browser has disabled 3D graphics. Open the game in Safari or Chrome with WebGL available, then reload.</p><p>Your collection and save backup tools remain available here.</p>',buttons:[{label:'Back to lobby',primary:true,onClick:()=>ui.home()}]});return;}
  if(!loaded)return;starting=true;
  const startedImmersive=!!vr?.active;
+ let loadStage='artwork',loadDetails={};
  try{
  // A browser may suspend audio until another gesture. World loading can proceed independently.
  sound.unlock().catch(()=>{});
@@ -229,12 +231,16 @@ async function start(config,practice=false,practiceGun='Pistol'){
  $('#app').classList.remove('lightweight-lobby');
  previewAbort?.abort();previewRequest++;clearWorld();previewConfig=null;
  const venue=VENUES[config.venue]?config.venue:'TerminalZero',size=clamp(Math.floor(config.size||0),0,3),seed=String(config.seed||Math.floor(Math.random()*900000000+100000000));
+ loadDetails={venue,size,seed,facilitySeed:config.facilitySeed};
  ui.loading(.02,'Loading game artwork');
  await yieldLoadingFrame();
  await loadAssets((progress,label)=>ui.loading(.02+progress*.55,label));
+ loadStage='generation';
  ui.loading(.60,'Building the original procedural map');
  const nativeData=config.worldVersion===1?null:await generateNativeWorldAsync({venue,size,seed,facilitySeed:config.facilitySeed});
- if(nativeData)await loadNativeAssetsForVenue(venue,nativeData);
+ loadStage='map-artwork';
+ if(nativeData){loadDetails.facilitySeed=nativeData.facilitySeed;loadDetails.nativeSeed=nativeData.nativeSeed;await loadNativeAssetsForVenue(venue,nativeData);}
+ loadStage='scene';
  ui.loading(.82,'Building the scene and collision');await yieldLoadingFrame();
  world=config.worldVersion===1?new LegacyWorld(scene,{venue,size,seed}):new NativeWorld(scene,{venue,size,seed,nativeData});
  lastFootstep=-1;hitUntil=0;hudTick=0;saveAt=0;noticeUntil=0;$('#travel-screen').style.opacity='0';
@@ -252,7 +258,15 @@ async function start(config,practice=false,practiceGun='Pistol'){
  if(practice){spawnPracticeTargets();notice('FIRING RANGE · NO CAREER REWARDS',5);}else notice(input.touch&&!vr?.active?'DRAG RIGHT TO LOOK · LEFT STICK TO MOVE':'SURVIVE THE NIGHT · FIND THE POWER',4.7);
  if(startedImmersive&&(!vr?.active||vr.session?.visibilityState==='hidden'||vr.session?.visibilityState==='visible-blurred'))pause();
  else if(!input.touch&&!vr?.active)renderer.domElement.requestPointerLock?.()?.catch?.(()=>notice('CLICK THE GAME TO CAPTURE YOUR MOUSE',3));
- }catch(error){console.error(error);clearWorld();game=null;ui.loaded();ui.home();ui.toast(`The map could not load: ${error.message}`);}
+ }catch(error){
+  // Keep the failed stage and original cause available for device diagnostics.
+  // Artwork downloads happen before generation and should not blame the map.
+  lastLoadFailure={stage:loadStage,...loadDetails,message:error?.message||String(error),name:error?.name||'Error',stack:error?.stack?.slice(0,4000),cause:error?.cause?.message,at:new Date().toISOString()};
+  console.error('Last Vacancy loading failure',lastLoadFailure,error);
+  clearWorld();game=null;ui.loaded();ui.home();
+  const subject=loadStage==='artwork'?'The game artwork':loadStage==='map-artwork'?'The map artwork':'The map';
+  ui.toast(`${subject} could not load: ${lastLoadFailure.message}`);
+ }
  finally{starting=false;resetFrameTime();}
 }
 function startPractice(id='Pistol'){start({venue:profile.data.settings.venue||'TerminalZero',size:0,seed:'FIRING-RANGE'},true,WEAPON_BY_ID[id]?id:'Pistol');}
@@ -743,4 +757,4 @@ function boot(){try{
 boot();
 
 // Read-only diagnostics are useful for support; no currency, kill or unlock cheats.
-globalThis.lastVacancyStatus=()=>({version:'0.28.0',immersive:!!vr?.active,headTracked:!!vr?.tracked,loaded,state:game?.state||'menu',venue:world?.venue,seed:world?.seed,rooms:world?.rooms.length,nativeSeed:world?.nativeSeed,geometry:world?.geometryOrigin,nativeShapes:world?.renderedNativeShapes,opened:world?.rooms.filter(r=>r.opened).length,wave:game?.record.wave,enemies:game?.director.activeCount,remaining:game?.director.remaining,health:game?.health,position:game?.position.toArray(),renderCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles});
+globalThis.lastVacancyStatus=()=>({version:'0.28.1',immersive:!!vr?.active,headTracked:!!vr?.tracked,loaded,state:game?.state||'menu',venue:world?.venue,seed:world?.seed,rooms:world?.rooms.length,nativeSeed:world?.nativeSeed,geometry:world?.geometryOrigin,nativeShapes:world?.renderedNativeShapes,opened:world?.rooms.filter(r=>r.opened).length,wave:game?.record.wave,enemies:game?.director.activeCount,remaining:game?.director.remaining,health:game?.health,position:game?.position.toArray(),renderCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,lastLoadFailure});

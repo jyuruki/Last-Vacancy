@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetUrl, TEXTURES } from './assets-manifest.js';
+import { loadBinaryModel } from './binary-model.js';
 
 const SEDAN = '/Game/Motel/Service/ServiceSedan.ServiceSedan';
 const models = new Map(), skies = new Map();
@@ -15,7 +16,7 @@ const SKY = Object.freeze({
 
 async function fetchNativeAsset(key) {
   if (key === SEDAN) {
-    const gltf = await new GLTFLoader().loadAsync(assetUrl('assets/models/ServiceSedan.glb'));
+    const gltf = await loadBinaryModel(new GLTFLoader(), assetUrl('assets/models/ServiceSedan.glb'));
     models.set(key, gltf.scene);
     return;
   }
@@ -29,10 +30,14 @@ async function fetchNativeAsset(key) {
 
 function loadNativeAsset(key) {
   if (!loading.has(key)) {
-    const request = fetchNativeAsset(key).catch(() => fetchNativeAsset(key)).catch(error => {
+    // Binary models already have their own bounded, cache-refreshing retry.
+    const request = fetchNativeAsset(key).catch(error => {
+      if (key === SEDAN) throw error;
+      return fetchNativeAsset(key);
+    }).catch(error => {
       loading.delete(key);
-      const name = key === SEDAN ? 'ServiceSedan.glb' : key;
-      throw new Error(`Could not load the original ${name} art.`, { cause: error });
+      if (key === SEDAN) throw error;
+      throw new Error(`Could not load the original ${key} art.`, { cause: error });
     });
     loading.set(key, request);
   }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MODELS, TEXTURES, assetUrl } from './assets-manifest.js';
+import { loadBinaryModel } from './binary-model.js';
 import { CASES, WEAPON_BY_ID } from './data.js';
 
 // Weapon meshes are the actual supplied FBX originals converted to glTF. Figures
@@ -37,7 +38,7 @@ function loadOnce(key, cache, requests, fetchAsset) {
 
 function loadModel(id) {
   if (!Object.prototype.hasOwnProperty.call(MODELS, id)) return Promise.reject(new Error(`Unknown original weapon ${id}`));
-  return loadOnce(id, models, modelRequests, async () => (await gltf.loadAsync(MODELS[id])).scene);
+  return loadOnce(id, models, modelRequests, async () => (await loadBinaryModel(gltf, MODELS[id])).scene);
 }
 
 function loadTexture(key) {
