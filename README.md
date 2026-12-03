@@ -8,7 +8,7 @@ This repository contains the editable browser source and runtime assets. See [PO
 
 **[Open Last Vacancy](https://last-vacancy-mobile.insub.chatgpt.site)** on a phone, computer, or WebXR headset.
 
-The GitHub Pages deployment is configured for **[jyuruki.github.io/Last-Vacancy/](https://jyuruki.github.io/Last-Vacancy/)**. That URL becomes available after Pages is enabled and the deployment workflow completes successfully. The workflow’s `github-pages` environment reports the deployed URL.
+The game is also published on **[GitHub Pages](https://jyuruki.github.io/Last-Vacancy/)**. The workflow’s `github-pages` environment reports the deployed version.
 
 Choose a location, map size and seed, then select **Check in**. Touch controls appear on touch devices. Landscape orientation gives the view and controls more room. The first interaction enables browser audio.
 

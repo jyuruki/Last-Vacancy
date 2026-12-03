@@ -23,5 +23,13 @@ self.onmessage = async event => {
     await ready;
     const data = generateNativeWorld(options);
     self.postMessage({ id, data }, transferBuffers(data));
-  } catch (error) { self.postMessage({ id, error: error?.message || String(error) }); }
+  } catch (error) {
+    // Keep the original worker location for loading diagnostics. The message
+    // stays a string for callers using the existing worker response contract.
+    self.postMessage({
+      id, error: error?.message || String(error),
+      errorName: typeof error?.name === 'string' ? error.name.slice(0, 80) : 'Error',
+      errorStack: typeof error?.stack === 'string' ? error.stack.slice(0, 4000) : undefined,
+    });
+  }
 };

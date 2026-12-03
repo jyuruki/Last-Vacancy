@@ -1,4 +1,14 @@
-# Browser build validation — 0.28.0
+# Browser build validation — 0.28.1
+
+## Loading recovery, December 3, 2026
+
+- All **208 regression checks passed**, with no failures or skips. Production builds succeeded for the hosted root and `/Last-Vacancy/` GitHub Pages base.
+- The actual Three.js parser reproduced an out-of-bounds buffer error when the original Pistol GLB response was cut short. The new loader rejects incomplete headers, chunk overruns and missing binary tails before parsing, then makes at most one fresh request. Recovery tests compare all parsed geometry against the uninterrupted original.
+- All **25 shipped model containers** passed validation. Their asset bytes are unchanged. Tests also cover interrupted requests/bodies, temporary server failures, permanent HTTP errors, cancellation, duplicate callers, failure cleanup and the native vehicle's shared retry limit.
+- A bounded native-generator check completed two different Compact seeds for each of the seven venues, alternating facility seeds `0` and `4294967295`. All **14 generations passed**. The real-worker transfer, cancellation and error-cleanup regression also passed.
+- Load diagnostics distinguish artwork, native generation and scene setup. This addresses the misleading generic map error when shared artwork has failed before generation begins.
+- **The user's exact intermittent iPhone failure has not been captured on the physical device.** The incomplete-model failure is a verified reproduction path, not proof of that device's network state. The review browser displayed the updated lobby but had WebGL disabled, so rendered survival play was not verified in this environment.
+- The latest mobile/VR source was retained, including screen auto-fire, trigger-only VR, contextual touch controls, tracked equipment, lighting and legacy-browser WASM compatibility. No native generator, model asset or saved-profile format changed. PC 0.34 content remains pending its editable source.
 
 ## VR release, December 2, 2026
 
@@ -39,4 +49,4 @@ The browser used for the 0.27.0 interface review reported that 3D graphics were 
 
 No native Unreal build was compiled here. Browser validation does not certify complete 1:1 Unreal/browser equivalence. See [PORT_COVERAGE.md](PORT_COVERAGE.md) for the retained geometry and gameplay correspondence, remaining differences, and source provenance.
 
-GitHub Pages publication additionally depends on the repository owner enabling **Settings → Pages → Source: GitHub Actions**. A successful local build or source upload alone does not establish that the Pages URL is live; the workflow deployment result must confirm it.
+GitHub Pages is enabled. A successful local build or source upload alone does not establish that a new version is live; its workflow deployment result must confirm publication.

@@ -43,7 +43,17 @@ export async function generateNativeWorldAsync(options = {}, { signal } = {}) {
     };
     const abort = () => finish(abortError());
     const timeout = setTimeout(() => finish(new Error('Native map generation timed out. Try a smaller map.')), 90000);
-    target.onmessage = event => { if (event.data?.id === id) finish(event.data.error ? new Error(event.data.error) : null, event.data.data); };
+    target.onmessage = event => {
+      const message = event.data;
+      if (message?.id !== id) return;
+      let error = null;
+      if (message.error) {
+        error = new Error(message.error);
+        if (typeof message.errorName === 'string') error.name = message.errorName.slice(0, 80);
+        if (typeof message.errorStack === 'string') error.stack = message.errorStack.slice(0, 4000);
+      }
+      finish(error, message.data);
+    };
     target.onerror = event => finish(new Error(event.message || 'The native map worker could not complete generation.'));
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) { abort(); return; }

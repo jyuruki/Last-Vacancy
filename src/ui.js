@@ -29,7 +29,7 @@ export class UI {
   bind(selector,fn,scope=this.root){scope.querySelectorAll(selector).forEach(el=>el.addEventListener('click',this.run(e=>fn(el,e))));}
   show(html){this.stopPreview();this.stopCaseReel();this.root.classList.remove('hidden');this.root.innerHTML=html;this.root.scrollTop=0;document.getElementById('startup-shell')?.remove();}
   header(){const p=this.profile.data;return `<header class="topbar"><div class="brand-mini"><span class="brand-mark">LV</span> LAST VACANCY</div><div class="topstatus"><span class="optional">SOLO SURVIVAL</span><span class="level">LEVEL ${level(p.xp)}</span><span>${num(p.kills)} kills</span></div></header>`;}
-  footer(){return `<footer class="menu-footer"><span>LAST VACANCY <span class="optional">/ BROWSER ADAPTATION</span> 0.28.0</span><a href="${assetUrl('CREDITS.txt')}" target="_blank" rel="noopener">Original art &amp; recording credits ↗</a></footer>`;}
+  footer(){return `<footer class="menu-footer"><span>LAST VACANCY <span class="optional">/ BROWSER ADAPTATION</span> 0.28.1</span><a href="${assetUrl('CREDITS.txt')}" target="_blank" rel="noopener">Original art &amp; recording credits ↗</a></footer>`;}
   screen(title,kicker='',back=()=>this.home()){
     this.show(`${this.header()}<section class="screen"><div class="screen-heading"><button class="back" data-back>← Back</button><div><div class="eyebrow">${esc(kicker)}</div><h1>${esc(title)}</h1></div></div><div id="screen-body"></div></section>${this.footer()}`);
     this.bind('[data-back]',back);return this.root.querySelector('#screen-body');
