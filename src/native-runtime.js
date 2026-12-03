@@ -1,5 +1,4 @@
-import { assetUrl } from './assets-manifest.js';
-import { loadNativeRuntime, generateNativeWorld } from './native-generator.js';
+import { loadNativeRuntime, generateNativeWorld, nativeWasmUrl } from './native-generator.js';
 
 export { NATIVE_VENUES, nativeSeedFor, decodeNativeMeshes, decodeLz4Block, loadNativeRuntime, generateNativeWorld } from './native-generator.js';
 
@@ -31,7 +30,7 @@ export async function generateNativeWorldAsync(options = {}, { signal } = {}) {
     return data;
   }
   const id = ++serial;
-  const wasmUrl = new URL(assetUrl('assets/native/motel-world.wasm'), globalThis.document?.baseURI || globalThis.location?.href || import.meta.url).href;
+  const wasmUrl = new URL(nativeWasmUrl, globalThis.document?.baseURI || globalThis.location?.href || import.meta.url).href;
   return new Promise((resolve, reject) => {
     let finished = false;
     const finish = (error, data) => {

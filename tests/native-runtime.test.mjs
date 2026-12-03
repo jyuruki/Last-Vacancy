@@ -4,12 +4,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadNativeRuntime, generateNativeWorld, nativeSeedFor, decodeNativeMeshes, decodeLz4Block, NATIVE_VENUES } from '../src/native-runtime.js';
+import { validatePortableWasm } from '../scripts/portable-wasm.mjs';
 import { NativeCollision, nativePosition } from '../src/native-collision.js';
 import { nativeReferenceFields, digest } from './native-reference.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const reference = JSON.parse(fs.readFileSync(path.join(root, 'tests/fixtures/native-reference.json')));
 const wasmPath = process.env.LV_NATIVE_WASM_PATH || path.join(root, 'public/assets/native/motel-world.wasm');
+
+test('the shipped map module validates without SIMD or reference-type table encodings', () => {
+  validatePortableWasm(fs.readFileSync(wasmPath));
+});
 
 test('native seed namespaces retain replayable numeric seeds and encode venue plus size for text seeds', () => {
   for (const snapshot of reference.snapshots) {

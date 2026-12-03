@@ -2,6 +2,8 @@ import { WASI, File, OpenFile, ConsoleStdout } from '@bjorn3/browser_wasi_shim';
 import { assetUrl } from './assets-manifest.js';
 import { hashSeed } from './world-data.js';
 
+// Give installed browsers a fresh URL for the scalar, legacy-compatible module.
+export const nativeWasmUrl=assetUrl('assets/native/motel-world.wasm?v=2');
 let generatorModule=null;
 let pending=null;
 export const NATIVE_VENUES=['Motel','Ferry','Mall','Nature','Inbetween','Vertigo','TerminalZero'];
@@ -133,7 +135,7 @@ export async function loadNativeRuntime(bytes){
   if(bytes){generatorModule=await WebAssembly.compile(bytes);return generatorModule;}
   if(generatorModule)return generatorModule;
   if(!pending)pending=(async()=>{
-    const response=await fetch(assetUrl('assets/native/motel-world.wasm'));
+    const response=await fetch(nativeWasmUrl);
     if(!response.ok)throw new Error(`Native map generator could not load (${response.status}).`);
     generatorModule=await WebAssembly.compile(await response.arrayBuffer());
     return generatorModule;
