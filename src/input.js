@@ -14,41 +14,141 @@ export class Input {
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
  }
  attachTouch(){
-  if(this.resetTouch)return;
-  const zone=document.querySelector('#look-zone'),stick=document.querySelector('#stick'),knob=document.querySelector('#stick-knob');
-  const resets=[];
-  const release=(target,id)=>{if(id!==null&&target.hasPointerCapture?.(id))target.releasePointerCapture(id);};
-  const endEvents=['pointerup','pointercancel','lostpointercapture'];
-  let lp=null,lastX=0,lastY=0,sp=null,originX=0,originY=0;
-  const resetLook=()=>{const id=lp;lp=null;release(zone,id);};
-  resets.push(resetLook);
-  zone.addEventListener('pointerdown',e=>{if(!this.active||lp!==null)return;e.preventDefault();lp=e.pointerId;lastX=e.clientX;lastY=e.clientY;zone.setPointerCapture(lp);});
-  zone.addEventListener('pointermove',e=>{if(e.pointerId!==lp||!this.active)return;this.look.x+=(e.clientX-lastX)*1.35;this.look.y+=(e.clientY-lastY)*1.35;lastX=e.clientX;lastY=e.clientY;e.preventDefault();});
-  for(const event of endEvents)zone.addEventListener(event,e=>{if(e.pointerId===lp)resetLook();});
-  const resetStick=()=>{const id=sp;sp=null;this.move.x=this.move.y=0;knob.style.transform='';release(stick,id);};
-  resets.push(resetStick);
-  const update=e=>{const dx=e.clientX-originX,dy=e.clientY-originY,len=Math.hypot(dx,dy),limit=42;this.move.x=dx/Math.max(limit,len);this.move.y=-dy/Math.max(limit,len);knob.style.transform=`translate(${this.move.x*limit}px,${-this.move.y*limit}px)`;};
-  stick.addEventListener('pointerdown',e=>{if(!this.active||sp!==null)return;e.preventDefault();sp=e.pointerId;const b=stick.getBoundingClientRect();originX=b.left+b.width/2;originY=b.top+b.height/2;stick.setPointerCapture(sp);update(e);});
-  stick.addEventListener('pointermove',e=>{if(e.pointerId===sp&&this.active){update(e);e.preventDefault();}});
-  for(const event of endEvents)stick.addEventListener(event,e=>{if(e.pointerId===sp)resetStick();});
-  document.querySelectorAll('[data-control]').forEach(button=>{
-   const name=button.dataset.control;let pointer=null,fx=0,fy=0;
-   const resetButton=()=>{const id=pointer;pointer=null;if(name==='fire')this.fire=false;release(button,id);};
-   resets.push(resetButton);
-   button.addEventListener('pointerdown',e=>{
-    if(!this.active||pointer!==null)return;
-    e.preventDefault();e.stopPropagation();pointer=e.pointerId;button.setPointerCapture(pointer);
-    if(name==='fire'){fx=e.clientX;fy=e.clientY;this.fire=true;this.actions.trigger?.();}
-    else if(name==='aim'){this.aim=!this.aim;button.classList.toggle('engaged',this.aim);}
-    else if(name==='sprint'){this.sprint=!this.sprint;button.classList.toggle('engaged',this.sprint);}
-    else this.actions[name]?.();
+  if (this.resetTouch) return;
+  const zone = document.querySelector('#look-zone');
+  const stick = document.querySelector('#stick');
+  const knob = document.querySelector('#stick-knob');
+  const controls = [stick, zone, ...document.querySelectorAll('[data-control]')];
+  const nativeTouch = 'ontouchstart' in window || 'TouchEvent' in window;
+  const contacts = new Map();
+
+  const end = key => {
+   const contact = contacts.get(key);
+   if (!contact) return;
+   contacts.delete(key);
+   const {target, pointerId} = contact;
+   if (target === stick) {
+    this.move.x = this.move.y = 0;
+    knob.style.transform = '';
+   } else if (target.dataset.control === 'fire') this.fire = false;
+   if (pointerId !== undefined && target.hasPointerCapture?.(pointerId)) {
+    try { target.releasePointerCapture(pointerId); } catch { /* Browser already retired the pointer. */ }
+   }
+  };
+  const update = (contact, point) => {
+   const dx = point.clientX - contact.x, dy = point.clientY - contact.y;
+   if (contact.target === stick) {
+    const limit = 42, distance = Math.max(limit, Math.hypot(dx, dy));
+    this.move.x = dx / distance;
+    this.move.y = -dy / distance;
+    knob.style.transform = `translate(${this.move.x * limit}px,${-this.move.y * limit}px)`;
+   } else if (contact.target === zone || contact.target.dataset.control === 'fire') {
+    this.look.x += dx * 1.35;
+    this.look.y += dy * 1.35;
+    contact.x = point.clientX;
+    contact.y = point.clientY;
+   }
+  };
+  const begin = (key, target, point, pointerId) => {
+   if (!this.active || this.immersive || !target) return false;
+   for (const contact of contacts.values()) if (contact.target === target) return false;
+   const contact = {target, pointerId, pointerType:point.pointerType, x:point.clientX, y:point.clientY};
+   contacts.set(key, contact);
+   if (pointerId !== undefined) {
+    // Window-level move and release also work when the browser rejects capture.
+    try { target.setPointerCapture?.(pointerId); } catch { /* Continue the gesture without capture. */ }
+   }
+   if (target === stick) {
+    const box = stick.getBoundingClientRect();
+    contact.x = box.left + box.width / 2;
+    contact.y = box.top + box.height / 2;
+    update(contact, point);
+   } else if (target !== zone) {
+    const name = target.dataset.control;
+    if (name === 'fire') { this.fire = true; this.actions.trigger?.(); }
+    else if (name === 'aim' || name === 'sprint') {
+     this[name] = !this[name];
+     target.classList.toggle('engaged', this[name]);
+    } else this.actions[name]?.();
+   }
+   return true;
+  };
+  const controlFor = node => controls.find(target => target === node || target.contains?.(node));
+  this.resetTouch = () => { for (const key of contacts.keys()) end(key); };
+
+  if (nativeTouch) {
+   // Each TouchEvent carries the full set of fingers still on the screen.
+   // Reconcile on every event, including touches that start outside the controls.
+   const handleTouch = event => {
+    const live = new Set(Array.from(event.touches, touch => touch.identifier));
+    for (const [key, contact] of contacts) {
+     if (contact.pointerId === undefined && !live.has(key)) end(key);
+    }
+    let consumed = false;
+    for (const touch of event.changedTouches) {
+     const id = touch.identifier;
+     if (event.type === 'touchstart') {
+      end(id); // Safari can reuse an identifier whose previous release was missed.
+      if (begin(id, controlFor(touch.target), touch)) consumed = true;
+     } else if (event.type === 'touchmove') {
+      const contact = contacts.get(id);
+      if (contact) { update(contact, touch); consumed = true; }
+     } else end(id);
+    }
+    if (consumed && event.cancelable) event.preventDefault();
+   };
+   for (const type of ['touchstart','touchmove','touchend','touchcancel']) {
+    addEventListener(type, handleTouch, {capture:true, passive:false});
+   }
+  }
+
+  // Mouse, pen, and browsers exposing only Pointer Events share the same controls.
+  const pointerKey = event => 'p' + event.pointerId;
+  for (const target of controls) {
+   target.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch' && nativeTouch) return;
+    const key = pointerKey(event);
+    if (event.pointerType === 'touch' && event.isPrimary) {
+     for (const [otherKey, contact] of contacts) if (contact.pointerType === 'touch') end(otherKey);
+    }
+    end(key);
+    if (begin(key, target, event, event.pointerId)) event.preventDefault();
    });
-   button.addEventListener('pointermove',e=>{if(name==='fire'&&e.pointerId===pointer&&this.active){this.look.x+=(e.clientX-fx)*1.35;this.look.y+=(e.clientY-fy)*1.35;fx=e.clientX;fy=e.clientY;e.preventDefault();}});
-   for(const event of endEvents)button.addEventListener(event,e=>{if(e.pointerId===pointer)resetButton();});
-  });
-  // Backgrounding Safari or pausing mid-gesture must release every finger.
-  // A later touch must never inherit an old pointer ID or a held FIRE button.
-  this.resetTouch=()=>resets.forEach(reset=>reset());
+  }
+  addEventListener('pointermove', event => {
+   const key = pointerKey(event), contact = contacts.get(key);
+   if (!contact) return;
+   if (event.buttons === 0) { end(key); return; }
+   update(contact, event);
+   if (event.cancelable) event.preventDefault();
+  }, {capture:true, passive:false});
+  for (const type of ['pointerup','pointercancel']) addEventListener(type, event => end(pointerKey(event)), true);
+  addEventListener('lostpointercapture', event => {
+   const key = pointerKey(event), contact = contacts.get(key);
+   if (!contact) return;
+   // Implicit capture can transfer from a child to its control. Only the
+   // current owner's loss ends the gesture, never a bubbled child's event.
+   if (!contact.target.isConnected || event.target === contact.target && !contact.target.hasPointerCapture?.(event.pointerId)) end(key);
+  }, true);
+  addEventListener('pagehide', () => this.reset());
+  addEventListener('orientationchange', this.resetTouch);
+
+  // A disappearing control may never receive its terminal event. Observe only
+  // the controls and their direct ancestry, outside the frequently updated HUD.
+  if (typeof MutationObserver !== 'undefined') {
+   const observer = new MutationObserver(() => {
+    for (const [key, {target}] of contacts) {
+     if (!target.isConnected || !target.getClientRects().length || getComputedStyle(target).visibility !== 'visible') end(key);
+    }
+   });
+   const ancestors = new Set();
+   for (const control of controls) {
+    for (let node = control; node && !ancestors.has(node); node = node.parentElement) {
+     ancestors.add(node);
+     observer.observe(node, {attributes:true, attributeFilter:['class','style','hidden'], childList:true});
+    }
+   }
+  }
  }
  poll(dt){let x=this.move.x+(this.keys.has('KeyD')?1:0)-(this.keys.has('KeyA')?1:0),y=this.move.y+(this.keys.has('KeyW')?1:0)-(this.keys.has('KeyS')?1:0);let sprint=this.sprint||this.keys.has('ShiftLeft')||this.keys.has('ShiftRight')||(this.touch&&this.move.y>.92);let aim=this.aim;let fire=this.fire;
   const pad=navigator.getGamepads?.()?.find?.(p=>p?.connected);if(pad&&this.active){const dz=v=>Math.abs(v)>.15?v:0;x+=dz(pad.axes[0]);y-=dz(pad.axes[1]);this.look.x+=dz(pad.axes[2])*dt*900;this.look.y+=dz(pad.axes[3])*dt*650;fire ||= !!pad.buttons[7]?.pressed;aim ||= !!pad.buttons[6]?.pressed;sprint ||= !!pad.buttons[10]?.pressed;const mappings={0:'jump',2:'reload',3:'interact',4:'switch',5:'knife',9:'pause'};for(const [i,n] of Object.entries(mappings)){if(pad.buttons[i]?.pressed&&!this.padButtons[i])this.actions[n]?.();}if(pad.buttons[7]?.pressed&&!this.padButtons[7])this.actions.trigger?.();this.padButtons=pad.buttons.map(b=>b.pressed);}

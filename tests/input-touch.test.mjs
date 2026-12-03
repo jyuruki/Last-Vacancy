@@ -7,6 +7,8 @@ class Surface extends EventTarget {
   constructor(control) {
     super();
     this.dataset = { control };
+    this.isConnected = true;
+    this.rendered = true;
     this.style = {};
     this.captured = new Set();
     this.classes = new Set();
@@ -18,21 +20,28 @@ class Surface extends EventTarget {
   setPointerCapture(id) { this.captured.add(id); }
   hasPointerCapture(id) { return this.captured.has(id); }
   releasePointerCapture(id) { this.captured.delete(id); }
+  contains(node) { return node?.parentElement === this; }
+  getClientRects() { return this.rendered ? [this.getBoundingClientRect()] : []; }
   getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 }; }
 }
 
-function pointer(surface, name, pointerId, x = 50, y = 50) {
+function pointer(surface, name, pointerId, x = 50, y = 50, options = {}) {
   const event = new Event(name, { cancelable: true });
-  Object.assign(event, { pointerId, pointerType: 'touch', clientX: x, clientY: y });
-  surface.dispatchEvent(event);
+  Object.assign(event, { pointerId, pointerType: 'touch', clientX: x, clientY: y, ...options });
+  Object.defineProperty(event, 'target', {value: surface});
+  if (name === 'lostpointercapture') surface.captured?.delete(pointerId);
+  window.dispatchEvent(event);
+  if (surface !== window) surface.dispatchEvent(event);
   return event;
 }
 
-function environment(t) {
+function environment(t, {touchEvents=false, observe=false} = {}) {
   const document = new EventTarget();
   const window = new EventTarget();
   const canvas = new Surface(), zone = new Surface(), stick = new Surface(), knob = new Surface();
   const fire = new Surface('fire'), aim = new Surface('aim'), sprint = new Surface('sprint');
+  if (touchEvents) window.ontouchstart = null;
+  knob.parentElement = stick;
   const controls = [fire, aim, sprint];
   const targets = { '#look-zone': zone, '#stick': stick, '#stick-knob': knob };
   document.querySelector = selector => targets[selector];
@@ -41,6 +50,11 @@ function environment(t) {
   window.matchMedia = () => ({ matches: false });
   window.navigator = {};
   const globals = { document, window, matchMedia: () => ({ matches: true }), addEventListener: window.addEventListener.bind(window) };
+  let onMutation;
+  if (observe) {
+    globals.MutationObserver = class { constructor(callback){onMutation=callback;} observe(){} };
+    globals.getComputedStyle = node => ({visibility:node.visibility || 'visible'});
+  }
   for (const [key, value] of Object.entries(globals)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
@@ -49,7 +63,7 @@ function environment(t) {
   let shots = 0, pauses = 0;
   const input = new Input(canvas, { trigger: () => shots++, pause: () => pauses++ });
   input.attachTouch();
-  return { input, document, window, canvas, zone, stick, knob, fire, aim, sprint, shots: () => shots, pauses: () => pauses };
+  return { input, document, window, canvas, zone, stick, knob, fire, aim, sprint, shots: () => shots, pauses: () => pauses, mutation: () => onMutation?.() };
 }
 
 test('inactive game controls do not capture fingers or fire', t => {
@@ -159,4 +173,95 @@ test('native installation requires a browser-supplied prompt and uses it only on
   assert.equal(prompts, 1);
   h.window.navigator.standalone = true;
   assert.equal(shell.standalone(), true);
+});
+
+function finger(identifier, target, clientX = 50, clientY = 50) {
+  return {identifier, target, clientX, clientY};
+}
+
+function touches(h, type, live, changed) {
+  const event = new Event(type, {cancelable:true});
+  Object.assign(event, {touches:live, changedTouches:changed});
+  h.window.dispatchEvent(event);
+}
+
+test('touch roster recovers missed releases without stealing a stick from a stationary thumb', t => {
+  const h = environment(t,{touchEvents:true}); h.input.setActive(true);
+  const thumb = finger(11,h.knob,50,8), second = finger(12,h.stick,92,50), gun = finger(13,h.fire);
+  // Safari sends both compatibility pointer events and touch events for one finger.
+  pointer(h.fire,'pointerdown',201);
+  touches(h,'touchstart',[thumb,gun],[thumb,gun]);
+  touches(h,'touchstart',[thumb,second,gun],[second]);
+  assert.deepEqual(h.input.move,{x:0,y:1});
+  assert.equal(h.shots(),1);
+
+  // The thumb's end was swallowed. The still-down fire finger reports the
+  // remaining contacts; the second thumb never inherited the first thumb's drag.
+  const look = finger(13,h.fire,60,52);
+  touches(h,'touchmove',[second,look],[look]);
+  assert.deepEqual(h.input.move,{x:0,y:0});
+  assert.equal(h.knob.style.transform,'');
+  assert.equal(h.input.fire,true);
+  assert.ok(h.input.look.x>0);
+  const fresh = finger(14,h.stick,8,50);
+  touches(h,'touchstart',[second,look,fresh],[fresh]);
+  assert.equal(h.input.move.x,-1);
+  touches(h,'touchcancel',[second,fresh],[look]);
+  assert.equal(h.input.fire,false);
+  assert.equal(h.input.move.x,-1);
+});
+
+test('fresh contact on stick immediately recovers a swallowed end, even with a recycled native identifier', t => {
+  const h = environment(t,{touchEvents:true}); h.input.setActive(true);
+  const old = finger(1,h.stick,50,8);
+  touches(h,'touchstart',[old],[old]);
+  for (const id of [2,2]) {
+    const replacement = finger(id,h.knob,92,50);
+    touches(h,'touchstart',[replacement],[replacement]);
+    assert.deepEqual(h.input.move,{x:1,y:-0});
+  }
+  touches(h,'touchend',[],[finger(2,h.knob)]);
+  assert.deepEqual(h.input.move,{x:0,y:0});
+  assert.equal(h.knob.style.transform,'');
+});
+
+test('global pointer fallback releases off-target pen and mouse gestures even if capture fails', t => {
+  const h = environment(t); h.input.setActive(true);
+  h.stick.setPointerCapture = () => { throw new DOMException('pointer vanished','NotFoundError'); };
+  pointer(h.stick,'pointerdown',3,50,8,{pointerType:'pen'});
+  pointer(h.window,'pointermove',3,92,50,{pointerType:'pen',buttons:1});
+  assert.equal(h.input.move.x,1);
+  pointer(h.window,'pointerup',3,92,50,{pointerType:'pen',buttons:0});
+  assert.deepEqual(h.input.move,{x:0,y:0});
+  pointer(h.stick,'pointerdown',1,50,8,{pointerType:'mouse'});
+  pointer(h.window,'pointermove',1,50,8,{pointerType:'mouse',buttons:0});
+  assert.equal(h.knob.style.transform,'');
+  assert.deepEqual(h.input.move,{x:0,y:0});
+});
+
+test('capture transfer from stick knob does not cancel its parent, and hide/disconnect clears only affected controls', t => {
+  const h = environment(t,{observe:true}); h.input.setActive(true);
+  pointer(h.stick,'pointerdown',19,50,8);
+  pointer(h.knob,'lostpointercapture',19);
+  assert.equal(h.input.move.y,1);
+  pointer(h.fire,'pointerdown',20);
+  h.stick.rendered=false; h.mutation();
+  assert.deepEqual(h.input.move,{x:0,y:0});
+  assert.equal(h.knob.style.transform,'');
+  assert.equal(h.input.fire,true);
+  h.fire.isConnected=false; h.mutation();
+  assert.equal(h.input.fire,false);
+});
+
+test('page-hide and orientation changes release contacts without an eventual pointerup', t => {
+  const h = environment(t,{touchEvents:true}); h.input.setActive(true);
+  for (const type of ['orientationchange','pagehide']) {
+    const thumb=finger(4,h.stick,50,8), fire=finger(9,h.fire);
+    touches(h,'touchstart',[thumb,fire],[thumb,fire]);
+    assert.equal(h.input.move.y,1);
+    h.window.dispatchEvent(new Event(type));
+    assert.deepEqual(h.input.move,{x:0,y:0});
+    assert.equal(h.knob.style.transform,'');
+    assert.equal(h.input.fire,false);
+  }
 });
