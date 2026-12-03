@@ -67,12 +67,18 @@ export function buildNativeStationArt(world, raw, item) {
     if (belt) {
       const mesh = new THREE.Mesh(geometry[type], world.nativePalette[finish]); matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); target.add(mesh); belts.push(mesh); continue;
     }
-    const key = `${group}:${type}:${finish}`;
-    if (!buckets.has(key)) buckets.set(key, { target, type, finish, matrices: [] }); buckets.get(key).matrices.push(matrix);
+    const material = world._batchPalette?.[finish] || world.nativePalette[finish];
+    const key = `${group}:${type}:${material.id}`;
+    if (!buckets.has(key)) buckets.set(key, { target, type, material, parts: [] });
+    buckets.get(key).parts.push({ matrix, finish });
   }
-  for (const { target, type, finish, matrices } of buckets.values()) {
-    const mesh = new THREE.InstancedMesh(geometry[type], world.nativePalette[finish], matrices.length);
-    matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix)); mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere(); target.add(mesh);
+  for (const { target, type, material, parts } of buckets.values()) {
+    const mesh = new THREE.InstancedMesh(geometry[type], material, parts.length);
+    parts.forEach(({matrix, finish}, index) => {
+      mesh.setMatrixAt(index, matrix);
+      if (world._batchPalette) mesh.setColorAt(index, world.nativePalette[finish].color);
+    });
+    mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere(); target.add(mesh);
   }
   for (const source of art.meshes || []) {
     const mesh = world._nativeMesh(source, root, ZERO); if (!mesh) continue;
@@ -85,7 +91,7 @@ export function buildNativeStationArt(world, raw, item) {
     ownedGeometry.add(mesh.geometry);
     if (source.group === 'moving') moving.attach(mesh); else if (source.group === 'prize') prize.attach(mesh);
     const isDisplay = raw.kind === 2 && source.text === 'OFFLINE' || raw.kind === 4 && source.text === '950 PTS' || (raw.kind === 5 || raw.kind === 6) && source.text === '';
-    if (isDisplay) display = { mesh, source };
+    if (isDisplay) { mesh.userData.dynamicCaption = true; display = { mesh, source }; }
   }
   root.updateWorldMatrix(true, true);
   for (const source of art.lights || []) {

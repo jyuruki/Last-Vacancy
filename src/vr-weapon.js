@@ -17,6 +17,9 @@ export class WeaponPointer {
       return true;
     }
     if (!vr.aim(ray.origin, ray.direction)) return false;
+    // The tracked mount has already swept the same segment for this pose.
+    const clear = vr.aimClear?.(world);
+    if (clear !== undefined) return clear;
 
     vr.head.getWorldPosition(this.head);
     if (this.world === world && this.time === time && this.lastHead.equals(this.head) &&
@@ -41,10 +44,12 @@ export class WeaponScope {
     const optic = model.userData.optic;
     const radius = this.radius = .018;
     const sightHeight = model.userData.sightHeight;
-    this.target = new THREE.WebGLRenderTarget(192, 192);
+    this.target = new THREE.WebGLRenderTarget(192, 192, {
+      generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter
+    });
     this.lens = new THREE.Mesh(
       new THREE.CircleGeometry(radius, 32),
-      new THREE.MeshBasicMaterial({map: this.target.texture, toneMapped: false})
+      new THREE.MeshBasicMaterial({map: this.target.texture})
     );
     this.lens.position.set(0, sightHeight, model.name === 'Pistol' ? .008 : -.052);
     this.lens.visible = false;
@@ -64,7 +69,7 @@ export class WeaponScope {
 
   update(renderer, scene, vr, time, visible) {
     this.lens.visible = false;
-    if (!visible) return;
+    if (!visible || vr.gunMount?.visible === false || (vr.pointerRay && !vr.pointerRay(vr.primaryHand))) return;
     this.lens.getWorldPosition(this.camera.position);
     this.lens.getWorldQuaternion(this.camera.quaternion);
     this.axis.set(0, 0, 1).applyQuaternion(this.camera.quaternion);
@@ -75,16 +80,20 @@ export class WeaponScope {
     // the eyepiece, while withholding the extra render when aiming elsewhere.
     if (distance < .035 || distance > .7 || this.eye.dot(this.axis) <= 0 ||
         this.eye.cross(this.axis).length() > .11) return;
-    if (time < this.lastDraw || time - this.lastDraw >= 1 / 24) {
+    if (time < this.lastDraw || time - this.lastDraw >= 1 / 24 - 1e-6) {
       this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(this.radius / (distance * 3)));
       this.camera.updateProjectionMatrix();
       const previousTarget = renderer.getRenderTarget(), xrEnabled = renderer.xr.enabled;
+      // Omit the tracked model from its own lens, including the near end of
+      // the optic. The shared headset view still renders the full model.
+      if (vr.gunMount) vr.gunMount.visible = false;
       try {
         renderer.xr.enabled = false;
         renderer.setRenderTarget(this.target);
         renderer.clear();
         renderer.render(scene, this.camera);
       } finally {
+        if (vr.gunMount) vr.gunMount.visible = true;
         renderer.setRenderTarget(previousTarget);
         renderer.xr.enabled = xrEnabled;
       }

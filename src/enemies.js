@@ -12,6 +12,14 @@ const CONTACT = [.29, .36, .45, .31];
 const ATTACK_LENGTH = [.85, 1.03, 1.20, .98];
 const ELEMENTS = ['Stock', 'Incendiary', 'Electrical', 'Kinetic', 'Cryogenic', 'Explosive'];
 const NOOP = () => {};
+const UPRIGHT_HITS = [
+  { y: 1.61, r: .18, region: 'head', x: 0 },
+  { y: 1.20, r: .28, region: 'torso', x: 0 },
+  { y: .87, r: .24, region: 'torso', x: 0 },
+  { y: .43, r: .15, region: 'leftLeg', x: -.13 },
+  { y: .43, r: .15, region: 'rightLeg', x: .13 },
+];
+const CARRIER_HITS = UPRIGHT_HITS.map(part=>part.y===1.20 ? {...part,r:.36} : part);
 const BOSS_NAMES = ['', 'The Brakeman', 'The Cantor', 'The Tollkeeper', 'The Night Auditor', 'The Kiln Widow'];
 export const BOSS_ATTACKS = [null,
   { windup: 1.12, release: .60, damage: 32, scale: 1.80, kind: 'charge' },
@@ -177,7 +185,6 @@ export class EnemyDirector {
     const scale = type === 'boss' ? BOSS_ATTACKS[species].scale : 1;
     if (type === 'boss') group.scale.multiplyScalar(scale);
     group.position.copy(p);
-    this.scene.add(group);
     const maxHealth = type === 'boss' ? Math.min(5200, 560 + wave * 68) : waveHealth(wave);
     const traits = new Set(options.mutations || this._rollMutations(wave, type, ordinal));
     const enemy = {
@@ -210,6 +217,7 @@ export class EnemyDirector {
       enemy.crawl.pose(enemy, 0, this.world, 0, 0, 0, 0);
     }
     this._decorateTraits(enemy);
+    this.scene.add(group);
     this.enemies.push(enemy);
     if (type === 'boss') this.callbacks.onEvent({ type: 'boss', text: `${enemy.name.toUpperCase()} HAS ARRIVED`, enemy, position: p.clone() });
     else if (type !== 'normal') this.callbacks.onEvent({ type: `${type}-spawn`, text: '', enemy, position: p.clone() });
@@ -311,29 +319,28 @@ export class EnemyDirector {
   raycast(origin, direction, maxDistance = 100, worldAlreadyChecked = false, sweepRadius = 0) {
     const ray = new THREE.Ray(vec(origin), vec(direction).normalize()), hits = [];
     if (!worldAlreadyChecked) maxDistance = Math.min(maxDistance, this.world.raycastDistance?.(ray.origin, ray.direction, maxDistance) ?? maxDistance);
-    const hit = new THREE.Vector3();
+    const hit = new THREE.Vector3(), sphere = new THREE.Sphere(), center = sphere.center;
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const s = e.scale;
-      const parts = e.crawl ? e.crawl.hitRegions : [
-        { y: 1.61, r: .18, region: 'head', x: 0 },
-        { y: 1.20, r: e.type === 'carrier' ? .36 : .28, region: 'torso', x: 0 },
-        { y: .87, r: .24, region: 'torso', x: 0 },
-        { y: .43, r: .15, region: 'leftLeg', x: -.13 },
-        { y: .43, r: .15, region: 'rightLeg', x: .13 },
-      ];
+      if (!e.crawl) {
+        // This envelope encloses all upright hit regions at any heading.
+        center.set(e.position.x,e.group.position.y+s,e.position.z);
+        if (ray.distanceSqToPoint(center) > (.85*s+sweepRadius)**2) continue;
+      }
+      const parts = e.crawl ? e.crawl.hitRegions : e.type === 'carrier' ? CARRIER_HITS : UPRIGHT_HITS;
+      const cos = Math.cos(e.group.rotation.y)*s, sin = Math.sin(e.group.rotation.y)*s;
       let best = null;
-      const center = new THREE.Vector3();
       for (const part of parts) {
-        let radius, region;
+        let region;
         if (e.crawl) {
           const [bone, offset, r, name] = part;
-          bone.localToWorld(center.copy(offset)); radius = r; region = name;
+          bone.localToWorld(center.copy(offset)); sphere.radius = r + sweepRadius; region = name;
         } else {
-          center.set(e.position.x + Math.cos(e.group.rotation.y) * part.x * s, e.group.position.y + part.y * s, e.position.z - Math.sin(e.group.rotation.y) * part.x * s);
-          radius = part.r * s; region = part.region;
+          center.set(e.position.x+cos*part.x,e.group.position.y+part.y*s,e.position.z-sin*part.x);
+          sphere.radius = part.r*s + sweepRadius; region = part.region;
         }
-        if (!ray.intersectSphere(new THREE.Sphere(center, radius + sweepRadius), hit)) continue;
+        if (!ray.intersectSphere(sphere, hit)) continue;
         const distance = hit.distanceTo(origin);
         if (distance > maxDistance || (best && distance >= best.distance)) continue;
         best = { enemy: e, distance, headshot: region === 'head', region, point: hit.clone() };
@@ -799,17 +806,12 @@ export class EnemyDirector {
     if (status !== e.statusArt) {
       e.statusArt = status;
       const colors = { ally: 0x178b8e, ice: 0x388b9c, fire: 0x87320b, chill: 0x164c56, rage: 0x5b130a };
-      e.group.traverse(o => {
-        if (!o.isMesh || o.userData?.trait) return;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) if (m?.emissive) {
-          m.userData ||= {};
-          m.userData.baseEmissive ??= m.emissive.getHex();
-          m.userData.baseEmissiveIntensity ??= m.emissiveIntensity;
-          m.emissive.setHex(colors[status] ?? m.userData.baseEmissive);
-          m.emissiveIntensity = status ? .65 : m.userData.baseEmissiveIntensity;
-        }
-      });
+      for (const m of e.rig.mesh.material) {
+        m.userData.baseEmissive ??= m.emissive.getHex();
+        m.userData.baseEmissiveIntensity ??= m.emissiveIntensity;
+        m.emissive.setHex(colors[status] ?? m.userData.baseEmissive);
+        m.emissiveIntensity = status ? .65 : m.userData.baseEmissiveIntensity;
+      }
     }
   }
 
@@ -869,7 +871,11 @@ export class EnemyDirector {
       this._burst(e.position.clone().add(new THREE.Vector3(0, .9, 0)), color, 1.5);
       for (const n of this._neighbors(e, 1.95, 4)) this.damage(n, 46, { weaponId: ctx.weaponId, chainDepth: 1, kind: 'death-splash' });
     }
-    if (ctx.headshot && e.type !== 'boss' && e.rig.head) e.rig.head.visible = false;
+    if (ctx.headshot && e.type !== 'boss' && e.rig.head) {
+      // The skull and eyes are drawn in the same skinned mesh as the body.
+      e.rig.head.visible = false;
+      e.rig.head.scale.setScalar(0);
+    }
     this.callbacks.onKill(e, { ...ctx, boss: e.type === 'boss', bossReward: e.species === 3 ? 'Harvester' : null, bossPoints: e.type === 'boss' ? 650 : 0, mutations: [...e.traits], position: e.position.clone(), practice: e.practice });
     if (!e.practice && ctx.credited !== false) {
       if (e.type === 'boss') {
@@ -1095,7 +1101,10 @@ export class EnemyDirector {
     const age = this.time - e.died, fall = smooth(0, .65, age);
     if (e.crawl) {
       e.group.position.y = e.position.y - Math.max(0,age-4.5)*.38;
-      e.crawl.pose(e,0,this.world,0,0,0,0,fall);
+      if (!e.settled) {
+        e.crawl.pose(e,0,this.world,0,0,0,0,fall);
+        e.settled = fall === 1;
+      }
       return;
     }
     e.group.rotation.x = -1.48 * fall;
@@ -1115,13 +1124,15 @@ export class EnemyDirector {
     let n = 0;
     for (const trait of e.traits) {
       const idx = MUTATIONS.indexOf(trait), color = MUTATION_COLORS[idx];
-      for (const side of [-1, 1]) {
-        const m = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .45, roughness: .65 }));
-        m.userData.trait = true;
-        m.position.set(side * .24, 1.24 + n * .09, .12);
-        m.scale.set(trait === 'Armored' ? 3 : 1, 1.8, 1);
-        e.group.add(m);
+      const material = new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.45,roughness:.65});
+      const pair = new THREE.InstancedMesh(geometry,material,2);
+      pair.userData.trait = true;
+      for (let i=0;i<2;i++) {
+        const placement = new THREE.Matrix4().makeScale(trait==='Armored'?3:1,1.8,1);
+        placement.setPosition(i ? .14 : -.14,.30+n*.09,.065);
+        pair.setMatrixAt(i,placement);
       }
+      e.rig.torso.add(pair);
       n++;
     }
   }
@@ -1200,7 +1211,7 @@ export class EnemyDirector {
     if (e.bossAction?.marker) this._destroyMarker(e.bossAction.marker);
     this.scene.remove(e.group);
     e.group.userData.dispose?.();
-    e.group.traverse(o => { if (o.userData?.trait) o.material.dispose(); });
+    e.group.traverse(o => { if (o.userData?.trait) { o.dispose(); o.material.dispose(); } });
     e.ownedGeometry?.dispose();
     this.enemies.splice(index, 1);
   }

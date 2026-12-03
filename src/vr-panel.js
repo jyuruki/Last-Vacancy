@@ -2,7 +2,10 @@ import * as THREE from 'three';
 
 // All menu actions use the live UI's handlers. This keeps purchases, option changes,
 // case rewards and the career save in the same transaction as the flat-screen game.
-const W = 1024, H = 752, MARGIN = 42;
+const W = 1024, H = 752, MARGIN = 42, MENU_WIDTH = 1.48;
+const HUD_W = 640, HUD_H = 202, HUD_WIDTH = 1.10;
+const MAP_SIZE = 144;
+const HUD_SCALE = HUD_WIDTH / HUD_W;
 const SURFACE = '#14231f', INK = '#f3ecda', MUTED = '#acbdb0', ACCENT = '#efb478';
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 const copy = node => clean(node?.textContent);
@@ -70,16 +73,32 @@ function detailsFrom(root) {
 const controlsGuide = [
   'Point either controller at a menu and pull its trigger to choose. Move a stick up or down to change pages. B goes back. Click either stick or press Y to bring the menu back in front of you.',
   'Left stick moves in the direction you are looking. Click it to toggle sprint. Right stick turns in 30° steps. Click it to toggle crouch.',
-  'Point the right controller to aim. Right trigger fires, right grip uses the knife, A interacts, and B reloads. Auto-fire uses the same aim ray.',
-  'Left trigger aims, left grip changes weapon, X jumps, and Y pauses the game.'
+  'Point the right controller to aim. Squeeze the right trigger to fire. Hold it for automatic weapons. Right grip uses the knife, A interacts, and B reloads.',
+  'Left trigger aims, left grip changes weapon, X jumps, and Y pauses the game. Open the full map from Pause.'
 ];
 
 export class VRPanel {
   constructor(scene, ui) {
     this.ui = ui;
     this.root = document.getElementById('menu');
-    this.surface = makeSurface(scene, W, H, 1.48, 1000);
-    this.hud = makeSurface(scene, 816, 320, .77, 990);
+    this.surface = makeSurface(scene, W, H, MENU_WIDTH, 1000);
+    // The stationary menu benefits from filtered lettering at headset resolutions.
+    // Pointer motion and moving reel art use separate meshes and leave it cached.
+    this.surface.texture.generateMipmaps = true;
+    this.surface.texture.minFilter = THREE.LinearMipmapLinearFilter;
+    this.reelSurface = makeSurface(this.surface.mesh, 576, 192, 1, 1001);
+    this.highlight = new THREE.Mesh(new THREE.PlaneGeometry(1,1), new THREE.MeshBasicMaterial({
+      color:0xffce83, transparent:true, opacity:.22, depthTest:false, depthWrite:false, toneMapped:false
+    }));
+    this.highlight.renderOrder = 1002;
+    this.surface.mesh.add(this.highlight);
+    this.hud = makeSurface(scene, HUD_W, HUD_H, HUD_WIDTH, 990);
+    this.map = makeSurface(this.hud.mesh, MAP_SIZE, MAP_SIZE, MAP_SIZE * HUD_SCALE, 991);
+    this.map.mesh.position.set((10 + MAP_SIZE/2 - HUD_W/2) * HUD_SCALE, (HUD_H/2 - 8 - MAP_SIZE/2) * HUD_SCALE, .001);
+    this.hudNodes = {};
+    for (const id of ['hud','minimap','travel-screen','hurt','wave-label','wave','remaining','health','points','ammo',
+      'weapon-name','health-bar','boss-hud','boss-name','boss-bar','reload-meter','powerups','build-tag','perks',
+      'hitmarker','location','interaction','objective','notice']) this.hudNodes[id] = document.getElementById(id);
     this.display = new THREE.Group();
     this.display.name = 'VR inspection turntable'; this.surface.mesh.add(this.display);
     this.display.position.set(-.35, .01, .14);
@@ -88,8 +107,8 @@ export class VRPanel {
     this.surface.mesh.name = 'VR menu terminal'; this.hud.mesh.name = 'VR survival HUD';
     this.visor = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshBasicMaterial({transparent:true, depthTest:false, depthWrite:false, toneMapped:false}));
     this.visor.name = 'VR transit and damage fade'; this.visor.frustumCulled = false; this.visor.renderOrder = 980; scene.add(this.visor);
-    this.cursor = new THREE.Mesh(new THREE.RingGeometry(.007, .011, 24), new THREE.MeshBasicMaterial({color: 0xffdfa7, depthTest: false, depthWrite: false, toneMapped: false}));
-    this.cursor.renderOrder = 1001; this.cursor.visible = false; this.surface.mesh.add(this.cursor);
+    this.cursor = new THREE.Mesh(new THREE.RingGeometry(.008, .014, 24), new THREE.MeshBasicMaterial({color: 0xffdfa7, transparent:true, depthTest: false, depthWrite: false, toneMapped: false}));
+    this.cursor.renderOrder = 1004; this.cursor.visible = false; this.surface.mesh.add(this.cursor);
     this.localRay = new THREE.Ray(); this.panelInverse = new THREE.Matrix4(); this.contact = new THREE.Vector3();
     this.position = new THREE.Vector3(); this.forward = new THREE.Vector3(); this.rot = new THREE.Quaternion();
     this.observer = new MutationObserver(() => { this.dirty = true; });
@@ -103,12 +122,16 @@ export class VRPanel {
     this.surface.mesh.visible = this.hud.mesh.visible = this.cursor.visible = this.visor.visible = false;
     this.display.clear(); this.modelLight.removeFromParent(); this.previewModel = null;
     this.page = 0; this.pages = 1; this.sub = null; this.actions = []; this.hover = -1;
+    this.highlight.visible = this.map.mesh.visible = this.reelSurface.mesh.visible = false;
+    this.hudValues = null; this.mapDirty = true; this.lastMap = -Infinity; this.mapRun = null;
+    this.lastReelRevision = -1; this.lastReelPaint = -Infinity; this.hudYaw = null; this.lastPose = null;
     this.lastHud = -Infinity; this.lastLoading = ''; this.lastToast = ''; this.lastScreen = null; this.dirty = true;
   }
 
   dispose() {
     this.observer.disconnect();
-    for (const {mesh, texture} of [this.surface,this.hud]) { mesh.removeFromParent(); mesh.geometry.dispose(); mesh.material.dispose(); texture.dispose(); }
+    for (const {mesh, texture} of [this.surface,this.hud,this.map,this.reelSurface]) { mesh.removeFromParent(); mesh.geometry.dispose(); mesh.material.dispose(); texture.dispose(); }
+    this.highlight.geometry.dispose(); this.highlight.material.dispose();
     this.cursor.geometry.dispose(); this.cursor.material.dispose();
     this.visor.removeFromParent(); this.visor.geometry.dispose(); this.visor.material.dispose();
   }
@@ -148,7 +171,8 @@ export class VRPanel {
     const menu = this.root, q = selector => menu.querySelector(selector);
     if (this.sub?.kind === 'options') {
       const {el, title} = this.sub;
-      return {title, kicker: 'CHOOSE AN OPTION', entries: [...el.options].map(opt => ({title: copy(opt), selected: opt.selected, disabled: opt.disabled, action: () => {el.value = opt.value; this.closeSub(); notify(el, 'change');}}))};
+      const subtitle = el.id === 'setting-quality' ? 'Auto favors steady motion. High favors clarity. Leave VR and enter again to apply a new resolution.' : '';
+      return {title, kicker: 'CHOOSE AN OPTION', subtitle, entries: [...el.options].map(opt => ({title: copy(opt), selected: opt.selected, disabled: opt.disabled, action: () => {el.value = opt.value; this.closeSub(); notify(el, 'change');}}))};
     }
     if (this.sub?.kind === 'sizes') return {title:'Map size', kicker:'SURVIVAL SETUP', entries:[...menu.querySelectorAll('[data-size]')].map(el => ({...this.entry(el), action: () => {this.closeSub(); el.click();}}))};
     if (this.sub) return {title: this.sub.title || 'Headset controls', kicker: this.sub.kind === 'guide' ? 'FIELD MANUAL' : 'LAST VACANCY', entries: []};
@@ -167,6 +191,10 @@ export class VRPanel {
     const title = copy(scope.querySelector('.screen-heading h1,h1')) || copy(scope.querySelector('h2')) || 'Last Vacancy';
     const elements = [...scope.querySelectorAll('button,select,input:not([type="file"])')].filter(el => visible(el) && !el.matches('[data-back],[data-modal-close]'));
     const doc = detailsFrom(scope);
+    if (this.hudValues && scope.querySelector('.pause-stats')) {
+      const {location,objective,weapon,equipment,perks} = this.hudValues;
+      doc.push(...[location,objective,weapon,equipment,perks].filter(Boolean));
+    }
     const entries = elements.map(el => this.entry(el));
     if (/controls|your first watch|settings/i.test(title)) entries.unshift({title:'Headset controls',action:()=>this.openSub('guide')});
     return {title, kicker:copy(scope.querySelector('.eyebrow')), subtitle:doc[0] || '', docs:doc, map:q('#full-map'), preview:this.ui?.preview?.immersive,
@@ -186,7 +214,7 @@ export class VRPanel {
     this.cursor.visible=false;
     if(origin.z<0 || direction.z>=-.00001) return -1;
     this.localRay.at(-origin.z/direction.z,this.contact);
-    const x = W/2 + this.contact.x * W/1.48, y = H/2 - this.contact.y * W/1.48;
+    const x = W/2 + this.contact.x * W/MENU_WIDTH, y = H/2 - this.contact.y * W/MENU_WIDTH;
     if (x<0 || x>W || y<0 || y>H) return -1;
     this.cursor.visible = true; this.cursor.position.set(this.contact.x,this.contact.y,.002);
     return this.hit(x,y);
@@ -197,23 +225,22 @@ export class VRPanel {
     if (!this.surface.mesh.visible || document.getElementById('lv-loading')) return true;
     // UI callbacks can synchronously swap the DOM between XR animation frames.
     if (this.dirty || this.observer.takeRecords().length) this.drawMenu();
-    const i = ray ? this.point(ray) : this.hover;
+    const i = ray === undefined ? this.hover : this.point(ray);
     if (i >= 0) {this.actions[i]?.action?.(); this.dirty = true;}
     return true;
   }
 
   card(x, y, w, h, entry) {
-    const ctx = this.surface.ctx, idx = this.actions.length;
+    const ctx = this.surface.ctx;
     this.actions.push({x,y,w,h,disabled:entry.disabled,action:entry.action});
-    const hot = idx === this.hover && !entry.disabled;
-    ctx.fillStyle = hot ? '#45604a' : entry.disabled ? '#1c2924' : entry.primary ? '#674b30' : SURFACE;
-    ctx.fillRect(x,y,w,h); ctx.strokeStyle = hot || entry.selected ? ACCENT : '#42554a'; ctx.lineWidth = hot ? 3 : 1; ctx.strokeRect(x+1,y+1,w-2,h-2);
+    ctx.fillStyle = entry.disabled ? '#1c2924' : entry.primary ? '#674b30' : SURFACE;
+    ctx.fillRect(x,y,w,h); ctx.strokeStyle = entry.selected ? ACCENT : '#53685b'; ctx.lineWidth = 2; ctx.strokeRect(x+1,y+1,w-2,h-2);
     if (entry.selected || entry.primary) {ctx.fillStyle = ACCENT; ctx.fillRect(x+1,y+1,5,h-2);}
     const color = entry.disabled ? '#78867c' : INK;
-    const compact = h < 70, size = compact ? 23 : 28;
+    const compact = h < 70, size = compact ? 25 : 32;
     const detail = clean(entry.detail);
     const count = write(ctx,entry.title,x+15,y+(compact ? 13 : 12),w-30,size,color,detail ? 1 : compact ? 1 : 2,650);
-    if (detail) write(ctx,detail,x+15,y+15+count*(size+5),w-30,21,entry.disabled?'#78867c':MUTED,2);
+    if (detail) write(ctx,detail,x+15,y+9+count*(size+4),w-30,24,entry.disabled?'#78867c':'#d4dfd4',2);
   }
 
   drawMenu() {
@@ -229,14 +256,11 @@ export class VRPanel {
       ctx.fillRect(MARGIN,468,940*(parseFloat(loading.querySelector('i')?.style.width)||0)/100,10); texture.needsUpdate = true; return;
     }
     const model = this.model();
-    write(ctx,model.kicker || 'LAST VACANCY',MARGIN,27,900,18,ACCENT,1,700);
-    write(ctx,model.title,MARGIN,58,940,43,INK,1,700);
-    write(ctx,model.subtitle || '',MARGIN,124,940,23,MUTED,2);
+    write(ctx,model.kicker || 'LAST VACANCY',MARGIN,22,900,23,ACCENT,1,700);
+    write(ctx,model.title,MARGIN,58,940,46,INK,1,700);
+    write(ctx,model.subtitle || '',MARGIN,124,940,26,MUTED,2);
     this.pages = 1;
     if (model.reel) {
-      const canvas=model.reel.canvas;
-      const height=Math.min(338,940*canvas.height/canvas.width),width=height*canvas.width/canvas.height;
-      ctx.drawImage(canvas,(W-width)/2,210,width,height);
       if(model.entries[0])this.card(MARGIN,552,940,84,model.entries[0]);
     } else if (model.preview || model.illustration) {
       if(model.illustration)ctx.drawImage(model.illustration,MARGIN,267,451,205);
@@ -331,58 +355,168 @@ export class VRPanel {
     });
   }
 
+  // The floor plan changes with movement and purchases. Poll stationary maps
+  // once a second for quest markers whose state changes without player input.
+  needsMap(game, world) {
+    const elapsed = game.time - this.lastMap;
+    const newRun = this.mapRun !== game.record?.id || elapsed < 0;
+    if (!newRun && elapsed < .18) return false;
+    const {x,y,z} = game.position;
+    const opened = world.rooms.reduce((n,room) => n + Number(!!room.opened), 0);
+    const moved = Math.hypot(x-this.mapX, y-this.mapY, z-this.mapZ) >= .09;
+    const turned = Math.abs(Math.sin((game.yaw-this.mapYaw)/2)) >= .025;
+    if (!newRun && elapsed < 1 && !moved && !turned && opened === this.mapRooms && this.mapPower === game.power) return false;
+    this.mapRun=game.record?.id; this.lastMap=game.time; this.mapRooms=opened; this.mapPower=game.power;
+    this.mapX=x; this.mapY=y; this.mapZ=z; this.mapYaw=game.yaw;
+    this.mapDirty=true;
+    return true;
+  }
+
+  updateMapTexture() {
+    const source = this.hudNodes.minimap;
+    if (!source || !this.mapDirty) return;
+    this.mapDirty = false;
+    this.map.ctx.clearRect(0,0,MAP_SIZE,MAP_SIZE);
+    this.map.ctx.drawImage(source,0,0,MAP_SIZE,MAP_SIZE);
+    this.map.texture.needsUpdate = true;
+    this.map.mesh.visible = true;
+  }
+
+  readHud() {
+    const n = this.hudNodes;
+    const round = copy(n['wave-label']) + ' ' + copy(n.wave);
+    const practice = copy(n['wave-label']) === 'PRACTICE';
+    const remaining = practice ? '' : copy(n.remaining).replace('remaining','left');
+    const interaction = n.interaction && !n.interaction.classList.contains('hidden')
+      ? [...n.interaction.childNodes].filter(child => child.nodeName !== 'KBD').map(copy).join(' ') : '';
+    const perks = [...(n.perks?.children || [])].map(el => el.title);
+    const boss = n['boss-hud'] && !n['boss-hud'].classList.contains('hidden')
+      ? copy(n['boss-name']) + ' ' + Math.ceil(parseFloat(n['boss-bar'].style.width) || 0) + '%' : '';
+    const feedback = [
+      n.hitmarker?.classList.contains('flash') ? 'Hit' : '',
+      n['reload-meter']?.style.display === 'block' ? 'Reloading' : '',
+      boss, copy(n.powerups)
+    ].filter(Boolean).join(' · ');
+    const notice = n.notice?.classList.contains('show') ? copy(n.notice) : '';
+    return {
+      health: copy(n.health).replace('HEALTH','HP'), healthRatio: Math.min(1,Math.max(0,(parseFloat(n['health-bar']?.style.width)||0)/100)),
+      points: copy(n.points).replace('POINTS','PTS'), ammo: copy(n.ammo),
+      wave: practice ? 'PRACTICE' : [round,remaining].filter(Boolean).join(' · '),
+      weapon: copy(n['weapon-name']), feedback, location: copy(n.location),
+      equipment: copy(n['build-tag']), perks: perks.join(' · '), perkCount: perks.length,
+      notice: this.lastToast || (notice.toUpperCase() === round.toUpperCase() ? '' : notice),
+      interaction: clean(interaction), objective: practice ? '' : copy(n.objective)
+    };
+  }
+
   drawHud() {
-    const {ctx,texture} = this.hud, get=id=>document.getElementById(id), text=id=>copy(get(id));
-    ctx.clearRect(0,0,816,320); ctx.textBaseline='top'; ctx.fillStyle='rgba(8,20,16,.88)';ctx.fillRect(0,0,816,320);
-    ctx.fillStyle=ACCENT;ctx.fillRect(0,0,5,320);
-    const map=get('minimap'); if(map)ctx.drawImage(map,12,14,170,170);
-    write(ctx,`${text('wave-label')} ${text('wave')}  ·  ${text('remaining')}`,197,14,600,23,ACCENT,1,700);
-    write(ctx,`${text('health')}  ·  ${text('points')}`,197,48,600,26,INK,1,650);
-    write(ctx,`${text('weapon-name')}   ${text('ammo')}`,197,87,600,27,INK,1,650);
-    const boss=get('boss-hud'), reload=get('reload-meter');
-    const status=boss&&!boss.classList.contains('hidden')?`${text('boss-name')}  ${Math.ceil(parseFloat(get('boss-bar').style.width)||0)}%` : reload?.style.display==='block'?'Reloading…':text('powerups') || text('build-tag');
-    write(ctx,status,197,126,600,22,MUTED);
-    const perks=[...(get('perks')?.children||[])].map(el=>el.title).join(' · ');
-    write(ctx,get('hitmarker')?.classList.contains('flash')?'HIT':perks || text('location'),197,156,600,20,MUTED);
-    const prompt=get('interaction'), notice=get('notice');
-    const interact=prompt&&!prompt.classList.contains('hidden')?[...prompt.childNodes].filter(n=>n.nodeName!=='KBD').map(n=>n.textContent).join(' '):'';
-    write(ctx,interact?`A  ·  ${clean(interact)}`:text('objective'),18,195,778,27,interact?ACCENT:INK,2,650);
-    const info=this.lastToast || (notice?.classList.contains('show')?copy(notice):'');
-    write(ctx,info,18,268,778,23,MUTED,1);
+    const next = this.readHud();
+    if (this.hudValues && Object.keys(next).every(key => next[key] === this.hudValues[key])) return;
+    this.hudValues = next;
+    const {ctx,texture} = this.hud;
+    const x = MAP_SIZE + 22, room = HUD_W - x - 14;
+    ctx.clearRect(0,0,HUD_W,HUD_H);
+    ctx.fillStyle='rgba(6,16,13,.89)'; ctx.fillRect(0,0,HUD_W,158);
+    ctx.textBaseline='top';
+    const label = (text,left,top,width,size,color,weight) => {
+      font(ctx,size,weight); ctx.fillStyle=color; ctx.fillText(text,left,top,width);
+    };
+    const healthColor = next.healthRatio <= .35 ? '#ff927f' : '#a6e4b8';
+    label(next.health,x,7,135,33,healthColor,750);
+    label(next.points,x+147,7,152,31,ACCENT,700);
+    label(next.ammo,x+315,7,room-315,33,INK,750);
+    ctx.fillStyle='#405347'; ctx.fillRect(x,46,127,4);
+    ctx.fillStyle=healthColor; ctx.fillRect(x,46,127*next.healthRatio,4);
+    label(next.wave,x,56,241,24,INK,650);
+    label(next.weapon,x+252,56,room-252,25,INK,650);
+    label(next.feedback || next.location,x,90,room,24,next.feedback ? ACCENT : '#d2ded4',600);
+    const gear = [next.equipment,next.perkCount > 1 ? next.perkCount + ' perks' : next.perks].filter(Boolean).join(' · ');
+    label(next.notice || gear,x,120,room,23,next.notice ? INK : MUTED,550);
+    const prompt = next.interaction ? 'A   ' + next.interaction : next.objective;
+    if (prompt) {
+      ctx.fillStyle = next.interaction ? '#efb478' : 'rgba(13,29,23,.94)';
+      ctx.fillRect(0,159,HUD_W,43);
+      label(prompt,13,164,HUD_W-26,27,next.interaction ? '#132019' : INK,650);
+    }
     texture.needsUpdate=true;
+  }
+
+  positionHud(timeMs) {
+    // Keep the readout level when looking down at it. Ignore small head tremors,
+    // catch up on deliberate turns, and follow a snap turn in a single frame.
+    const yaw = Math.atan2(-this.forward.x,-this.forward.z);
+    const dt = this.lastPose === null ? 0 : (timeMs-this.lastPose)/1000;
+    this.lastPose=timeMs;
+    const delta = Math.atan2(Math.sin(yaw-this.hudYaw),Math.cos(yaw-this.hudYaw));
+    if (this.hudYaw === null || dt <= 0 || dt > .25 || Math.abs(delta) > .38) this.hudYaw=yaw;
+    else if (Math.abs(delta) > .055) this.hudYaw += (delta-Math.sign(delta)*.055)*(1-Math.exp(-14*dt));
+    const mesh=this.hud.mesh;
+    mesh.position.set(-1.3*Math.sin(this.hudYaw),-.59,-1.3*Math.cos(this.hudYaw)).add(this.position);
+    mesh.lookAt(this.position);
+  }
+
+  showHover(index) {
+    this.hover=index;
+    const box=this.actions[index], overlay=this.highlight;
+    overlay.visible=!!box;
+    if (!box) return;
+    const scale=MENU_WIDTH/W;
+    overlay.scale.set(box.w*scale,box.h*scale,1);
+    overlay.position.set((box.x+box.w/2-W/2)*scale,(H/2-box.y-box.h/2)*scale,.001);
+  }
+
+  updateReel(timeMs) {
+    const reel=this.ui?.caseReel;
+    const surface=this.reelSurface;
+    surface.mesh.visible=!!reel;
+    if (!reel) { this.lastReelRevision=-1; this.lastReelPaint=-Infinity; return; }
+    // Headsets can suspend window RAF. Advance the same animation clock here
+    // and upload only its small moving strip while the menu stays stationary.
+    reel.paint(timeMs);
+    if (this.lastReelRevision===reel.revision || timeMs-this.lastReelPaint<50) return;
+    this.lastReelRevision=reel.revision; this.lastReelPaint=timeMs;
+    const canvas=reel.canvas, height=Math.min(332,940*canvas.height/canvas.width);
+    const width=height*canvas.width/canvas.height, scale=MENU_WIDTH/W;
+    surface.mesh.scale.set(width*scale,height*scale*3,1);
+    surface.mesh.position.set(0,(H/2-202-height/2)*scale,.001);
+    surface.ctx.drawImage(canvas,0,0,surface.canvas.width,surface.canvas.height);
+    surface.texture.needsUpdate=true;
   }
 
   update(head, ray, timeMs=performance.now()) {
     if (!head) return;
     head.getWorldPosition(this.position);head.getWorldQuaternion(this.rot);
     this.forward.set(0,0,-1).applyQuaternion(this.rot);this.forward.y=0;
-    if(this.forward.lengthSq()<.0001)this.forward.set(0,0,-1);this.forward.normalize();
+    if(this.forward.lengthSq()<.0001) {
+      const yaw=this.hudYaw || 0;
+      this.forward.set(-Math.sin(yaw),0,-Math.cos(yaw));
+    } else this.forward.normalize();
     const loading=document.getElementById('lv-loading');
-    const loadingText=loading?`${copy(loading.querySelector('p'))} ${loading.querySelector('i')?.style.width}`:'';
+    const loadingText=loading ? (copy(loading.querySelector('p'))+' '+loading.querySelector('i')?.style.width) : '';
     const toast=copy(document.getElementById('lv-toast'));
     if(loadingText!==this.lastLoading || toast!==this.lastToast){this.dirty=true;this.lastLoading=loadingText;this.lastToast=toast;}
     const menu=this.surface.mesh, hud=this.hud.mesh;
     if(this.menuOpen){
       hud.visible=this.visor.visible=false;
-      // The terminal stays where it was opened so aiming does not move the target.
-      if(!menu.visible || menu.position.distanceToSquared(this.position)>16){menu.position.copy(this.position).addScaledVector(this.forward,1.48);menu.position.y-=.08;menu.lookAt(this.position);menu.visible=true;this.dirty=true;}
+      this.hudYaw=null;
+      // Keep the menu in place as the player looks from one option to another.
+      if(!menu.visible || menu.position.distanceToSquared(this.position)>16){
+        menu.position.copy(this.position).addScaledVector(this.forward,1.24);
+        menu.position.y-=.08; menu.lookAt(this.position); menu.visible=true; this.dirty=true;
+      }
       menu.updateMatrixWorld(true);
-      const reel=this.ui?.caseReel;
-      if(reel){
-        // Headsets may suspend ordinary window RAF while the XR session is live.
-        reel.paint(timeMs);
-        if(this.lastReelRevision!==reel.revision){this.lastReelRevision=reel.revision;this.dirty=true;}
-      }else this.lastReelRevision=-1;
-      if(this.dirty)this.drawMenu();
+      this.updateReel(timeMs);
+      const redrawn=this.dirty;
+      if(redrawn)this.drawMenu();
       this.syncPreview();
       const hovered=this.point(ray);
-      if(hovered!==this.hover){this.hover=hovered;this.drawMenu();}
+      if(redrawn || hovered!==this.hover)this.showHover(hovered);
     } else {
       menu.visible=this.cursor.visible=false;
-      hud.visible=!document.getElementById('hud')?.classList.contains('hidden');
+      hud.visible=!!this.hudNodes.hud && !this.hudNodes.hud.classList.contains('hidden');
       if(!hud.visible){this.visor.visible=false;return;}
-      const transit=document.getElementById('travel-screen'), fade=Number(transit?.style.opacity)||0;
-      const hurt=(Number(document.getElementById('hurt')?.style.opacity)||0)*.28;
+      const transit=this.hudNodes['travel-screen'], fade=Number(transit?.style.opacity)||0;
+      const hurt=(Number(this.hudNodes.hurt?.style.opacity)||0)*.28;
       this.visor.visible=fade>0 || hurt>.01;
       if(this.visor.visible){
         this.visor.position.set(0,0,-.42).applyQuaternion(this.rot).add(this.position);
@@ -390,8 +524,9 @@ export class VRPanel {
         this.visor.material.color.set(fade>0 ? transit.style.backgroundColor || '#111c24' : '#9b2521');
         this.visor.material.opacity=fade>0?fade:hurt;
       }
-      hud.position.copy(this.position).addScaledVector(this.forward,1.3);hud.position.y-=.52;hud.lookAt(this.position);
-      if(timeMs-this.lastHud>=125){this.lastHud=timeMs;this.drawHud();}
+      this.positionHud(timeMs);
+      this.updateMapTexture();
+      if(timeMs-this.lastHud>=75){this.lastHud=timeMs;this.drawHud();}
     }
   }
 }

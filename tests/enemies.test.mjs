@@ -272,7 +272,7 @@ test('visual effects do not advance gameplay randomness, and disposal preserves 
   a.director.damage(ea, 1, {});
   assert.equal(a.director.random(), b.director.random());
   let disposed = false;
-  eb.rig.head.children[0].geometry.addEventListener('dispose', () => { disposed = true; });
+  eb.rig.mesh.geometry.addEventListener('dispose', () => { disposed = true; });
   a.director.dispose();
   assert.equal(a.scene.children.length, 0);
   assert.equal(disposed, false);
@@ -502,4 +502,54 @@ test('Stalker plants four independently moving hands and feet and can be shot at
   d.damage(e,10000,{weaponId:'Pistol',point:head});
   steps(d,p,2,3);
   assert.ok(e.rig.hips.getWorldPosition(v()).y<.2,'the crawling corpse settles onto the floor');
+});
+
+test('articulated enemy batches preserve joints, isolate poses and release per-actor skin textures', t => {
+  const {director:d}=fixture();
+  t.after(()=>d.dispose());
+  const a=d.spawn('normal',v(2,0,4),{mutations:[]});
+  const mesh=a.rig.mesh, {geometry,skeleton}=mesh;
+  assert.equal(geometry.groups.length,4);
+  assert.ok(geometry.index.count > geometry.attributes.position.count * 3);
+  assert.equal(geometry.groups.reduce((sum,g)=>sum+g.count,0),geometry.index.count);
+  // Spawn the same appearance again. Both meshes can reuse all vertex data,
+  // but poses, damage effects and texture disposal must stay independent.
+  let b;
+  for(let i=0;i<8;i++)b=d.spawn('normal',v(0,0,-4),{mutations:[]});
+  assert.equal(mesh.geometry,b.rig.mesh.geometry);
+  assert.notEqual(skeleton,b.rig.mesh.skeleton);
+  assert.notEqual(mesh.material[0],b.rig.mesh.material[0]);
+  const head=skeleton.bones.indexOf(a.rig.head), joints=geometry.attributes.skinIndex;
+  let index=0;
+  while(index<joints.count && joints.getX(index)!==head)index++;
+  assert.ok(index<joints.count);
+  assert.equal(geometry.attributes.skinWeight.getX(index),1);
+  a.group.rotation.y=.71;
+  a.rig.head.rotation.x=.42;
+  a.group.updateMatrixWorld(true);
+  const original=v().fromBufferAttribute(geometry.attributes.position,index);
+  const posed=()=>mesh.getVertexPosition(index,v()).applyMatrix4(mesh.matrixWorld);
+  assert.ok(posed().distanceTo(a.rig.head.localToWorld(original))<1e-6);
+  d.damage(a,10000,{headshot:true});
+  a.group.updateMatrixWorld(true);
+  assert.ok(posed().distanceTo(a.rig.head.getWorldPosition(v()))<1e-6);
+  assert.equal(b.rig.head.scale.x,1);
+  skeleton.computeBoneTexture();
+  let released=false;
+  skeleton.boneTexture.addEventListener('dispose',()=>{released=true;});
+  d._removeEnemy(0);
+  assert.equal(released,true);
+});
+
+test('mutation marks follow the crawling torso and share one draw per strain', t => {
+  const {director:d}=fixture();
+  t.after(()=>d.dispose());
+  const stalker=d.spawn('stalker',v(),{mutations:['Armored']});
+  assert.equal(stalker.rig.mesh.geometry.groups.length,2);
+  const mark=stalker.rig.torso.children.find(node=>node.userData.trait);
+  assert.ok(mark?.isInstancedMesh);
+  assert.equal(mark.count,2);
+  const transform=new THREE.Matrix4();
+  mark.getMatrixAt(0,transform);
+  assert.ok(mark.localToWorld(v().setFromMatrixPosition(transform)).y<.65);
 });

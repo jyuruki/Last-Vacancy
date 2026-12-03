@@ -12,7 +12,7 @@ The GitHub Pages deployment is configured for **[jyuruki.github.io/Last-Vacancy/
 
 Choose a location, map size and seed, then select **Check in**. Touch controls appear on touch devices. Landscape orientation gives the view and controls more room. The first interaction enables browser audio.
 
-**Point the crosshair at a zombie to fire automatically.** Auto-fire uses the equipped weapon’s ordinary ammunition, firing rate and reload behavior. It requires a living target within range and a clear shot; a zombie behind a wall does not trigger it. Manual firing remains available, and **Settings → Auto-fire** can turn automatic shooting off. Auto-fire stops when the game is paused or backgrounded.
+**On phone and desktop, point the crosshair at a zombie to fire automatically.** Auto-fire uses the equipped weapon’s ordinary ammunition, firing rate and reload behavior. It requires a living target within range and a clear shot; a zombie behind a wall does not trigger it. Manual firing remains available, and **Settings → Auto-fire** can turn automatic shooting off. Auto-fire stops when the game is paused or backgrounded.
 
 ### VR headset
 
@@ -28,7 +28,9 @@ Open the game directly in a WebXR headset browser over HTTPS. Choose **Enter VR*
 | X / Y | Jump / pause |
 | In menus | Point and pull either trigger to select. Move a stick up or down to turn a page. B goes back. Y or a stick click brings the panel back in front of you. |
 
-The right controller aims the weapon independently of your head. When auto-fire is enabled, pointing it at a visible living zombie fires normally. The other controller aims the flashlight. Bring a magnified optic to your eye to use its lens. The pause menu includes the map and a way to leave VR. If tracking is interrupted during play, the run pauses. Desktop and phone controls are also available from the same URL.
+Start with **Auto** in **Settings → Graphics quality**. Try **Low** if movement stutters or **High** for sharper detail. Leave VR and enter again to apply a new resolution. On supported headsets, Auto adjusts peripheral detail during play.
+
+The right controller aims the weapon independently of your head. In VR, squeeze the trigger to fire. Hold it for automatic weapons. The screen auto-fire preference is saved for when you leave VR. The other controller aims the flashlight. Bring a magnified optic to your eye to use its lens. The pause menu includes the map and a way to leave VR. If tracking is interrupted during play, the run pauses. Desktop and phone controls are also available from the same URL.
 
 ### iPhone Home Screen
 

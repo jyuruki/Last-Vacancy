@@ -115,7 +115,7 @@ navigator.xr?.addEventListener('devicechange',refreshVRSupport);
 async function toggleVR(){
  if(vr?.active){await vr.exit();return;}
  if(!immersiveAvailable||!vr){ui.vrHelp();return;}
- try{await vr.enter();}
+ try{await vr.enter(profile.data.settings.quality);}
  catch(error){ui.vrHelp(error.name==='NotAllowedError'?'The browser did not grant permission for this session.':('The headset could not start VR. '+error.message));}
 }
 function enterImmersion(){
@@ -127,6 +127,7 @@ function enterImmersion(){
  else if(world)vr.place(world.spawn,world.spawnYaw??0);
  vr.offhandMount.add(torch,torch.target);
  syncWeaponPresentation();
+ lightTrackedEquipment();
  ui.refreshPreviewMode();
  if(document.pointerLockElement)document.exitPointerLock?.();
  ui.updateVRButton();
@@ -134,6 +135,8 @@ function enterImmersion(){
 function leaveImmersion(){
  input.setImmersive(false);vrPanel?.reset();
  document.body.classList.remove('immersive');
+ world?.fixtureLighting?.remove(gunPivot);
+ world?.fixtureLighting?.remove(vr.offhandMount);
  camera.add(torch,torch.target);
  if(active())pause();
  syncWeaponPresentation();
@@ -160,7 +163,7 @@ new ResizeObserver(resize).observe($('#app'));
 const lobbyArt={Motel:'SundownNight',Ferry:'BlackwaterNight',Mall:'PalmCourtNoon',Nature:'TimberlineSky',Inbetween:'Inbetween',Vertigo:'Vertigo',TerminalZero:'TerminalZero'};
 function selectLobbyVenue(config){
  const app=$('#app'),art=TEXTURES[lobbyArt[config.venue]];
- if(art)app.style.setProperty('--lobby-art',`url("${art}")`);
+ if(art)app.style.setProperty('--lobby-art',`url("${new URL(art,document.baseURI).href}")`);
  app.classList.toggle('lightweight-lobby',!previewEnabled||!previewConfig);
  if(previewEnabled)preview(config);
 }
@@ -187,7 +190,13 @@ async function preview(config={}){
  finally{if(previewAbort===abort)previewAbort=null;}
 }
 function clearWorld(){game?.machines?.dispose(game);game?.expeditions?.dispose?.();for(const display of game?.machineDisplays?.values()||[]){scene.remove(display);display.userData.dispose?.();}game?.transit?.dispose?.();if(game?.director)game.director.dispose();for(const a of [effects,drops,specialFields]){for(const e of a)disposeEffect(e);a.length=0;}world?.dispose();world=null;clearGun();}
-function clearGun(){weaponScope?.dispose();weaponScope=null;if(gunModel){gunPivot.remove(gunModel);gunModel.userData.dispose?.();gunModel=null;}if(knifeModel){gunPivot.remove(knifeModel);knifeModel.userData.dispose?.();knifeModel=null;}if(arms){gunPivot.remove(arms);arms.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});arms=null;}}
+// Controller mounts predate the venue, so its scene listener misses these meshes.
+function lightTrackedEquipment(){
+ if(!vr?.active||!world?.fixtureLighting)return;
+ world.fixtureLighting.apply(gunPivot);
+ world.fixtureLighting.apply(vr.offhandMount);
+}
+function clearGun(){world?.fixtureLighting?.remove(gunPivot);weaponScope?.dispose();weaponScope=null;if(gunModel){gunPivot.remove(gunModel);gunModel.userData.dispose?.();gunModel=null;}if(knifeModel){gunPivot.remove(knifeModel);knifeModel.userData.dispose?.();knifeModel=null;}if(arms){gunPivot.remove(arms);arms.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});arms=null;}}
 function syncWeaponPresentation(){
  const immersive=!!vr?.active;
  const mount=immersive?vr.gunMount:viewScene;
@@ -199,7 +208,7 @@ function syncWeaponPresentation(){
 function fittedFinish(id){const item=profile.equipped(id);return item?{...item,collection:item.caseIndex}:'default';}
 function setGun(){if(!game)return;clearGun();const weapon=game.weapons[game.slot];gunModel=createGun(weapon.id,fittedFinish(weapon.id),{packed:weapon.tier>0});attachSight(gunModel,weapon.id,weapon.sight);game.sightPose=sightPose(weapon.id,weapon.sight,gunModel.userData.sightHeight);gunPivot.add(gunModel);knifeModel=createKnife(fittedFinish('Knife'));knifeModel.visible=false;knifeModel.rotation.set(-.7,.2,-.3);knifeModel.position.set(.04,.01,-.06);gunPivot.add(knifeModel);
  arms=new THREE.Group();const sleeveMat=new THREE.MeshStandardMaterial({color:0x323c33,roughness:.95}),skinMat=new THREE.MeshStandardMaterial({color:0xa18e72,roughness:.9});
- for(const [x,y,z,len] of [[.015,-.13,.16,.32],[-.15,-.12,-.12,.4]]){const a=new THREE.Mesh(new THREE.CylinderGeometry(.041,.058,len,7),sleeveMat.clone());a.position.set(x,y-.12,z+.1);a.rotation.x=.95;a.rotation.z=x<0?-.35:.05;arms.add(a);const h=new THREE.Mesh(new THREE.BoxGeometry(.072,.083,.09),skinMat.clone());h.position.set(x,y+.035,z-.025);h.rotation.x=.15;arms.add(h);}sleeveMat.dispose();skinMat.dispose();gunPivot.add(arms);game.reloadUntil=0;game.burstLeft=0;game.inspectUntil=0;}
+ for(const [x,y,z,len] of [[.015,-.13,.16,.32],[-.15,-.12,-.12,.4]]){const a=new THREE.Mesh(new THREE.CylinderGeometry(.041,.058,len,7),sleeveMat.clone());a.position.set(x,y-.12,z+.1);a.rotation.x=.95;a.rotation.z=x<0?-.35:.05;arms.add(a);const h=new THREE.Mesh(new THREE.BoxGeometry(.072,.083,.09),skinMat.clone());h.position.set(x,y+.035,z-.025);h.rotation.x=.15;arms.add(h);}sleeveMat.dispose();skinMat.dispose();gunPivot.add(arms);lightTrackedEquipment();game.reloadUntil=0;game.burstLeft=0;game.inspectUntil=0;}
 function safeSave(fn){try{return fn();}catch(e){ui.toast(e.message);return null;}}
 function yieldLoadingFrame(){
  return new Promise(resolve=>{
@@ -379,14 +388,18 @@ function findInteraction(){
  // Rescue-line handles are selected before stations, using the source's
  // generous near-handle focus and vertical footing check, without a wall trace.
  let zipline=null,zipDistance=2.4;
- for(const item of world.interactables){if(item.type!=='zipline'||!world.rooms[item.roomId]?.opened)continue;const to=item.usePosition.clone().sub(origin),distance=to.length();if(distance>zipDistance||Math.abs((vr.active?game.position.y:origin.y-1.55)-item.pos.y)>1)continue;if(distance>1.04&&to.divideScalar(distance).dot(direction)<.32)continue;zipline=item;zipDistance=distance;}
+ for(const item of world.interactables){if(item.type!=='zipline'||!world.rooms[item.roomId]?.opened)continue;const to=focusDelta.subVectors(item.usePosition,origin),distance=to.length();if(distance>zipDistance||Math.abs((vr.active?game.position.y:origin.y-1.55)-item.pos.y)>1)continue;if(distance>1.04&&to.divideScalar(distance).dot(direction)<.32)continue;zipline=item;zipDistance=distance;}
  if(zipline)return zipline;
  for(const item of world.interactables){
   if(item.type==='zipline')continue;
   if(item.type==='door'){if(item.opened||!world.rooms[item.a].opened&&!world.rooms[item.b].opened)continue;}else if(!world.rooms[item.roomId].opened)continue;
-  const point=item.usePosition?.clone()||item.pos.clone().add(new THREE.Vector3(0,1.12,0));
-  if(item.type==='door'&&item.door.width>3){const across=new THREE.Vector3(1,0,0).applyQuaternion(item.door.quaternion),offset=origin.clone().sub(point).dot(across);point.addScaledVector(across,clamp(offset,-item.door.width/2+.12,item.door.width/2-.12));}
-  const to=point.sub(origin),distance=to.length();if(distance>2.45||distance<.01)continue;
+  const to=focusDelta.subVectors(item.usePosition||item.pos,origin);
+  if(!item.usePosition)to.y+=1.12;
+  if(item.type==='door'&&item.door.width>3){
+   const across=focusAcross.set(1,0,0).applyQuaternion(item.door.quaternion);
+   to.addScaledVector(across,clamp(-to.dot(across),-item.door.width/2+.12,item.door.width/2-.12));
+  }
+  const distance=to.length();if(distance>2.45||distance<.01)continue;
   const ray=to.divideScalar(distance),aim=ray.dot(direction);if(aim<.56||aim<.69&&distance>1.15)continue;
   const quality=aim-distance/8.2;if(quality<=score)continue;
   if(world.raycastDistance(origin,ray,distance,new Set(item.colliders||[]))<distance-(item.type==='door'?.16:.06))continue;
@@ -395,6 +408,7 @@ function findInteraction(){
  if(best?.type==='door'){const here=world.roomAt(game.position),other=best.a===here?.id?best.b:best.a;best.label=`Open ${world.rooms[other].name}`;}
  return best;
 }
+const focusDelta=new THREE.Vector3(),focusAcross=new THREE.Vector3();
 function interactionText(i){
  if(game.expeditions?.handles(i))return game.expeditions.prompt(i,game,game.time);
  if(i.type==='zipline')return ziplinePrompt(world,i);
@@ -519,8 +533,8 @@ function tick(dt){
  if(game.health<=0){state.x=state.y=0;state.fire=state.aim=state.sprint=false;}
  const aim=state.aim&&game.health>0&&!game.weaponInMachine&&game.time>=game.knifeUntil&&game.reloadUntil<=game.time;game.aimBlend=THREE.MathUtils.damp(game.aimBlend,aim?1:0,14,dt);
  updatePlayerCamera(state);
- const autoOptions={enabled:profile.data.settings.autoFire!==false,inputActive:input.active,hidden:vr?.active?!vr.tracked:document.hidden};
- const autoIntent=state.sprint&&!state.fire&&readWeaponRay()?autoFireIntent(game,combatRay.origin,combatRay.direction,autoOptions):null;
+ const autoOptions={enabled:!vr?.active&&profile.data.settings.autoFire!==false,inputActive:input.active,hidden:document.hidden};
+ const autoIntent=autoOptions.enabled&&state.sprint&&!state.fire&&readWeaponRay()?autoFireIntent(game,combatRay.origin,combatRay.direction,autoOptions):null;
  const firing=(state.fire||autoIntent)&&game.reloadUntil<=game.time;
  const sprint=game.health>0&&!game.weaponInMachine&&!state.crouch&&(game.reloadUntil>game.time||(state.sprint&&!firing&&!aim&&game.time>=game.knifeUntil));
  const speed=(state.crouch?SURVIVOR.crouch:sprint?SURVIVOR.sprint:aim?SURVIVOR.aim:SURVIVOR.walk)*(game.time<game.slowUntil?.65:1);
@@ -537,7 +551,11 @@ function tick(dt){
    const y=step?floor:game.position.y;
    if(world.canMove(x,z,y,SURVIVOR.radius,height)){game.position.set(x,y,z);if(game.grounded&&!step){game.grounded=false;game.vertical=0;}}
   };
-  for(let j=0;j<steps;j++){move(game.position.x+game.velocity.x*dt/steps,game.position.z);move(game.position.x,game.position.z+game.velocity.z*dt/steps);}
+  for(let j=0;j<steps;j++){
+   // Still check support once at rest in case the floor moved.
+   if(game.velocity.x||!game.velocity.z)move(game.position.x+game.velocity.x*dt/steps,game.position.z);
+   if(game.velocity.z)move(game.position.x,game.position.z+game.velocity.z*dt/steps);
+  }
   if(!game.grounded){
    game.vertical-=SURVIVOR.gravity*dt;const nextY=game.position.y+game.vertical*dt,floor=world.groundY(game.position.x,game.position.z,game.position.y);
    if(game.vertical<=0&&Number.isFinite(floor)&&nextY<=floor){game.position.y=floor;game.vertical=0;game.grounded=true;}
@@ -567,12 +585,20 @@ function tick(dt){
  if(game.health>0&&game.health<game.maxHealth&&game.time-game.lastHurt>=5)game.health=Math.min(game.maxHealth,game.health+15*dt);
  world.update(dt,game.time,game.position);
  updateEffects(dt);
- game.interaction=game.health>0&&!game.transit?findInteraction():null;
- updateInteractionPrompt(game.interaction);
  if(game.time>=game.nextGrowl){game.nextGrowl=game.time+4+visualRandom()*5;const nearest=game.director.enemies.find(e=>e.alive&&e.position.distanceTo(game.position)<14);if(nearest)sound.play('ZombieHunt_1',.18,.85+visualRandom()*.15);}
  if(game.time>=game.nextCheckpoint){game.nextCheckpoint=game.time+25;checkpoint();}
  animateGun(dt,state,moving,sprint);
- hudTick-=dt;if(hudTick<=0){hudTick=.09;updateHud();}
+ hudTick-=dt;
+}
+// A missed display frame can require several physics steps. Only the final
+// pose needs an interaction trace, HUD refresh and optional lens render.
+function advanceFrame(elapsed){
+ stepPlayingFrame(elapsed,tick,active);
+ if(!active())return;
+ game.interaction=game.health>0&&!game.transit?findInteraction():null;
+ updateInteractionPrompt(game.interaction);
+ if(hudTick<=0){hudTick=.09;updateHud();}
+ if(vr?.active&&weaponScope)weaponScope.update(renderer,scene,vr,game.time,gunModel.visible&&game.reloadUntil<=game.time);
 }
 function animateGun(dt,state,moving,sprint){if(!gunModel)return;game.recoil=THREE.MathUtils.damp(game.recoil,0,19,dt);const aiming=game.aimBlend,inspect=game.inspectUntil>game.time?Math.sin((2.4-(game.inspectUntil-game.time))/2.4*Math.PI):0;const reloading=game.reloadUntil>game.time?Math.sin((game.time-game.reloadStart)/(game.reloadUntil-game.reloadStart)*Math.PI):0,knifing=game.knifeUntil>game.time;
  if(vr.active){
@@ -585,7 +611,6 @@ function animateGun(dt,state,moving,sprint){if(!gunModel)return;game.recoil=THRE
   gunPivot.rotation.set(reloading*.40-inspect*.18,inspect*.65,reloading*-.46);
   if(knifing)gunPivot.rotation.z-=Math.sin((1-(game.knifeUntil-game.time)/SURVIVOR.knifeDuration)*Math.PI)*.65;
   if(current().sight==='Magnified'&&!weaponScope)weaponScope=new WeaponScope(gunModel);
-  weaponScope?.update(renderer,scene,vr,game.time,gunModel.visible&&reloading===0);
   const slide=gunModel.userData.action;if(slide){slide.userData.restZ??=slide.position.z;slide.position.z=slide.userData.restZ+game.recoil*.4;}
   return;
  }
@@ -611,17 +636,50 @@ function updateEffects(dt){
   if(game.time>=f.nextTick){f.nextTick=game.time+.55;game.director.damageRadius(f.pos,f.radius,f.damage,{...f.ctx,chainDepth:1});if(f.rewind)for(const e of game.director.enemies)if(e.alive&&e.position.distanceTo(f.pos)<f.radius)game.director.rewind(e,2);if(f.kind==='trap'&&age>1&&f.pos.distanceTo(game.position)<f.radius)hurt(12,{type:'Trap'});}
  }
 }
+function hudText(selector,value){
+ const node=$(selector);
+ if(node.textContent!==value)node.textContent=value;
+}
 function updateHud(){
- if(!game)return;const g=current(),s=stats(),time=game.time;$('#wave-label').textContent=game.practice?'PRACTICE':'ROUND';$('#wave').textContent=game.practice?'∞':String(game.record.wave).padStart(2,'0');$('#remaining').textContent=game.practice?'No progression earned':game.waveWait>0?`Next round in ${Math.ceil(game.waveWait)}`:`${game.director.remaining} remaining`;
- const room=world.roomAt(game.position);$('#location').textContent=room?.address||VENUES[game.venue].name;
- $('#objective').textContent=game.hasQuest?game.questState.objective({power:game.power}):game.power?'Survive the night':'Find the main breaker';
- $('#points').textContent=`${Math.floor(game.points).toLocaleString()} POINTS`;$('#health').textContent=`${Math.ceil(game.health)} HEALTH`;$('#health-bar').style.width=`${clamp(game.health/maxHealth(game.perks,game.curse)*100,0,100)}%`;$('#health-bar').style.background=game.health<35?'#d56855':'#d5ddbf';$('#weapon-name').textContent=g.tier?s.upgradedName:s.name;$('#ammo').innerHTML=`${g.mag}<span> / ${game.practice?'∞':g.reserve}</span>`;$('#build-tag').textContent=[g.tier?`${g.evolution.toUpperCase()} ${'◆'.repeat(g.tier)}`:'',SIGHT_NAMES[g.sight],game.curse].filter(Boolean).join(' · ');
- $('#perks').innerHTML=PERKS.filter(p=>game.perks.has(p.id)).map(p=>`<span class="perk-icon" title="${p.name}" style="color:${p.color}">${p.id==='DoubleTap'?'D':p.id[0]}</span>`).join('');
- $('#hitmarker').classList.toggle('flash',time<hitUntil);$('#hurt').style.opacity=time-game.lastHurt<.75?String((1-(time-game.lastHurt)/.75)*(game.hurtStrength||.5)):'0';$('#notice').classList.toggle('show',time<noticeUntil);
- const reloading=game.reloadUntil>time;$('#reload-meter').style.display=reloading?'block':'none';if(reloading)$('#reload-meter i').style.width=`${(time-game.reloadStart)/(game.reloadUntil-game.reloadStart)*100}%`;
- const buffs=[];if(game.infiniteUntil>time)buffs.push(`INFINITE AMMO ${Math.ceil(game.infiniteUntil-time)}s`);if(game.instaUntil>time)buffs.push(`INSTA-KILL ${Math.ceil(game.instaUntil-time)}s`);if(game.doubleUntil>time)buffs.push(`2× POINTS ${Math.ceil(game.doubleUntil-time)}s`);$('#powerups').textContent=buffs.join(' · ');
- const boss=game.director.boss;$('#boss-hud').classList.toggle('hidden',!boss);if(boss){$('#boss-name').textContent=boss.name;$('#boss-bar').style.width=`${boss.health/boss.maxHealth*100}%`;}
- drawMap($('#minimap'),false);
+ if(!game)return;
+ const g=current(),s=stats(),time=game.time;
+ hudText('#wave-label',game.practice?'PRACTICE':'ROUND');
+ hudText('#wave',game.practice?'∞':String(game.record.wave).padStart(2,'0'));
+ hudText('#remaining',game.practice?'No progression earned':game.waveWait>0?`Next round in ${Math.ceil(game.waveWait)}`:`${game.director.remaining} remaining`);
+ const room=world.roomAt(game.position);
+ hudText('#location',room?.address||VENUES[game.venue].name);
+ hudText('#objective',game.hasQuest?game.questState.objective({power:game.power}):game.power?'Survive the night':'Find the main breaker');
+ hudText('#points',`${Math.floor(game.points).toLocaleString()} POINTS`);
+ hudText('#health',`${Math.ceil(game.health)} HEALTH`);
+ $('#health-bar').style.width=`${clamp(game.health/maxHealth(game.perks,game.curse)*100,0,100)}%`;
+ $('#health-bar').style.background=game.health<35?'#d56855':'#d5ddbf';
+ hudText('#weapon-name',g.tier?s.upgradedName:s.name);
+ const ammo=$('#ammo'),reserve=game.practice?'∞':g.reserve;
+ if(ammo.textContent!==`${g.mag} / ${reserve}`)ammo.innerHTML=`${g.mag}<span> / ${reserve}</span>`;
+ hudText('#build-tag',[g.tier?`${g.evolution.toUpperCase()} ${'◆'.repeat(g.tier)}`:'',SIGHT_NAMES[g.sight],game.curse].filter(Boolean).join(' · '));
+ const perks=$('#perks'),owned=[...game.perks].join(',');
+ if(perks.dataset.owned!==owned){
+  perks.dataset.owned=owned;
+  perks.innerHTML=PERKS.filter(p=>game.perks.has(p.id)).map(p=>`<span class="perk-icon" title="${p.name}" style="color:${p.color}">${p.id==='DoubleTap'?'D':p.id[0]}</span>`).join('');
+ }
+ $('#hitmarker').classList.toggle('flash',time<hitUntil);
+ $('#hurt').style.opacity=time-game.lastHurt<.75?String((1-(time-game.lastHurt)/.75)*(game.hurtStrength||.5)):'0';
+ $('#notice').classList.toggle('show',time<noticeUntil);
+ const reloading=game.reloadUntil>time;
+ $('#reload-meter').style.display=reloading?'block':'none';
+ if(reloading)$('#reload-meter i').style.width=`${(time-game.reloadStart)/(game.reloadUntil-game.reloadStart)*100}%`;
+ const buffs=[];
+ if(game.infiniteUntil>time)buffs.push(`INFINITE AMMO ${Math.ceil(game.infiniteUntil-time)}s`);
+ if(game.instaUntil>time)buffs.push(`INSTA-KILL ${Math.ceil(game.instaUntil-time)}s`);
+ if(game.doubleUntil>time)buffs.push(`2× POINTS ${Math.ceil(game.doubleUntil-time)}s`);
+ hudText('#powerups',buffs.join(' · '));
+ const boss=game.director.boss;
+ $('#boss-hud').classList.toggle('hidden',!boss);
+ if(boss){
+  hudText('#boss-name',boss.name);
+  $('#boss-bar').style.width=`${boss.health/boss.maxHealth*100}%`;
+ }
+ if(!vr?.active||vrPanel?.needsMap(game,world))drawMap($('#minimap'),false);
 }
 function drawMap(canvas,full=false){if(!canvas||!world||!game)return;const c=canvas.getContext('2d'),W=canvas.width,H=canvas.height;c.clearRect(0,0,W,H);c.fillStyle=full?'#07110d':'#07110dc0';c.fillRect(0,0,W,H);
  const here=world.roomAt(game.position),floor=here?.level??0;let rooms=world.rooms.filter(r=>r.opened);
@@ -632,7 +690,7 @@ function drawMap(canvas,full=false){if(!canvas||!world||!game)return;const c=can
  c.lineWidth=full?3:2;for(const d of world.doors){if(!world.rooms[d.a].opened&&!world.rooms[d.b].opened)continue;if(game.venue==='Vertigo'&&world.rooms[d.a].level!==floor&&world.rooms[d.b].level!==floor)continue;c.strokeStyle=d.opened?'#59796a':'#c1985c';c.beginPath();c.moveTo(px(d.A.x),pz(d.A.z));for(const p of d.path||[d.B])c.lineTo(px(p.x),pz(p.z));c.stroke();}
  for(const r of rooms){c.fillStyle=r.opened?'#2a463b':'#17231d';c.strokeStyle=r.opened?'#658b77':'#414c3e';c.fillRect(px(r.center.x-r.w/2),pz(r.center.z-r.d/2),r.w*scale,r.d*scale);c.strokeRect(px(r.center.x-r.w/2),pz(r.center.z-r.d/2),r.w*scale,r.d*scale);if(full&&r.opened&&r.w*scale>55){c.font='11px Arial';c.fillStyle='#a9bdad';c.textAlign='center';const short=r.name.length>20?r.name.slice(0,19)+'…':r.name;c.fillText(short,px(r.center.x),pz(r.center.z)+3);}}
  const symbols={power:'ϟ',pack:'P',box:'?',perk:'+',quest:'◇',transit:'↔',trap:'!'};for(const item of world.interactables){if(!symbols[item.type]||!world.rooms[item.roomId].opened||game.venue==='Vertigo'&&world.rooms[item.roomId].level!==floor)continue;c.font=`bold ${full?16:17}px Arial`;c.fillStyle=item.complete?'#668979':item.type==='power'?'#e9c76b':item.type==='pack'?'#bea0ef':'#a2c5b5';c.textAlign='center';c.fillText(symbols[item.type],px(item.pos.x),pz(item.pos.z)+5);}
- c.save();c.translate(px(game.position.x),pz(game.position.z));c.rotate(-game.yaw);c.fillStyle='#f6d294';c.beginPath();c.moveTo(0,-7);c.lineTo(-5,5);c.lineTo(0,2);c.lineTo(5,5);c.closePath();c.fill();c.restore();if(full&&game.venue==='Vertigo'){c.font='15px Arial';c.textAlign='left';c.fillStyle='#d7c8a5';c.fillText(`FLOOR ${floor+1} · stairs and lifts connect floors`,18,24);}
+ c.save();c.translate(px(game.position.x),pz(game.position.z));c.rotate(-game.yaw);if(vr?.active&&!full)c.scale(2,2);c.fillStyle='#f6d294';c.beginPath();c.moveTo(0,-7);c.lineTo(-5,5);c.lineTo(0,2);c.lineTo(5,5);c.closePath();c.fill();c.restore();if(full&&game.venue==='Vertigo'){c.font='15px Arial';c.textAlign='left';c.fillStyle='#d7c8a5';c.fillText(`FLOOR ${floor+1} · stairs and lifts connect floors`,18,24);}
 }
 function resetFrameTime(){last=performance.now();frameCount=0;fpsTime=0;}
 function frame(now,xrFrame){
@@ -642,7 +700,10 @@ function frame(now,xrFrame){
   const wasPlaying=active();
   vr.updateFrame(xrFrame,{game:currentGame,world,playing:wasPlaying});
   if(vr.tracked){
-   if(wasPlaying&&active()&&world&&!starting)stepPlayingFrame(elapsed,tick,active);
+   if(wasPlaying&&active()&&world&&!starting){
+    vr.observeFrame(elapsed);
+    advanceFrame(elapsed);
+   }
    syncWeaponPresentation();
    vrPanel?.update(vr.head,vr.pointerRay(),now);
   }
@@ -652,7 +713,7 @@ function frame(now,xrFrame){
   return;
  }
  if(!loaded||!world||starting)return;
- if(active())stepPlayingFrame(elapsed,tick,active);
+ if(active())advanceFrame(elapsed);
  else if(!game||game.state==='ended'){
   const dt=Math.min(.05,elapsed);
   previewTime+=dt;camera.rotation.y=(world.spawnYaw||0)+Math.sin(previewTime*.09)*.38;

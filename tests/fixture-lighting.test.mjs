@@ -48,3 +48,25 @@ test('crowded and wide layouts bound per-surface work and world texture memory',
   field.dispose();
   mesh.geometry.dispose();
 });
+
+test('equipment can move between tracked and flat views without retaining fixture uniforms', () => {
+  const field = new FixtureLighting([lamp(0)]);
+  const mount = new THREE.Group();
+  const material = new THREE.MeshStandardMaterial();
+  const model = new THREE.Mesh(new THREE.BoxGeometry(), material);
+  mount.add(model);
+  const original = material.onBeforeCompile, key = material.customProgramCacheKey();
+  field.apply(mount);
+  assert.notEqual(material.onBeforeCompile, original);
+  const appliedVersion = material.version;
+  field.remove(mount);
+  assert.equal(material.onBeforeCompile, original);
+  assert.equal(material.customProgramCacheKey(), key);
+  assert.ok(material.version > appliedVersion);
+  assert.equal(field.materials.size, 0);
+  field.apply(mount);
+  field.dispose();
+  assert.equal(material.onBeforeCompile, original);
+  material.dispose();
+  model.geometry.dispose();
+});

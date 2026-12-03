@@ -18,6 +18,68 @@ function samplePassage(path,distance){
  return {position:path[0]?.clone()||ZERO.clone(),direction:new THREE.Vector3(0,0,1),segment:0};
 }
 
+// Only fixed opaque walls and floors can hide scenery. A candidate must lie
+// entirely behind a single face in each eye. Open doorways, moving machinery,
+// terrain and signs never become blockers, even when their bounds overlap.
+const AXES = ['x', 'y', 'z'];
+const UNIT_BOX = new THREE.Box3(new THREE.Vector3(-.5,-.5,-.5),new THREE.Vector3(.5,.5,.5));
+
+function blockingFace(matrix, room) {
+  const box = UNIT_BOX.clone().applyMatrix4(matrix);
+  const size = box.getSize(new THREE.Vector3());
+  const axis = AXES.slice().sort((a,b)=>size[a]-size[b]);
+  const [depth,u,v] = axis;
+  if (size[u] < 1.3 || size[v] < 1.3 || size[depth] < .015) return null;
+  // A rotated box's axis-aligned bounds can fill a real opening. Only use
+  // aligned slabs, and inset the edges to keep coplanar trim and seams visible.
+  if (size.x*size.y*size.z > Math.abs(matrix.determinant())*1.000001) return null;
+  box.expandByScalar(-.004);
+  return {box,room,depth,u,v,area:size[u]*size[v],center:box.getCenter(new THREE.Vector3())};
+}
+
+function fitsAxis(box, edge, eye, axis, a, b) {
+  const lo = edge.min[axis]-eye[axis], hi = edge.max[axis]-eye[axis];
+  return box.min[axis]-eye[axis] > Math.max(a*lo,b*lo) && box.max[axis]-eye[axis] < Math.min(a*hi,b*hi);
+}
+
+function behindFace(box, face, eye) {
+  const {depth,u,v,center} = face;
+  const distance = center[depth] - eye[depth];
+  const a = (box.min[depth]-eye[depth])/distance;
+  const b = (box.max[depth]-eye[depth])/distance;
+  if (a <= 1 || b <= 1) return false;
+  // The two ends of the box must fit within the projected face on both axes.
+  return fitsAxis(box,face.box,eye,u,a,b) && fitsAxis(box,face.box,eye,v,a,b);
+}
+
+function eyeVisibility(camera, blockers) {
+  const position = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+  const projection = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(projection);
+  // A clipped near face cannot safely occlude objects. Test its least-forward
+  // corner against the true eye plane, including off-axis WebXR projections.
+  const near = frustum.planes[5], corner = new THREE.Vector3(), faces = [];
+  if (camera.isPerspectiveCamera) {
+    for (const face of blockers) {
+      if (face.room && !face.room.group.visible) continue;
+      const d2 = face.box.distanceToPoint(position) ** 2;
+      if (d2 > 30*30 || !frustum.intersectsBox(face.box)) continue;
+      for (const axis of AXES) corner[axis] = near.normal[axis]>0 ? face.box.min[axis] : face.box.max[axis];
+      if (near.distanceToPoint(corner) <= 0 || Math.abs(face.center[face.depth]-position[face.depth]) < .01) continue;
+      faces.push({face,score:face.area/(1+d2)});
+    }
+    faces.sort((a,b)=>b.score-a.score);
+    faces.length=Math.min(faces.length,48);
+  }
+  return {position,frustum,faces};
+}
+
+function visibleToEye(box, eye) {
+  if (!eye.frustum.intersectsBox(box)) return false;
+  for (const {face} of eye.faces) if (behindFace(box,face,eye.position)) return false;
+  return true;
+}
+
 /** Draws the original C++ map output. No browser room generator is used here.
  * NativeCollision consumes the same primitive transforms and procedural triangles.
  * Unreal lighting and station actor animation are separate browser renderers.
@@ -35,7 +97,7 @@ export class NativeWorld extends World {
    const center=nativePosition(raw.center),group=new THREE.Group();group.name=`Native room ${raw.id}: ${raw.name}`;group.position.copy(center);this.group.add(group);
    return {...raw,x:center.x,y:center.y,z:center.z,center,w:raw.half[0]/50,d:raw.half[1]/50,height:raw.height/100,level:heights.indexOf(Math.round(raw.center[2])),group,opened:data.roomOpen?.[raw.id]??raw.id===data.startingRoom,visited:raw.id===data.startingRoom,solid:[],mountCount:0,address:raw.name,depth:Infinity};
   });
-  this._stationArt=[];this._nativeGeometry();this._nativeDoors();this._nativeStations();this._nativeZiplines();this._openPublicRoutes();this._refreshClosures();
+  this._occluders=[];this._stationArt=[];this._nativeGeometry();this._nativeDoors();this._nativeStations();this._nativeZiplines();this._openPublicRoutes();this._refreshClosures();
   this.physics=new NativeCollision(data,this);
   this.spawn=nativePosition(data.spawn.feet);this.spawnYaw=-Math.PI/2-data.spawn.yaw*Math.PI/180;
   this.bounds=this.physics.bounds.clone();for(const room of this.rooms){this.bounds.expandByPoint(room.center.clone().add(new THREE.Vector3(-room.w/2,0,-room.d/2)));this.bounds.expandByPoint(room.center.clone().add(new THREE.Vector3(room.w/2,room.height,room.d/2)));}
@@ -45,9 +107,12 @@ export class NativeWorld extends World {
    if(!this._capturedSky){const sky=createNativeSky(this.venue,this.bounds);if(sky){this.group.add(sky);this._nativeExtras.push(sky);}}
   }
   this._installFixtureLighting(this._sourceLights);
+  this._installVisibility();
   this._refreshSpawns();this._refreshTransit();this.update(1,0,this.spawn);
  }
  _nativeMaterials(palette){
+  const batches = new Map();
+  this._batchPalette = [];
   this.nativePalette=palette.map((rgb,index)=>{
    const color=colorRGB(rgb),material=new THREE.MeshStandardMaterial({color,roughness:index===4?.38:.82,metalness:0});
    if(index>=19&&index<=22){material.emissive.copy(color);material.emissiveIntensity=3.4;}
@@ -57,6 +122,17 @@ export class NativeWorld extends World {
     if(!texture){this._nativeTextureCache??=new Map();texture=new THREE.TextureLoader().load(TEXTURES[textureKey]);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.anisotropy=4;this.textures.add(texture);this._nativeTextureCache.set(textureKey,texture);}
     material.map=texture;
    }
+   // Color varies per instance. Keep separate draws only where a texture,
+   // surface response or emissive color changes.
+   const key = [textureKey, material.roughness, material.emissive.getHex()].join('/');
+   if (!batches.has(key)) {
+    const batch = material.clone();
+    batch.color.set(0xffffff);
+    if (batch.roughness >= .8) batch.defines.LV_ROUGH_ROOM = 1;
+    this.materials.set('native-batch-' + key, batch);
+    batches.set(key, batch);
+   }
+   this._batchPalette[index] = batches.get(key);
    this.materials.set(`native-finish-${index}`,material);return material;
   });
  }
@@ -74,17 +150,26 @@ export class NativeWorld extends World {
   for(const geometry of geometries)this._geometries.add(geometry);
   for(const record of data.shapes){
    const [type,finish,,,,sx,sy,sz]=record;if(type===3||record[13]===false||!geometries[type]||sx<=0||sy<=0||sz<=0)continue;
-   const room=this.rooms[record[12]],parent=room?.group||this.group,key=`${record[12]}:${type}:${finish}`;
-   if(!buckets.has(key))buckets.set(key,{parent,room,type,finish,records:[]});buckets.get(key).records.push(record);
+   const room=this.rooms[record[12]],parent=room?.group||this.group,material=this._batchPalette[finish];
+   // Large exterior collections should not keep the whole skyline in one draw
+   // spanning the entire map. Room interiors already have useful spatial bounds.
+   const sector=room ? room.id : `exterior/${Math.floor(record[2]/2400)}/${Math.floor(record[3]/2400)}`;
+   const key=`${sector}:${type}:${material.id}`;
+   if(!buckets.has(key))buckets.set(key,{parent,room,type,material,records:[]});buckets.get(key).records.push(record);
   }
   this.renderedNativeShapes=0;
   for(const bucket of buckets.values()){
-   const mesh=new THREE.InstancedMesh(geometries[bucket.type],this.nativePalette[bucket.finish],bucket.records.length);mesh.name=`Native primitives ${bucket.type}/${bucket.finish}`;
+   const mesh=new THREE.InstancedMesh(geometries[bucket.type],bucket.material,bucket.records.length);mesh.name=`Native primitives ${bucket.type}/${bucket.material.id}`;
    bucket.records.forEach((record,index)=>{
     const position=nativePosition(record.slice(2,5)).sub(bucket.room?.center||ZERO),scale=new THREE.Vector3(record[5],record[7],record[6]).multiplyScalar(.01);
     matrix.compose(position,nativeQuaternion(record[8],record[9],record[10]),scale);mesh.setMatrixAt(index,matrix);
+    mesh.setColorAt(index,this.nativePalette[record[1]].color);
+    if (bucket.type===0 && scale.x*scale.y+scale.y*scale.z+scale.z*scale.x>=1.69) {
+     const face=blockingFace(matrix.clone().setPosition(position.add(bucket.room?.center||ZERO)),bucket.room);
+     if(face)this._occluders.push(face);
+    }
    });
-   mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();bucket.parent.add(mesh);this.renderedNativeShapes+=bucket.records.length;
+   mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingBox();mesh.computeBoundingSphere();bucket.parent.add(mesh);this.renderedNativeShapes+=bucket.records.length;
   }
   this._nativeMeshes=data.meshes.map(raw=>{const room=this.rooms[raw.room];return this._nativeMesh(raw,room?.group||this.group,room?.center||ZERO);});
   for(const raw of data.texts)this._nativeText(raw);
@@ -114,7 +199,7 @@ export class NativeWorld extends World {
   const mesh=new THREE.Mesh(geometry,material);mesh.name=raw.tag||textureKey||'Native procedural surface';mesh.visible=raw.visible!==false;mesh.userData.nativeSource=raw;
   // Three.js reverses front-face winding for a reflected object transform.
   mesh.matrix.set(.01,0,0,-origin.x,0,0,.01,-origin.y,0,.01,0,-origin.z,0,0,0,1);mesh.matrix.decompose(mesh.position,mesh.quaternion,mesh.scale);mesh.matrixAutoUpdate=false;
-  if(sky){mesh.renderOrder=-100;mesh.frustumCulled=false;}
+  if(sky){mesh.renderOrder=100000;mesh.frustumCulled=false;}
   parent.add(mesh);return mesh;
  }
  _nativeText(raw,parent,origin){
@@ -123,7 +208,7 @@ export class NativeWorld extends World {
   const width=Math.min(4096,Math.max(64,...lines.map(line=>context.measureText(line).width+12))),lineHeight=86;canvas.width=Math.ceil(width);canvas.height=lines.length*lineHeight;
   context.font='600 72px Arial,sans-serif';context.textAlign='center';context.textBaseline='middle';context.fillStyle=`rgb(${raw.color.join(',')})`;lines.forEach((line,index)=>context.fillText(line,width/2,lineHeight*(index+.5)));
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;this.textures.add(texture);
-  const material=new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});this.materials.set(`native-text-${this.materials.size}`,material);
+  const material=new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,toneMapped:false});this.materials.set(`native-text-${this.materials.size}`,material);
   const height=raw.height/100*lines.length,geometry=new THREE.PlaneGeometry(height*canvas.width/canvas.height,height);this._geometries.add(geometry);
   const mesh=new THREE.Mesh(geometry,material),room=this.rooms[raw.room];mesh.position.copy(nativePosition(raw.position).sub(origin||(!parent&&room?.center)||ZERO));mesh.quaternion.copy(nativeQuaternion(...(raw.rotation||[0,raw.yaw,0]))).multiply(new THREE.Quaternion().setFromAxisAngle(UP,Math.PI/2));(parent||room?.group||this.group).add(mesh);return mesh;
  }
@@ -200,7 +285,47 @@ export class NativeWorld extends World {
   const all=this.interactables.filter(i=>i.type==='transit'),open=all.filter(i=>this.rooms[i.roomId].opened);
   for(const item of all){item.target=item.targetRoom=item.destination=item.destinationLabel=null;const index=open.indexOf(item);if(index<0||open.length<2)continue;const step=this.venue==='Inbetween'?1+((this.nativeSeed+this.shiftPhase)>>>0)%(open.length-1):1;const dest=open[(index+step)%open.length];item.target=dest.pos.clone();item.targetRoom=dest.roomId;item.destination=dest;item.destinationLabel=this.rooms[dest.roomId].name;}
  }
- dispose(){for(const art of this._stationArt||[])art.dispose?.();for(const extra of this._nativeExtras||[])extra.userData.dispose?.();super.dispose();}
+ _installVisibility(){
+  const scene=this.scene, fixed=[], hidden=[];
+  this.group.updateWorldMatrix(true,true);
+  // Collect bounds once. Exclude moving mechanisms, adjustable text, reward
+  // mounts and the panorama, whose visibility is managed by their owners.
+  const collect=(object,room)=>{
+   if(object.name==='Original mechanism'||object.name==='Original reward display'||object.userData.dynamicCaption)return;
+   if(object.isMesh && object.frustumCulled) {
+    const geometry=object.isInstancedMesh ? object : object.geometry;
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
+    const box=geometry.boundingBox.clone().applyMatrix4(object.matrixWorld).expandByScalar(.01);
+    if(!box.isEmpty())fixed.push({object,room,box});
+   }
+   for(const child of object.children)collect(child,room);
+  };
+  const rooms=new Map(this.rooms.map(room=>[room.group,room]));
+  const doors=new Set(this.doors.map(door=>door.group));
+  for(const child of this.group.children)if(!doors.has(child))collect(child,rooms.get(child));
+  const before=scene.onBeforeRender, after=scene.onAfterRender;
+  const restore=()=>{for(const object of hidden)object.visible=true;hidden.length=0;};
+  scene.onBeforeRender=(renderer,activeScene,camera,target)=>{
+   restore();
+   before.call(scene,renderer,activeScene,camera,target);
+   const cameras=camera.isArrayCamera&&camera.cameras.length?camera.cameras:[camera];
+   const eyes=cameras.map(view=>eyeVisibility(view,this._occluders));
+   // Nearby opaque rooms populate the depth buffer first. This also saves
+   // fragment work on partly visible walls that cannot be omitted entirely.
+   for(const room of this.rooms)room.group.renderOrder=-10000+Math.floor(room.center.distanceTo(eyes[0].position));
+   for(const entry of fixed){
+    if(!entry.object.visible || entry.room&&!entry.room.group.visible)continue;
+    let visible=false;
+    for(const eye of eyes)if(visibleToEye(entry.box,eye)){visible=true;break;}
+    if(visible)continue;
+    entry.object.visible=false;
+    hidden.push(entry.object);
+   }
+  };
+  scene.onAfterRender=(...args)=>{restore();after.apply(scene,args);};
+  this._restoreVisibility=()=>{restore();scene.onBeforeRender=before;scene.onAfterRender=after;};
+ }
+ dispose(){this._restoreVisibility?.();for(const art of this._stationArt||[])art.dispose?.();for(const extra of this._nativeExtras||[])extra.userData.dispose?.();super.dispose();}
  update(dt,time,position){
   this._tick+=dt;this._time=time;
   for(const art of this._stationArt)art.update(dt,time);

@@ -6,7 +6,7 @@ import { CASES, WEAPON_BY_ID } from './data.js';
 
 // Weapon meshes are the actual supplied FBX originals converted to glTF. Figures
 // below adapt MotelZombie.cpp's articulated ring/rod construction in metres.
-const models = new Map(), textures = new Map(), geometryCache = new Map(), zombieTemplates = new Map();
+const models = new Map(), textures = new Map(), zombieTemplates = new Map();
 const nativeFinishes = Object.fromEntries(['ArsenalFinish','ArsenalTuned','WonderTuned'].map(name => [name,assetUrl(`assets/textures/${name}.png`)]));
 const arsenalGun = id => WEAPON_BY_ID[id]?.kind==='bullet' && id!=='Pistol' && id!=='Carbine';
 function nativeSurfaceChannels(material) {
@@ -186,24 +186,53 @@ function patch(a,b,c) {
   const g=new THREE.BufferGeometry(),pts=[...V(a).toArray(),...V(b).toArray(),...V(c).toArray()];
   g.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));g.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,.5,1],2));g.computeVertexNormals();return g;
 }
-function colored(geometry,color) {
-  const g=geometry.index?geometry.toNonIndexed():geometry;
-  if(g!==geometry)geometry.dispose();const c=new THREE.Color(color),rgb=new Float32Array(g.attributes.position.count*3);
+function colored(g,color) {
+  // Only the triangular cloth patches lack indices. Keep the shared vertices
+  // of every other shape, including the UV seams and authored normals.
+  if (!g.index) g.setIndex([0,1,2]);
+  const c=new THREE.Color(color),rgb=new Float32Array(g.attributes.position.count*3);
   for(let i=0;i<rgb.length;i+=3){rgb[i]=c.r;rgb[i+1]=c.g;rgb[i+2]=c.b;}
   g.setAttribute('color',new THREE.BufferAttribute(rgb,3));return g;
 }
-function meshFrom(parts,material,key) {
-  let geometry=geometryCache.get(key);
-  if (!geometry) {
-    const all=parts.map(([g,c])=>colored(g,c));geometry=mergeGeometries(all,false);all.forEach(g=>g.dispose());geometry.computeBoundingSphere();geometryCache.set(key,geometry);
-  } else parts.forEach(([g])=>g.dispose());
-  const mesh=new THREE.Mesh(geometry,material);mesh.castShadow=true;mesh.receiveShadow=true;return mesh;
+function meshFrom(parts,material) {
+  const pieces=parts.map(([g,c])=>colored(g,c));
+  const geometry=mergeGeometries(pieces,false);
+  pieces.forEach(g=>g.dispose());
+  return new THREE.Mesh(geometry,material);
 }
-function makeBone(parent,name,x,y,z) {const b=new THREE.Group();b.name=name;b.position.set(x,y,z);parent.add(b);return b;}
+function makeBone(parent,name,x,y,z) {const b=new THREE.Bone();b.name=name;b.position.set(x,y,z);parent.add(b);return b;}
+
+// Each part is authored in its joint's local coordinates. A single weight of
+// one reproduces that rigid transform exactly, including the head and eyes.
+// Grouping by surface keeps the draw count independent of the joint count.
+function packFigure(group,materials) {
+  const bones=[], pieces=materials.map(()=>[]), meshes=[];
+  group.traverse(node=>{if(node.isMesh)meshes.push(node);});
+  for (const mesh of meshes) {
+    const bone=mesh.parent.name;
+    if (!bones.includes(bone)) bones.push(bone);
+    const joint=bones.indexOf(bone), g=mesh.geometry;
+    const indices=new Uint8Array(g.attributes.position.count*4), weights=new Uint8Array(indices.length);
+    for (let i=0;i<indices.length;i+=4) {indices[i]=joint;weights[i]=255;}
+    g.setAttribute('skinIndex',new THREE.BufferAttribute(indices,4));
+    g.setAttribute('skinWeight',new THREE.BufferAttribute(weights,4,true));
+    pieces[materials.indexOf(mesh.material)].push(g);
+    mesh.removeFromParent();
+  }
+  const geometry=mergeGeometries(pieces.flat(),false);
+  let offset=0;
+  for (const [materialIndex,parts] of pieces.entries()) {
+    const count=parts.reduce((total,part)=>total+part.index.count,0);
+    geometry.addGroup(offset,count,materialIndex);
+    offset+=count;
+    parts.forEach(g=>g.dispose());
+  }
+  return {group,bones,materials,geometry};
+}
 
 function buildZombie(variant='normal',seed=1) {
   variant=String(variant).toLowerCase();const stalker=variant==='stalker',carrier=variant==='carrier',boss=variant==='boss';
-  const style=Math.abs(Math.floor(seed))%8,key=variant+style;
+  const style=Math.abs(Math.floor(seed))%8;
   const coat=['#772f33','#846648','#3f776f','#6d6253','#c5b899','#58635c','#434c56','#536d7c'][style];
   const skin=stalker?'#cbd9df':['#98997b','#928462','#979276','#7e8b83','#99816a','#7d9992','#8a8971','#a19379'][style];
   const pants=stalker?skin:['#383949','#3d575e','#736758','#434950','#483e3b','#424a4b','#414140','#515961'][style];
@@ -218,7 +247,7 @@ function buildZombie(variant='normal',seed=1) {
   const pelvisR=stalker?[[-6,7,10],[-2,10,14],[5,10,15],[11,8,12]]:[[-5,10,16.5],[1,12.6,18.4],[9,11.3,16],[12,10.6,16]];
   const waist=[[loft(pelvisR),pants]];
   if(!stalker){waist.push([loft([[7,11.8,17.5],[10.7,11.45,17.2]]),leather],[rod([11.7,-2.4,9.2],[11.7,2.4,9.2],1.55,1.55,4),brass]);}
-  hips.add(meshFrom(waist,fabric,key+'hips'));
+  hips.add(meshFrom(waist,fabric));
   const chestR=stalker?[[-3,9,11],[6,10,12],[14,8.5,10],[23,10,13],[34,14,20,-1],[41,12,21,-1],[46,8,14],[49,5,6,2]]:[[-2,11.3,16],[5,12,17.3],[20,13.1,18,-.5],[31,14,22,-.1],[42,12.8,22.5,-1],[48,10.4,16.1,-.4],[51,6.7,7.8]];
   const chest=[[loft(chestR,stalker?20:14),stalker?skin:coat]];
   if(stalker){for(const side of [-1,1])for(let r=0;r<5;r++)chest.push([rod([9,side*2,24+2.7*r],[-.2,side*(13+r),28+2.5*r],.82,1.4),pallor]);}
@@ -233,7 +262,7 @@ function buildZombie(variant='normal',seed=1) {
   }
   if(carrier){for(let i=0;i<10;i++){const a=i*2.4,k=i%3;chest.push([ellipsoid([-11+5*Math.cos(a),Math.sin(a)*(13+k*2),2+i*2.8],[(19+k*4)*.5,(18+k*3)*.5,(19+k*4)*.5]),i%3?'#718c25':'#94701a']);}for(const s of [-1,1])chest.push([ellipsoid([8,8*s,5],[9.5,8.5,10.5]),'#718923'],[ellipsoid([15,11*s,10],[5,5,5.5]),'#b3a333']);}
   if(boss)for(const s of [-1,1]){chest.push([rod([-9,s*13,35],[-13,s*27,55],4.5,.3,8),'#7a6b4b']);for(let i=0;i<4;i++)chest.push([rod([14,s*(4+i*4),19+i*3],[15,s*(7+i*4),31+i*2],1.3,1.5),brass]);}
-  torso.add(meshFrom(chest,fabric,key+'chest'));
+  torso.add(meshFrom(chest,fabric));
   const skullR=stalker?[[-5,5,5],[1,6,6],[5,6.9,7.1],[9,9,8.5],[14,9,8.4],[17.8,8.9,8.3,-1.4],[19.8,7.7,7.1,-2.6],[21.1,4.6,4.2,-3.2],[21.5,1,1,-3.4]]:[[1.5,4.5,4.8,3],[3,7.4,7.6,2.2],[7,8.7,9.3,1],[12.2,10.1,10.1],[18.2,10.3,9.7,-.3],[23.4,9,8.1,-1],[25.3,5,5.4,-1.3]];
   const skull=[[loft([[-5,5.5,6,-2],[0,6.1,6.5,-1],[4,6,6]]),skin],[loft(skullR,20),skin]];
   if(!stalker)skull.push([loft([[20.7,9.5,9.45,-1.3],[23.8,9,8,-1.5],[25.8,5.7,5.9,-1.6],[26.2,2.6,3.1,-2.2]],15),hair],[loft([[9,3.2,5,-6],[15,5,9,-4.9],[22.4,6.6,9.5,-3.1]],13),hair]);
@@ -243,28 +272,50 @@ function buildZombie(variant='normal',seed=1) {
   skull.push([loft([[10.1,1,2.4,10.1],[11.2,1.8,2,10.6],[15.7,.55,1,9.9]],7),pallor],[ellipsoid([9.5,0,7],[1.1,4.1,2.5]),'#371d20']);
   for(let i=0;i<5;i++)skull.push([rod([10.35,-3+i*1.4,8],[10.45,-3+i*1.4,6.1],.5,.38,5),'#cdbd94']);
   if(style%3===0)skull.push([rod([10.2,-5.5,12],[9.8,-4.7,6],.8,.3),blood]);
-  head.add(meshFrom(skull,dermis,key+'head'));
-  const eyes=[];for(const s of [-1,1])eyes.push([ellipsoid([10,s*4,14.6],[.65,1.45,.65]),stalker?'#ddf4fb':carrier?'#a1cd53':'#e4c77e']);head.add(meshFrom(eyes,eyeMat,key+'eyes'));
-  const limbs={},elbows={},knees={};
+  head.add(meshFrom(skull,dermis));
+  const eyes=[];for(const s of [-1,1])eyes.push([ellipsoid([10,s*4,14.6],[.65,1.45,.65]),stalker?'#ddf4fb':carrier?'#a1cd53':'#e4c77e']);head.add(meshFrom(eyes,eyeMat));
   for(const side of [-1,1]){
     const name=side<0?'left':'right',arm=makeBone(torso,name+'Arm',side*.21,.42,-.006),elbow=makeBone(arm,name+'Elbow',0,-.29,0),hand=makeBone(elbow,name+'Hand',0,-.25,0);
     const leg=makeBone(hips,name+'Leg',side*.091,0,0),knee=makeBone(leg,name+'Knee',0,-.413,0),foot=makeBone(knee,name+'Foot',0,-.354,0);
-    limbs[name+'Arm']=arm;limbs[name+'Leg']=leg;elbows[name]=elbow;knees[name]=knee;
     const upperR=stalker?[[-30,3.2,3],[-23,3.6,3.9,-.4],[-13,4.95,4.5,1],[-6,5.9,5.2],[0,6.7,6.6],[4,4.8,4.8]]:[[-30.5,4.8,4.5],[-25,5.2,5.3],[-12,5.2,5.7,-.6],[-3,6.5,6.5],[2.5,4,4]];
     const upper=[[loft(upperR),skin]];if(!stalker){const cuff=side<0?-17:-22.5;upper.push([loft([[cuff,6.2,6.5],[cuff+2,6.8,7],[-9,7.3,7.9,-.5],[-1,7.5,7.6],[3.7,4.6,4.7]],11),coat]);}
-    arm.add(meshFrom(upper,dermis,key+name+'upper'));
-    elbow.add(meshFrom([[loft(stalker?[[-29,2.4,2.8],[-19,2.8,3.1],[-10,3.8,3.9,1],[-4,4.3,4],[1,3,3]]:[[-26,3.5,3.3],[-21,3.4,3.8],[-13,4.5,4.7],[-5.4,5.4,5.15,-.8],[1,4.5,4.5]],12),skin],[rod([3.55,1,-21],[4.55,1.6,-9],.3,.65),pallor]],dermis,key+name+'forearm'));
+    arm.add(meshFrom(upper,dermis));
+    elbow.add(meshFrom([[loft(stalker?[[-29,2.4,2.8],[-19,2.8,3.1],[-10,3.8,3.9,1],[-4,4.3,4],[1,3,3]]:[[-26,3.5,3.3],[-21,3.4,3.8],[-13,4.5,4.7],[-5.4,5.4,5.15,-.8],[1,4.5,4.5]],12),skin],[rod([3.55,1,-21],[4.55,1.6,-9],.3,.65),pallor]],dermis));
     const palm=[[loft([[-9.2,2.55,4.3,1.4],[-5,3,4.75,1.1],[-.8,2.6,3.4],[1.2,2.4,2.8]],9),skin]];
     for(let i=0;i<4;i++){const y=(i-1.5)*2.02*side,l=i===3?4.2:i===1?6:5.2;const a=[1.3,y,-8],b=[2.35,y*1.12,-8-l*.66],c=[3.8,y*1.1,-8-l];palm.push([rod(a,b,1.05,.9),skin],[rod(b,c,.91,.6),pallor]);if(stalker)palm.push([rod(c,[c[0]+2,c[1],c[2]-2.7],.55,.05),'#35363e']);}
-    palm.push([rod([1.7,-2.6*side,-3],[3.4,-5.7*side,-6.1],1.45,1.07),skin],[rod([3.4,-5.7*side,-6.1],[5.2,-6.2*side,-8.3],1.08,.67),pallor]);hand.add(meshFrom(palm,dermis,key+name+'hand'));
-    leg.add(meshFrom([[loft(stalker?[[-41,3.8,4],[-33,4.3,4.6,1],[-19,6.3,6.1,1.5],[-7,7.2,7.7,-1],[0,6.5,7]]:[[-42.4,6.7,6.8],[-34,7.1,7.3,1],[-22,8.9,8.9,.4],[-6,10.4,9.9],[2,9.2,8.7]],12),pants]],fabric,key+name+'thigh'));
-    knee.add(meshFrom([[loft(stalker?[[-35,2.8,2.7],[-25,3.3,3.3,-.6],[-14,5,4.1,-1.7],[-5,4.3,4.5],[0,4.2,4.1]]:[[-35,6.8,7],[-27,6.3,6.5,-.5],[-15,7.7,7.6,-1.1],[-6,7.1,7.3,-.6],[2,6.25,6.6]],12),pants]],fabric,key+name+'shin'));
+    palm.push([rod([1.7,-2.6*side,-3],[3.4,-5.7*side,-6.1],1.45,1.07),skin],[rod([3.4,-5.7*side,-6.1],[5.2,-6.2*side,-8.3],1.08,.67),pallor]);hand.add(meshFrom(palm,dermis));
+    leg.add(meshFrom([[loft(stalker?[[-41,3.8,4],[-33,4.3,4.6,1],[-19,6.3,6.1,1.5],[-7,7.2,7.7,-1],[0,6.5,7]]:[[-42.4,6.7,6.8],[-34,7.1,7.3,1],[-22,8.9,8.9,.4],[-6,10.4,9.9],[2,9.2,8.7]],12),pants]],fabric));
+    knee.add(meshFrom([[loft(stalker?[[-35,2.8,2.7],[-25,3.3,3.3,-.6],[-14,5,4.1,-1.7],[-5,4.3,4.5],[0,4.2,4.1]]:[[-35,6.8,7],[-27,6.3,6.5,-.5],[-15,7.7,7.6,-1.1],[-6,7.1,7.3,-.6],[2,6.25,6.6]],12),pants]],fabric));
     const shoe=stalker?[[ellipsoid([4,0,-2],[8.5,4.1,3]),skin]]:[[loft([[-5.2,13,6.7,4.3],[-3.3,14.3,7.15,4.7],[-2.1,14.25,7.11,4.7]],12),'#2a2825'],[loft([[-2.2,14.1,7.1,4.75],[1,13.6,6.85,4.1],[3.5,10,6.4,1.8],[7.3,6.1,6,-1.3]],12),leather]];
-    foot.add(meshFrom(shoe,bootMat,key+name+'shoe'));arm.rotation.x=-.18;elbow.rotation.x=-.15;
+    foot.add(meshFrom(shoe,bootMat));arm.rotation.x=-.18;elbow.rotation.x=-.15;
   }
-  group.userData.dispose=()=>materials.forEach(m=>m.dispose());
   group.userData.variant=variant;
-  return {group,head,torso,hips,limbs,elbows,knees};
+  return packFigure(group,materials);
+}
+
+// The figures have one rigid joint per vertex. Upload the small set of joint
+// transforms directly, avoiding four bone-texture lookups and weighted matrix
+// blending per vertex. Three's skeleton still handles bounds and shadow passes.
+function rigidSkin(mesh) {
+  const {bones}=mesh.skeleton;
+  const matrices=bones.map(()=>new THREE.Matrix4());
+  let lastFrame=-1;
+  mesh.onBeforeRender=renderer=>{
+    if (lastFrame===renderer.info.render.frame) return;
+    lastFrame=renderer.info.render.frame;
+    for (let i=0;i<bones.length;i++) matrices[i].multiplyMatrices(mesh.bindMatrixInverse,bones[i].matrixWorld);
+  };
+  for (const material of mesh.material) {
+    material.customProgramCacheKey=()=>`rigid-figure-${bones.length}`;
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.figureJoints={value:matrices};
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <skinning_pars_vertex>',`uniform mat4 figureJoints[${bones.length}];`)
+        .replace('#include <skinbase_vertex>', 'mat4 joint = figureJoints[int(skinIndex.x)];')
+        .replace('#include <skinnormal_vertex>', 'objectNormal = mat3(joint) * objectNormal;')
+        .replace('#include <skinning_vertex>', 'transformed = (joint * vec4(transformed, 1.0)).xyz;');
+    };
+  }
 }
 
 // The anatomy is built once for each appearance. Spawned actors share the
@@ -273,12 +324,20 @@ export function createZombie(variant='normal',seed=1) {
   variant=String(variant).toLowerCase();
   const style=Math.abs(Math.floor(Number(seed)||0))%8,key=variant+style;
   if(!zombieTemplates.has(key))zombieTemplates.set(key,buildZombie(variant,style));
-  const group=zombieTemplates.get(key).group.clone(true),materials=new Map();
-  const cloneMaterial=original=>{if(!materials.has(original))materials.set(original,original.clone());return materials.get(original);};
-  group.traverse(node=>{if(node.isMesh)node.material=Array.isArray(node.material)?node.material.map(cloneMaterial):cloneMaterial(node.material);});
-  group.userData.dispose=()=>materials.forEach(material=>material.dispose());
+  const template=zombieTemplates.get(key), group=template.group.clone(true);
   const part=name=>group.getObjectByName(name);
-  return {group,head:part('Head'),torso:part('Torso'),hips:part('Hips'),
+  const materials=template.materials.map(material=>material.clone());
+  const mesh=new THREE.SkinnedMesh(template.geometry,materials);
+  const skeleton=new THREE.Skeleton(template.bones.map(part),template.bones.map(()=>new THREE.Matrix4()));
+  mesh.bind(skeleton,new THREE.Matrix4());
+  rigidSkin(mesh);
+  // Cover the full stride, crawl, strike and fall. A bind-pose sphere can clip
+  // limbs at the edge of either eye, and per-frame vertex bounds are expensive.
+  mesh.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.6,0),2.3);
+  mesh.castShadow=mesh.receiveShadow=true;
+  group.add(mesh);
+  group.userData.dispose=()=>{skeleton.dispose();materials.forEach(material=>material.dispose());};
+  return {group,mesh,head:part('Head'),torso:part('Torso'),hips:part('Hips'),
     limbs:{leftArm:part('leftArm'),rightArm:part('rightArm'),leftLeg:part('leftLeg'),rightLeg:part('rightLeg')},
     elbows:{left:part('leftElbow'),right:part('rightElbow')},knees:{left:part('leftKnee'),right:part('rightKnee')}};
 }
