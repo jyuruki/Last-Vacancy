@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { generateLayout, VENUES, STATIONS, randomFor, hashSeed } from './world-data.js';
 import { TEXTURES } from './assets-manifest.js';
 import { PERKS as SOURCE_PERKS } from './data.js';
+import { FixtureLighting } from './fixture-lighting.js';
 
 const UP=new THREE.Vector3(0,1,0),TMP=new THREE.Vector3();
 const CLAMP=THREE.MathUtils.clamp;
@@ -42,7 +43,7 @@ export class World {
   constructor(scene,{venue='Inbetween',size=1,seed='LAST-VACANCY',deferBuild=false}={}){
     this.scene=scene;this.venue=VENUES[venue]?venue:'Inbetween';this.venueInfo=VENUES[this.venue];this.size=+size;this.seed=String(seed);this.layout=deferBuild?null:generateLayout(this.venue,size,seed);
     this.group=new THREE.Group();this.group.name=`Venue:${this.venue}`;scene.add(this.group);
-    this.materials=new Map();this.textures=new Set();this.colliders=[];this._bins=new Map();this._geometries=new Set();this.rooms=[];this.doors=[];this.interactables=[];this.spawnPoints=[];this.animated=[];this._ramps=[];this._lights=[];this._openedRevision=0;this.powered=false;this.shiftPhase=0;this.anchored=false;this._tick=0;this._disposed=false;
+    this.materials=new Map();this.textures=new Set();this.colliders=[];this._bins=new Map();this._geometries=new Set();this.rooms=[];this.doors=[];this.interactables=[];this.spawnPoints=[];this.animated=[];this._ramps=[];this._openedRevision=0;this.powered=false;this.shiftPhase=0;this.anchored=false;this._tick=0;this._disposed=false;
     if(deferBuild)return;
     this._makeMaterials();this._environment();
     for(const raw of this.layout.rooms){const group=new THREE.Group();group.position.set(raw.x,raw.y,raw.z);this.group.add(group);this.rooms.push({...raw,center:new THREE.Vector3(raw.x,raw.y,raw.z),group,solid:[],mountCount:0,visited:raw.opened});}
@@ -50,6 +51,12 @@ export class World {
     for(const r of this.rooms)this._buildRoom(r);
     for(const d of this.doors)this._buildPassage(d);
     this._equipment();this._exterior();
+    const rgb = new THREE.Color(this.venue==='Inbetween'?0xffd59b:this.venue==='TerminalZero'?0xd7ebdc:0xa9d9ec);
+    this.legacyFixtures = this.rooms.map(room => ({
+      position: room.center.clone().add(new THREE.Vector3(0, Math.min(room.height-.6,3.8), 0)),
+      rgb, intensity: this.venue==='Inbetween'?40:32, reach:2800, decay:1.45
+    }));
+    this._installFixtureLighting(this.legacyFixtures);
     const r=this.rooms[this.layout.start];this.spawn=r.center.clone().add(new THREE.Vector3(0,0,3));this.spawnYaw=0;this.startingRoom=r.id;
     if(!this.canMove(this.spawn.x,this.spawn.z,this.spawn.y,.35))this.spawn.copy(r.center);
     this._refreshSpawns();this._refreshTransit();
@@ -70,7 +77,12 @@ export class World {
     const v=this.venue;this.scene.background=new THREE.Color(this.venueInfo.sky);this.scene.fog=new THREE.FogExp2(this.venueInfo.fog,v==='Nature'?.009:.012);
     const ambient=new THREE.HemisphereLight(v==='Inbetween'?0xffe1bd:v==='Nature'?0xd5e3dd:0xc5e0eb,0x302c29,v==='Nature'?1.75:1.1);this.group.add(ambient);
     const sun=new THREE.DirectionalLight(v==='Inbetween'?0xffdbac:0xd6e9f4,v==='Nature'?1.6:.95);sun.position.set(40,80,20);this.group.add(sun);
-    for(let i=0;i<3;i++){const l=new THREE.PointLight(v==='Inbetween'?0xffd59b:v==='TerminalZero'?0xd7ebdc:0xa9d9ec,30,28,1.45);this.group.add(l);this._lights.push(l);}
+  }
+  _installFixtureLighting(sources){
+    this.fixtureLighting = new FixtureLighting(sources);
+    this.fixtureLighting.apply(this.group);
+    this._lightNewObject = event => this.fixtureLighting.apply(event.child);
+    this.scene.addEventListener('childadded',this._lightNewObject);
   }
   _builder(room,group=room?.group){
     const batch=new Map(),origin=room?.center??new THREE.Vector3(),self=this;
@@ -317,7 +329,14 @@ export class World {
   _refreshSpawns(){this.spawnPoints.length=0;for(const r of this.rooms)if(r.opened){for(const s of [-1,1])for(const t of [-1,1]){const p=r.center.clone().add(new THREE.Vector3(s*r.w*.37,0,t*r.d*.37));if(this.canMove(p.x,p.z,p.y,.38))this.spawnPoints.push(p);}for(const s of [-1,1]){const p=r.center.clone().add(new THREE.Vector3(s*r.w*.36,0,0));if(this.canMove(p.x,p.z,p.y,.38))this.spawnPoints.push(p);}}
   }
   _refreshTransit(){const all=this.interactables.filter(i=>i.type==='transit'),open=all.filter(i=>this.rooms[i.roomId].opened).sort((a,b)=>a.roomId-b.roomId);for(const i of all){i.target=null;i.targetRoom=null;const n=open.indexOf(i);if(n<0||open.length<2)continue;const step=this.venue==='Inbetween'?1+this.shiftPhase%(open.length-1):1,dest=open[(n+step)%open.length];i.target=this.rooms[dest.roomId].center.clone();i.targetRoom=dest.roomId;i.destination=dest;i.destinationLabel=this.rooms[dest.roomId].address;}}
-  setPower(on=true){this.powered=!!on;}
+  setPower(on=true){
+    this.powered=!!on;
+    if(this.legacyFixtures){
+      const intensity=(this.powered?45:32)*(this.venue==='Inbetween'?1.25:1);
+      for(const fixture of this.legacyFixtures)fixture.intensity=intensity;
+      this.fixtureLighting.update(0);
+    }
+  }
   shiftMirrors(wave){if(this.venue!=='Inbetween'||wave<3||wave%3||wave===this._lastShiftWave)return false;this._lastShiftWave=wave;if(this.anchored){this.anchored=false;return false;}this.shiftPhase++;this._refreshTransit();return true;}
   triggerTrap(id){const item=this.interactables.find(i=>i.id===id);if(!item||item.cooldown>0)return null;item.active=true;item.activeTime=8;item.cooldown=30;return {pos:this.rooms[item.roomId].center.clone(),radius:6,type:item.trapKind,item};}
   _localPath(from,to,room){
@@ -352,11 +371,9 @@ export class World {
     if(this._tick>.25){this._tick=0;const current=this.roomAt(playerPos);if(current)current.visited=true;
       for(const r of this.rooms){const flat=Math.hypot(r.center.x-playerPos.x,r.center.z-playerPos.z);r.group.visible=flat<85&&Math.abs(r.center.y-playerPos.y)<15||r.id===current?.id;}
       for(const d of this.doors)d.group.visible=this.rooms[d.a].group.visible||this.rooms[d.b].group.visible;
-      const nearest=this.rooms.filter(r=>r.group.visible).sort((a,b)=>a.center.distanceToSquared(playerPos)-b.center.distanceToSquared(playerPos));
-      for(let j=0;j<this._lights.length;j++){const r=nearest[j],l=this._lights[j];l.visible=!!r;if(r){l.position.copy(r.center).add(new THREE.Vector3(0,Math.min(r.height-.6,3.8),0));l.intensity=(this.powered?45:32)*(this.venue==='Inbetween'?1.25:1);}}
     }
   }
-  dispose(){if(this._disposed)return;this._disposed=true;this.scene.remove(this.group);for(const g of this._geometries)g.dispose();for(const m of this.materials.values())m.dispose();for(const t of this.textures)t.dispose();this.colliders.length=0;this._bins.clear();this.rooms.length=0;this.interactables.length=0;}
+  dispose(){if(this._disposed)return;this._disposed=true;this.scene.removeEventListener('childadded',this._lightNewObject);this.fixtureLighting?.dispose();this.scene.remove(this.group);for(const g of this._geometries)g.dispose();for(const m of this.materials.values())m.dispose();for(const t of this.textures)t.dispose();this.colliders.length=0;this._bins.clear();this.rooms.length=0;this.interactables.length=0;}
 }
 
 export { VENUES, SIZE_RANGES, SIZE_NAMES, generateLayout } from './world-data.js';

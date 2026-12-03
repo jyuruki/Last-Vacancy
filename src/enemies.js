@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createZombie } from './models.js';
+import { StalkerCrawl } from './stalker-crawl.js';
 import { NativeZiplineRide, canBoardZipline, ziplineConnected } from './zipline.js';
 import { nativePosition } from './native-collision.js';
 
@@ -203,6 +204,11 @@ export class EnemyDirector {
       practice: !!options.practice, stationary: !!options.stationary,
       lastContext: { weaponId: '' },
     };
+    enemy.stridePhase = enemy.phase;
+    if (type === 'stalker') {
+      enemy.crawl = new StalkerCrawl(rig);
+      enemy.crawl.pose(enemy, 0, this.world, 0, 0, 0, 0);
+    }
     this._decorateTraits(enemy);
     this.enemies.push(enemy);
     if (type === 'boss') this.callbacks.onEvent({ type: 'boss', text: `${enemy.name.toUpperCase()} HAS ARRIVED`, enemy, position: p.clone() });
@@ -249,9 +255,9 @@ export class EnemyDirector {
       } else if (e.launchVelocity) this._tickLaunched(e, dt);
       else if (player.health > 0 && this.time > e.wakeUntil) this._tickEnemy(e, dt, player);
       else e.velocity.set(0, 0, 0);
-      this._animate(e, dt);
       e.group.position.copy(e.position);
       if (this.time < e.wakeUntil) e.group.position.y -= (e.wakeUntil - this.time) / (e.wakeUntil - e.born) * e.spawnDepth;
+      this._animate(e, dt);
     }
     this._updateFields(dt, player);
     this._updateEffects(dt);
@@ -309,7 +315,7 @@ export class EnemyDirector {
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const s = e.scale;
-      const parts = [
+      const parts = e.crawl ? e.crawl.hitRegions : [
         { y: 1.61, r: .18, region: 'head', x: 0 },
         { y: 1.20, r: e.type === 'carrier' ? .36 : .28, region: 'torso', x: 0 },
         { y: .87, r: .24, region: 'torso', x: 0 },
@@ -317,12 +323,20 @@ export class EnemyDirector {
         { y: .43, r: .15, region: 'rightLeg', x: .13 },
       ];
       let best = null;
+      const center = new THREE.Vector3();
       for (const part of parts) {
-        const center = new THREE.Vector3(e.position.x + Math.cos(e.group.rotation.y) * part.x * s, e.group.position.y + part.y * s, e.position.z - Math.sin(e.group.rotation.y) * part.x * s);
-        if (!ray.intersectSphere(new THREE.Sphere(center, part.r * s + sweepRadius), hit)) continue;
+        let radius, region;
+        if (e.crawl) {
+          const [bone, offset, r, name] = part;
+          bone.localToWorld(center.copy(offset)); radius = r; region = name;
+        } else {
+          center.set(e.position.x + Math.cos(e.group.rotation.y) * part.x * s, e.group.position.y + part.y * s, e.position.z - Math.sin(e.group.rotation.y) * part.x * s);
+          radius = part.r * s; region = part.region;
+        }
+        if (!ray.intersectSphere(new THREE.Sphere(center, radius + sweepRadius), hit)) continue;
         const distance = hit.distanceTo(origin);
         if (distance > maxDistance || (best && distance >= best.distance)) continue;
-        best = { enemy: e, distance, headshot: part.region === 'head', region: part.region, point: hit.clone() };
+        best = { enemy: e, distance, headshot: region === 'head', region, point: hit.clone() };
       }
       if (best) hits.push(best);
     }
@@ -585,6 +599,7 @@ export class EnemyDirector {
   }
 
   _tickEnemy(e, dt, player) {
+    const previousSpeed = Math.hypot(e.velocity.x, e.velocity.z);
     e.velocity.set(0, 0, 0);
     if (e.stationary || this.time < e.stunUntil) return;
     if (this.time < e.convertedUntil) { this._tickAlly(e, dt); return; }
@@ -649,7 +664,9 @@ export class EnemyDirector {
     direction.multiplyScalar(1 / distance);
     let factor = this.time < e.frozenUntil ? .05 : this.time < e.chillUntil ? .64 : 1;
     factor *= this.time < e.boostUntil ? 1.22 : e.packBoost;
-    let speed = Math.min(6.175, e.speed * factor);
+    const pace = Math.min(6.175, e.speed * factor);
+    // Native MaxAcceleration is (520 + 240*gait)*1.30 cm/s² at the default chase setting.
+    const speed = Math.min(pace, previousSpeed + (5.20 + 2.40 * e.gait) * 1.30 * dt);
     const contactGap = !lure && distanceSq < 1.5 ** 2 && Math.abs(e.position.y - player.position.y) < .8 ? Math.max(0, Math.sqrt(distanceSq) - .68) : Infinity;
     const step = Math.min(distance, speed * dt, contactGap);
     // Stable separation prevents bodies occupying one point, without increasing pursuit speed.
@@ -1038,29 +1055,37 @@ export class EnemyDirector {
 
   _animate(e, dt) {
     const limbs = e.rig.limbs || {}, now = this.time;
-    const moving = Math.min(1, e.velocity.length() / 1.2);
-    const stride = e.walked * (e.type === 'stalker' ? 6.1 : 4.9) + e.phase;
-    const swing = Math.sin(stride) * .48 * moving;
+    const speed = Math.hypot(e.velocity.x,e.velocity.z);
+    const moving = Math.min(1, speed / 1.16);
+    const drive = THREE.MathUtils.clamp((speed - 1.45) / 3, 0, 1);
+    e.stridePhase += dt * speed * (2 * Math.PI / (1.08 + .96 * drive));
+    const stride = e.stridePhase;
+    const swing = Math.sin(stride) * (.48 + .37 * drive) * moving;
     const flinch = Math.max(0, 1 - (now - e.hitAt) / .32);
     const breath = Math.sin(now * 2 + e.phase) * .02;
-    let leftArm = -.2 - swing * .6, rightArm = -.2 + swing * .6;
+    let leftArm = -.2 - swing * (.6 + .4*drive), rightArm = -.2 + swing * (.6 + .4*drive);
+    let windup=0, slash=0;
     if (e.attackAge >= 0) {
       const contact = CONTACT[e.attackPattern], a = e.attackAge;
-      const windup = smooth(0, contact * .75, a) * (1 - smooth(contact * .75, contact, a));
-      const slash = smooth(contact * .55, contact, a) * (1 - smooth(contact + .08, ATTACK_LENGTH[e.attackPattern], a));
+      windup = smooth(0, contact * .75, a) * (1 - smooth(contact * .75, contact, a));
+      slash = smooth(contact * .55, contact, a) * (1 - smooth(contact + .08, ATTACK_LENGTH[e.attackPattern], a));
       if (e.attackCount % 2) rightArm = .65 * windup - 1.75 * slash;
       else leftArm = .65 * windup - 1.75 * slash;
+    }
+    if (e.crawl) {
+      e.crawl.pose(e,dt,this.world,breath*50,slash,windup,flinch);
+      return;
     }
     if (e.bossAction) { const lift = smooth(0, .65, now - e.bossAction.started); leftArm = rightArm = -2.1 * lift; }
     if (limbs.leftArm) limbs.leftArm.rotation.x = leftArm + flinch * .5;
     if (limbs.rightArm) limbs.rightArm.rotation.x = rightArm - flinch * .35;
     if (limbs.leftLeg) limbs.leftLeg.rotation.x = swing;
     if (limbs.rightLeg) limbs.rightLeg.rotation.x = -swing;
-    if (e.rig.knees?.left) e.rig.knees.left.rotation.x = Math.max(0, -Math.sin(stride)) * .5 * moving;
-    if (e.rig.knees?.right) e.rig.knees.right.rotation.x = Math.max(0, Math.sin(stride)) * .5 * moving;
-    if (e.rig.elbows?.left) e.rig.elbows.left.rotation.x = -.15 - Math.max(0, -leftArm) * .3;
-    if (e.rig.elbows?.right) e.rig.elbows.right.rotation.x = -.15 - Math.max(0, -rightArm) * .3;
-    if (e.rig.torso) { e.rig.torso.rotation.x = (e.type === 'stalker' ? .13 : .025) + breath + flinch * -.2; e.rig.torso.rotation.z = moving * Math.sin(stride) * .03 + flinch * e.hitSide * .08; }
+    if (e.rig.knees?.left) e.rig.knees.left.rotation.x = Math.max(0, -Math.sin(stride)) * (.5 + .6*drive) * moving;
+    if (e.rig.knees?.right) e.rig.knees.right.rotation.x = Math.max(0, Math.sin(stride)) * (.5 + .6*drive) * moving;
+    if (e.rig.elbows?.left) e.rig.elbows.left.rotation.x = -.15 - drive*.55 - Math.max(0, -leftArm) * .3;
+    if (e.rig.elbows?.right) e.rig.elbows.right.rotation.x = -.15 - drive*.55 - Math.max(0, -rightArm) * .3;
+    if (e.rig.torso) { e.rig.torso.rotation.x = (e.type === 'carrier' ? .35 : .24) + .19*drive + breath + flinch * -.2; e.rig.torso.rotation.z = moving * Math.sin(stride) * .03 + flinch * e.hitSide * .08; }
     if (e.rig.head) { e.rig.head.rotation.x = breath * -1.5 - flinch * .25; e.rig.head.rotation.z = .025 * Math.sin(now * 1.4 + e.phase) + flinch * e.hitSide * .14; }
     e.group.rotation.z = moving * Math.sin(stride) * .012;
     if (this.time < e.frozenUntil) { if (limbs.leftArm) limbs.leftArm.rotation.x = -.7; if (limbs.rightArm) limbs.rightArm.rotation.x = -.5; }
@@ -1068,6 +1093,11 @@ export class EnemyDirector {
 
   _animateCorpse(e) {
     const age = this.time - e.died, fall = smooth(0, .65, age);
+    if (e.crawl) {
+      e.group.position.y = e.position.y - Math.max(0,age-4.5)*.38;
+      e.crawl.pose(e,0,this.world,0,0,0,0,fall);
+      return;
+    }
     e.group.rotation.x = -1.48 * fall;
     e.group.rotation.z = e.hitSide * .23 * fall;
     e.group.position.y = e.position.y + .12 * fall - Math.max(0, age - 4.5) * .38;

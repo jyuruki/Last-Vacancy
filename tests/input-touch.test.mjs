@@ -61,7 +61,7 @@ function environment(t, {touchEvents=false, observe=false} = {}) {
     t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
   }
   let shots = 0, pauses = 0;
-  const input = new Input(canvas, { trigger: () => shots++, pause: () => pauses++ });
+  const input = new Input(canvas, { tapFire: () => shots++, trigger: () => shots++, pause: () => pauses++ });
   input.attachTouch();
   return { input, document, window, canvas, zone, stick, knob, fire, aim, sprint, shots: () => shots, pauses: () => pauses, mutation: () => onMutation?.() };
 }
@@ -264,4 +264,40 @@ test('page-hide and orientation changes release contacts without an eventual poi
     assert.equal(h.knob.style.transform,'');
     assert.equal(h.input.fire,false);
   }
+});
+
+test('a short native look tap fires once, while a drag, cancel or missing release never fires', t => {
+  const h = environment(t, {touchEvents:true});
+  h.input.setActive(true);
+  const thumb = finger(1,h.stick,50,8), look = finger(2,h.zone), moved = finger(2,h.zone,100,50);
+  touches(h,'touchstart',[thumb,look],[thumb,look]);
+  touches(h,'touchend',[thumb],[look]);
+  assert.equal(h.shots(),1);
+  assert.equal(h.input.move.y,1);
+  touches(h,'touchstart',[thumb,look],[look]);
+  touches(h,'touchmove',[thumb,moved],[moved]);
+  touches(h,'touchend',[thumb],[look]);
+  touches(h,'touchstart',[thumb,look],[look]);
+  touches(h,'touchcancel',[thumb],[look]);
+  touches(h,'touchstart',[thumb,look],[look]);
+  touches(h,'touchmove',[thumb],[thumb]);
+  assert.equal(h.shots(),1);
+});
+
+test('pointer look taps require an uninterrupted short press', t => {
+  const h = environment(t);
+  h.input.setActive(true);
+  let time = 100;
+  t.mock.method(performance,'now',()=>time);
+  pointer(h.zone,'pointerdown',1);
+  time+=500;
+  pointer(h.zone,'pointerup',1);
+  assert.equal(h.shots(),0);
+  pointer(h.zone,'pointerdown',2);
+  pointer(h.zone,'pointerup',2);
+  assert.equal(h.shots(),1);
+  pointer(h.zone,'pointerdown',3);
+  h.input.setActive(false);
+  pointer(h.zone,'pointerup',3);
+  assert.equal(h.shots(),1);
 });

@@ -16,7 +16,9 @@ import { EnemyDirector } from './enemies.js';
 import { ProfileStore, uid } from './profile.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
+import { stepPlayingFrame } from './frame-timing.js';
 import { autoFireIntent, autoFireTarget } from './auto-fire.js';
+import { createPowerupArt } from './powerup-art.js';
 import { UI } from './ui.js';
 import { VRRig } from './vr-rig.js';
 import { VRPanel } from './vr-panel.js';
@@ -45,7 +47,15 @@ document.querySelector('#app').innerHTML=`
   <div class="powerups" id="powerups"></div><div class="keys-help">WASD MOVE · SHIFT SPRINT · E INTERACT · R RELOAD · Q SWITCH · 3 KNIFE · I INSPECT</div>
  </div>
  <div class="touch-controls hidden" id="touch-controls"><div class="look-zone" id="look-zone" aria-label="Drag to look"></div><div class="stick" id="stick" aria-label="Movement joystick"><div class="stick-knob" id="stick-knob"></div></div>
-  <button class="touch-button fire-button" data-control="fire" aria-label="Fire weapon">FIRE</button><button class="touch-button aim-button" data-control="aim" aria-label="Toggle aim">AIM</button><button class="touch-button reload-button" data-control="reload" aria-label="Reload">R</button><button class="touch-button jump-button" data-control="jump" aria-label="Jump">JUMP</button><button class="touch-button interact-button" data-control="interact" aria-label="Use nearby object">USE</button><button class="touch-button knife-button" data-control="knife" aria-label="Melee knife">KNIFE</button><button class="touch-button switch-button" data-control="switch" aria-label="Switch weapon">SWAP</button><button class="touch-button sprint-button" data-control="sprint" aria-label="Toggle sprint">SPRINT</button>
+  <button class="touch-button sprint-button" data-control="sprint" aria-label="Toggle sprint">SPRINT</button>
+  <div class="touch-actions">
+   <button class="touch-button" data-control="aim" aria-label="Toggle aim">AIM</button>
+   <button class="touch-button" data-control="jump">JUMP</button>
+   <button class="touch-button" data-control="knife" aria-label="Melee knife">KNIFE</button>
+   <button class="touch-button" data-control="reload">RELOAD</button>
+   <button class="touch-button" data-control="switch" aria-label="Switch weapon">SWAP</button>
+  </div>
+  <button type="button" id="context-action" class="context-action hidden" data-control="interact"></button>
  </div>`;
 
 const profile=new ProfileStore();
@@ -77,12 +87,18 @@ const effects=[],drops=[],specialFields=[];
 const weaponPointer=new WeaponPointer(), combatRay=new THREE.Ray();
 let weaponScope=null;
 let ui;
+const contextAction = $('#context-action');
+const interactionPrompt = $('#interaction');
+let touchOffer = null;
 let previewEnabled=false;
 const actions={
  trigger, reload, switch:()=>switchWeapon(), slot1:()=>switchWeapon(0), slot2:()=>switchWeapon(1),
+ tapFire:()=>{if(profile.data.settings.autoFire===false)trigger();},
+ touchInteract:()=>{if(touchOffer)interact(touchOffer);},
  knife, jump, interact, pause, map:showMap, inspect:inspectWeapon, fullscreen
 };
 const input=new Input(renderer.domElement,actions);
+contextAction.addEventListener('click', event => { if (event.detail === 0) actions.touchInteract(); });
 input.attachTouch();document.body.classList.toggle('touch-mode',input.touch);
 let vrPanel=null;
 const vr=graphicsReady?new VRRig({renderer,scene,onAction:handleVRAction,onStart:enterImmersion,onEnd:leaveImmersion,onPause:pause}):null;
@@ -103,6 +119,7 @@ async function toggleVR(){
  catch(error){ui.vrHelp(error.name==='NotAllowedError'?'The browser did not grant permission for this session.':('The headset could not start VR. '+error.message));}
 }
 function enterImmersion(){
+ resetFrameTime();
  input.setImmersive(true);
  vrPanel??=new VRPanel(scene,ui);
  document.body.classList.add('immersive');
@@ -121,7 +138,7 @@ function leaveImmersion(){
  if(active())pause();
  syncWeaponPresentation();
  ui.refreshPreviewMode();
- resize();ui.updateVRButton();last=performance.now();
+ resize();ui.updateVRButton();resetFrameTime();
 }
 function handleVRAction(name,hand){
  if(!vrPanel)return;
@@ -227,17 +244,17 @@ async function start(config,practice=false,practiceGun='Pistol'){
  if(startedImmersive&&(!vr?.active||vr.session?.visibilityState==='hidden'||vr.session?.visibilityState==='visible-blurred'))pause();
  else if(!input.touch&&!vr?.active)renderer.domElement.requestPointerLock?.()?.catch?.(()=>notice('CLICK THE GAME TO CAPTURE YOUR MOUSE',3));
  }catch(error){console.error(error);clearWorld();game=null;ui.loaded();ui.home();ui.toast(`The map could not load: ${error.message}`);}
- finally{starting=false;}
+ finally{starting=false;resetFrameTime();}
 }
 function startPractice(id='Pistol'){start({venue:profile.data.settings.venue||'TerminalZero',size:0,seed:'FIRING-RANGE'},true,WEAPON_BY_ID[id]?id:'Pistol');}
 function spawnPracticeTargets(){if(!game?.practice)return;const room=world.roomAt(game.position);if(!room)return;const forward=new THREE.Vector3(-Math.sin(game.yaw),0,-Math.cos(game.yaw)),right=new THREE.Vector3(Math.cos(game.yaw),0,-Math.sin(game.yaw));for(let i=0;i<3;i++){let pos=game.position.clone().addScaledVector(forward,4.2+(i%2)*1.2).addScaledVector(right,(i-1)*2);if(!world.canMove(pos.x,pos.z,pos.y,.35)){pos=room.center.clone();pos.x+=(i-1)*1.3;pos.y=game.position.y;}game.director.spawn(['normal','stalker','carrier'][i],pos,{practice:true,stationary:true,wave:1});}}
 function active(){return game?.state==='playing';}
-function pause(){if(!active())return;game.state='paused';input.setActive(false);sound.pause();checkpoint();ui.pause({wave:game.record.wave,kills:game.record.kills,venue:game.venue,seed:game.seed,seconds:game.time,practice:game.practice,weaponId:game.weapons[game.slot].id});}
-function pauseForModal(){if(!game||game.state==='ended')return;game.state='paused';input.setActive(false);}
-function resume(){if(!game||game.state==='ended')return;game.state='playing';ui.hide();sound.resume();input.setActive(true);if(!input.touch&&!vr?.active)renderer.domElement.requestPointerLock?.()?.catch?.(()=>notice('CLICK THE GAME TO CAPTURE YOUR MOUSE',3));}
+function pause(){if(!active())return;game.state='paused';updateInteractionPrompt(null);input.setActive(false);sound.pause();checkpoint();ui.pause({wave:game.record.wave,kills:game.record.kills,venue:game.venue,seed:game.seed,seconds:game.time,practice:game.practice,weaponId:game.weapons[game.slot].id});}
+function pauseForModal(){if(!game||game.state==='ended')return;game.state='paused';updateInteractionPrompt(null);input.setActive(false);}
+function resume(){if(!game||game.state==='ended')return;resetFrameTime();game.state='playing';ui.hide();sound.resume();input.setActive(true);if(!input.touch&&!vr?.active)renderer.domElement.requestPointerLock?.()?.catch?.(()=>notice('CLICK THE GAME TO CAPTURE YOUR MOUSE',3));}
 function endRun(reason='death'){
  if(!game||game.state==='ended'||game.finishRequested)return;
- game.finishRequested=true;game.state='ended';input.setActive(false);$('#hud').classList.add('hidden');$('#touch-controls').classList.add('hidden');game.record.reason=reason;game.record.seconds=Math.floor(game.time);sound.resume();
+ game.finishRequested=true;game.state='ended';updateInteractionPrompt(null);input.setActive(false);$('#hud').classList.add('hidden');$('#touch-controls').classList.add('hidden');game.record.reason=reason;game.record.seconds=Math.floor(game.time);sound.resume();
  if(game.practice){ui.home();preview({venue:profile.data.settings.venue});return;}
  const result=safeSave(()=>profile.finish(game.record));
  if(result)ui.results(result);else{game.finishRequested=false;ui.modal({title:'Your run is ready to save',body:'The browser could not write your progress. Export your existing profile from Settings, free some space, then retry.',buttons:[{label:'Retry saving',primary:true,onClick:()=>{game.state='paused';endRun(reason);}}]});}
@@ -383,6 +400,7 @@ function interactionText(i){
  if(i.type==='zipline')return ziplinePrompt(world,i);
  if(i.type==='box'||i.type==='pack')return game.machines.prompt(i,game);
  if(i.type==='door')return `${i.label} · ${i.cost.toLocaleString()} points`;
+ if(i.type==='weapon'&&game.weapons.some(gun=>gun?.id===i.weaponId))return `Restock ${WEAPON_BY_ID[i.weaponId].name} ammo · ${Math.floor(i.cost/3).toLocaleString()} points`;
  if(i.type==='power')return game.power?'Power restored':i.label;
  if(i.type==='pack')return current().tier>=3?'Weapon fully evolved':`${current().tier?'Evolve':'Pack-a-Punch'} ${WEAPON_BY_ID[current().id].name} · ${packPrice(current()).toLocaleString()}`;
  if(i.type==='perk'){const p=PERKS.find(p=>p.id===i.perkId);return game.perks.has(i.perkId)?`${p.name} · active`:`${p.name} · ${p.cost.toLocaleString()}`;}
@@ -392,11 +410,35 @@ function interactionText(i){
  if(i.type==='anchor')return world.anchored?'Reality anchored':`${i.label} · ${i.cost}`;
  return `${i.label}${i.cost?` · ${i.cost.toLocaleString()} points`:''}`;
 }
+function updateInteractionPrompt(item){
+ const onPhone=input.touch&&!vr?.active;
+ let offer=onPhone?item:null;
+ if(offer){
+  const machine=item.type==='box'||item.type==='pack'?game.machines.state(item):null;
+  const waiting=machine&&game.time<machine.readyAt||item.type==='trap'&&item.cooldown>0||item.type==='transit'&&game.time<item.readyAt;
+  const completed=item.type==='power'&&game.power||item.type==='perk'&&game.perks.has(item.perkId)||item.type==='anchor'&&world.anchored;
+  if(waiting||completed)offer=null;
+ }
+ const label=item?interactionText(item):'';
+ if(offer&&contextAction.textContent!==label)contextAction.textContent=label;
+ if(offer!==touchOffer)contextAction.classList.toggle('hidden',!offer);
+ touchOffer=offer;
+ const showHint=!!item&&!onPhone;
+ interactionPrompt.classList.toggle('hidden',!showHint);
+ if(showHint){
+  const key=vr?.active?'A':'E';
+  const hint=key+' '+label;
+  if(interactionPrompt.dataset.hint!==hint){
+   interactionPrompt.dataset.hint=hint;
+   interactionPrompt.innerHTML=`<kbd>${key}</kbd>${esc(label)}`;
+  }
+ }
+}
 function spend(amount){if(game.practice)return true;if(game.points<amount){notice(`NEED ${(amount-game.points).toLocaleString()} MORE POINTS`,2);sound.play('Empty',.35);return false;}game.points-=amount;return true;}
 function needsPower(i){return i.type==='pack'||i.type==='perk'&&i.perkId!=='Revive'||i.type==='transit'&&i.requiresPower;}
-function interact(){
+function interact(expected){
  if(!active()||game.health<=0||game.transit)return;
- const i=findInteraction();if(!i)return;
+ const i=findInteraction();if(!i||expected&&expected!==i)return;
  if(game.expeditions?.handles(i)){game.expeditions.interact(i,game,game.time);return;}
  if(i.type==='zipline'){if(!canBoardZipline(world,i,game)){notice(ziplinePrompt(world,i),2.5);return;}game.transit=new NativeZiplineRide(scene,world,i,game,game.time);sound.play(game.transit.departureSound,game.transit.departureVolume,game.transit.departurePitch);return;}
  if(needsPower(i)&&!game.power){notice('RESTORE THE POWER FIRST',2.5);return;}
@@ -432,7 +474,7 @@ function questInteract(i){
 }
 function showMap(){if(!game||game.state==='ended')return;pauseForModal();ui.modal({title:VENUES[game.venue].name,kicker:`${SIZE_NAMES[game.size].toUpperCase()} / SEED ${esc(game.seed)}`,body:'<div class="map-modal"><canvas id="full-map" width="900" height="650" aria-label="Generated map"></canvas></div><div class="map-legend"><span>● You</span><span>Green: open room</span><span>Gold: locked route</span><span>⚡ Power · P Upgrade · ? Mystery box</span></div><p class="small">Exploration and purchases last for this run. Transit connects stops you have reached.</p>',buttons:[{label:'Back to game',primary:true,onClick:resume}],onClose:resume});drawMap($('#full-map'),true);}
 
-function disposeEffect(effect){if(!effect?.group)return;scene.remove(effect.group);effect.group.traverse(o=>{if(o.isMesh||o.isLine){o.geometry?.dispose();const materials=Array.isArray(o.material)?o.material:[o.material];materials.forEach(m=>m?.dispose());}});}
+function disposeEffect(effect){if(effect?.art){effect.art.dispose();return;}if(!effect?.group)return;scene.remove(effect.group);effect.group.traverse(o=>{if(o.isMesh||o.isLine){o.geometry?.dispose();const materials=Array.isArray(o.material)?o.material:[o.material];materials.forEach(m=>m?.dispose());}});}
 function beam(from,to,color,life=.12,width=.025){if(effects.length>75)return;const delta=to.clone().sub(from),length=delta.length();if(length<.01)return;const g=new THREE.Mesh(new THREE.CylinderGeometry(width*.4,width,length,5),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.75,depthWrite:false}));g.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());g.position.copy(from).lerp(to,.5);scene.add(g);effects.push({group:g,born:game.time,life,kind:'beam'});}
 function burstEffect(pos,color,size=.7){if(effects.length>65)return;const group=new THREE.Group();group.position.copy(pos);for(let i=0;i<7;i++){const p=new THREE.Mesh(new THREE.IcosahedronGeometry(.055,0),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.8}));p.userData.velocity=new THREE.Vector3((visualRandom()-.5)*size,visualRandom()*size,(visualRandom()-.5)*size);group.add(p);}scene.add(group);effects.push({group,born:game.time,life:.45,kind:'burst'});}
 function specialField(kind,pos,options){
@@ -443,7 +485,16 @@ function specialField(kind,pos,options){
  else{const orb=new THREE.Mesh(new THREE.IcosahedronGeometry(kind==='gravity'?.32:.18,1),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.7,wireframe:kind!=='gravity'}));orb.position.y=1;g.add(orb);}
  scene.add(g);specialFields.push({group:g,kind,pos:p,born:game.time,nextTick:game.time+.4,...options});sound.play({gravity:'FieldSingularity',fracture:'FieldFracture',barrier:'FieldArchitect',lift:'FieldSingularity',spore:'FieldPatientZero',trap:'RelaySnap'}[kind],.18);
 }
-function spawnDrop({type,position}){if(!game||game.practice||drops.length>=8)return;const color={MaxAmmo:0x8ede8a,InstaKill:0xf0c279,DoublePoints:0xcaa0f5,Nuke:0xe9bd68,Carpenter:0x82d3d7}[type]||0xa2d6a8;const g=new THREE.Group(),core=new THREE.Mesh(new THREE.OctahedronGeometry(.23),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:1.4,metalness:.6,roughness:.2}));g.add(core);const ring=new THREE.Mesh(new THREE.TorusGeometry(.34,.016,4,16),new THREE.MeshBasicMaterial({color}));ring.rotation.x=Math.PI/2;g.add(ring);g.position.copy(position).add(new THREE.Vector3(0,.55,0));scene.add(g);drops.push({type,position:position.clone(),group:g,born:game.time,life:24});}
+function spawnDrop({type,position}){
+ if(!game||game.practice||drops.length>=8)return false;
+ const art=createPowerupArt(type);
+ if(!art)return false;
+ const drop={type,position:position.clone(),art,group:art.group,born:game.time,life:24};
+ art.group.position.copy(drop.position);
+ art.update(0,drop.life,camera.position);
+ scene.add(art.group);drops.push(drop);
+ return true;
+}
 function takeDrop(d){
  const t=game.time;
  if(d.type==='MaxAmmo'){refillNativeAmmo(game.weapons,g=>weaponStats(g,game.perks,game.curse));game.reloadUntil=0;sound.play('Buff',.6);notice('MAX AMMO',3);}
@@ -516,7 +567,8 @@ function tick(dt){
  if(game.health>0&&game.health<game.maxHealth&&game.time-game.lastHurt>=5)game.health=Math.min(game.maxHealth,game.health+15*dt);
  world.update(dt,game.time,game.position);
  updateEffects(dt);
- game.interaction=findInteraction();
+ game.interaction=game.health>0&&!game.transit?findInteraction():null;
+ updateInteractionPrompt(game.interaction);
  if(game.time>=game.nextGrowl){game.nextGrowl=game.time+4+visualRandom()*5;const nearest=game.director.enemies.find(e=>e.alive&&e.position.distanceTo(game.position)<14);if(nearest)sound.play('ZombieHunt_1',.18,.85+visualRandom()*.15);}
  if(game.time>=game.nextCheckpoint){game.nextCheckpoint=game.time+25;checkpoint();}
  animateGun(dt,state,moving,sprint);
@@ -546,7 +598,13 @@ function animateGun(dt,state,moving,sprint){if(!gunModel)return;game.recoil=THRE
 }
 function updateEffects(dt){
  for(let i=effects.length-1;i>=0;i--){const e=effects[i],age=game.time-e.born;if(age>=e.life){disposeEffect(e);effects.splice(i,1);continue;}if(e.kind==='beam')e.group.material.opacity=(1-age/e.life)*.7;else for(const p of e.group.children){p.position.addScaledVector(p.userData.velocity,dt*6);p.material.opacity=1-age/e.life;}}
- for(let i=drops.length-1;i>=0;i--){const d=drops[i],age=game.time-d.born;d.group.rotation.y+=dt;d.group.position.y=d.position.y+.55+Math.sin(game.time*2)*.07;d.group.visible=age<19||Math.sin(game.time*13)>0;if(age>=d.life||d.position.distanceTo(game.position)<1.05){if(age<d.life)takeDrop(d);disposeEffect(d);drops.splice(i,1);}}
+ for(let i=drops.length-1;i>=0;i--){
+  const d=drops[i],age=game.time-d.born;
+  if(age>=d.life||d.position.distanceTo(game.position)<1.05){
+   if(age<d.life)takeDrop(d);
+   disposeEffect(d);drops.splice(i,1);
+  }else d.art.update(age,d.life-age,camera.position);
+ }
  for(let i=specialFields.length-1;i>=0;i--){const f=specialFields[i],age=game.time-f.born;if(age>=f.duration){if(f.kind==='lift'){game.director.damageRadius(f.pos,f.radius,f.damage,f.ctx);burstEffect(f.pos.clone().add(new THREE.Vector3(0,.5,0)),0x9ed4ec,1);}disposeEffect(f);specialFields.splice(i,1);continue;}f.group.rotation.y+=dt*.25;for(const c of f.group.children)if(c.material)c.material.opacity=(1-age/f.duration)*.5+.15;
   if(f.kind==='gravity')game.director.pull(f.pos,f.radius,2.9,dt);
   if(f.kind==='barrier'||f.kind==='lift'){for(const e of game.director.enemies){if(e.alive&&e.position.distanceTo(f.pos)<f.radius){game.director.stun(e,.2);if(f.kind==='lift')e.group.position.y+=Math.sin(age/f.duration*Math.PI)*1.3;}}}
@@ -561,7 +619,6 @@ function updateHud(){
  $('#perks').innerHTML=PERKS.filter(p=>game.perks.has(p.id)).map(p=>`<span class="perk-icon" title="${p.name}" style="color:${p.color}">${p.id==='DoubleTap'?'D':p.id[0]}</span>`).join('');
  $('#hitmarker').classList.toggle('flash',time<hitUntil);$('#hurt').style.opacity=time-game.lastHurt<.75?String((1-(time-game.lastHurt)/.75)*(game.hurtStrength||.5)):'0';$('#notice').classList.toggle('show',time<noticeUntil);
  const reloading=game.reloadUntil>time;$('#reload-meter').style.display=reloading?'block':'none';if(reloading)$('#reload-meter i').style.width=`${(time-game.reloadStart)/(game.reloadUntil-game.reloadStart)*100}%`;
- const i=game.interaction;$('#interaction').classList.toggle('hidden',!i);if(i)$('#interaction').innerHTML=`<kbd>${vr?.active?'A':input.touch?'USE':'E'}</kbd>${esc(interactionText(i))}`;
  const buffs=[];if(game.infiniteUntil>time)buffs.push(`INFINITE AMMO ${Math.ceil(game.infiniteUntil-time)}s`);if(game.instaUntil>time)buffs.push(`INSTA-KILL ${Math.ceil(game.instaUntil-time)}s`);if(game.doubleUntil>time)buffs.push(`2× POINTS ${Math.ceil(game.doubleUntil-time)}s`);$('#powerups').textContent=buffs.join(' · ');
  const boss=game.director.boss;$('#boss-hud').classList.toggle('hidden',!boss);if(boss){$('#boss-name').textContent=boss.name;$('#boss-bar').style.width=`${boss.health/boss.maxHealth*100}%`;}
  drawMap($('#minimap'),false);
@@ -577,13 +634,15 @@ function drawMap(canvas,full=false){if(!canvas||!world||!game)return;const c=can
  const symbols={power:'ϟ',pack:'P',box:'?',perk:'+',quest:'◇',transit:'↔',trap:'!'};for(const item of world.interactables){if(!symbols[item.type]||!world.rooms[item.roomId].opened||game.venue==='Vertigo'&&world.rooms[item.roomId].level!==floor)continue;c.font=`bold ${full?16:17}px Arial`;c.fillStyle=item.complete?'#668979':item.type==='power'?'#e9c76b':item.type==='pack'?'#bea0ef':'#a2c5b5';c.textAlign='center';c.fillText(symbols[item.type],px(item.pos.x),pz(item.pos.z)+5);}
  c.save();c.translate(px(game.position.x),pz(game.position.z));c.rotate(-game.yaw);c.fillStyle='#f6d294';c.beginPath();c.moveTo(0,-7);c.lineTo(-5,5);c.lineTo(0,2);c.lineTo(5,5);c.closePath();c.fill();c.restore();if(full&&game.venue==='Vertigo'){c.font='15px Arial';c.textAlign='left';c.fillStyle='#d7c8a5';c.fillText(`FLOOR ${floor+1} · stairs and lifts connect floors`,18,24);}
 }
+function resetFrameTime(){last=performance.now();frameCount=0;fpsTime=0;}
 function frame(now,xrFrame){
- const dt=Math.min(.05,Math.max(0,(now-last)/1000));last=now;
+ const elapsed=Math.max(0,(now-last)/1000);last=now;
  if(vr?.active){
   const currentGame=starting||game?.state==='ended'?null:game;
-  vr.updateFrame(xrFrame,{game:currentGame,world,playing:active()});
+  const wasPlaying=active();
+  vr.updateFrame(xrFrame,{game:currentGame,world,playing:wasPlaying});
   if(vr.tracked){
-   if(active()&&world&&!starting)tick(dt);
+   if(wasPlaying&&active()&&world&&!starting)stepPlayingFrame(elapsed,tick,active);
    syncWeaponPresentation();
    vrPanel?.update(vr.head,vr.pointerRay(),now);
   }
@@ -593,15 +652,16 @@ function frame(now,xrFrame){
   return;
  }
  if(!loaded||!world||starting)return;
- if(active())tick(dt);
+ if(active())stepPlayingFrame(elapsed,tick,active);
  else if(!game||game.state==='ended'){
+  const dt=Math.min(.05,elapsed);
   previewTime+=dt;camera.rotation.y=(world.spawnYaw||0)+Math.sin(previewTime*.09)*.38;
   world.update(dt,previewTime,camera.position);
  }
  renderer.clear();renderer.render(scene,camera);
  if(game&&game.state!=='ended'){renderer.clearDepth();renderer.render(viewScene,viewCamera);}
  if(profile.data.settings.quality==='auto'&&active()){
-  frameCount++;fpsTime+=dt;
+  frameCount++;fpsTime+=elapsed;
   if(fpsTime>5){
    if(frameCount/fpsTime<31&&adaptiveScale>.65){adaptiveScale=Math.max(.65,adaptiveScale-.1);resize();}
    frameCount=0;fpsTime=0;
