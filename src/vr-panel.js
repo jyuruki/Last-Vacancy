@@ -158,7 +158,7 @@ export class VRPanel {
         {title:'Map size',detail:`${copy(size)} · ${copy(q('#space-estimate'))}`,action:()=>this.openSub('sizes')},
         this.entry(q('#seed'), 'Layout seed'), this.entry(q('#random-seed'), 'Roll a new seed'),
         this.entry(q('[data-nav="range"]')), this.entry(q('[data-nav="collection"]')), this.entry(q('[data-nav="career"]')),
-        this.entry(q('[data-nav="headquarters"]')), this.entry(q('[data-nav="settings"]'))];
+        this.entry(q('[data-nav="headquarters"]')), this.entry(q('[data-nav="settings"]')), this.entry(q('#preview-location'))];
       for (const el of menu.querySelectorAll('[data-pending],[data-help],[data-vr-entry]')) entries.push(this.entry(el));
       entries.push({title:'Headset controls',action:()=>this.openSub('guide')});
       return {title:'Last Vacancy',kicker:'SURVIVAL',subtitle:`${optionLabel(venue)} · ${copy(size)} · ${copy(q('#scale-estimate'))}`,entries};

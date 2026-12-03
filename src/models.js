@@ -18,33 +18,102 @@ function nativeSurfaceChannels(material) {
   };
   material.customProgramCacheKey = () => 'native-arsenal-rg-surface-v1';
 }
+const modelRequests = new Map(), textureRequests = new Map();
+const stockPainted = new WeakSet();
+const gltf = new GLTFLoader(), imageLoader = new THREE.TextureLoader();
+const caseThemes = new Set(CASES.map(c => c.id));
+
+function loadOnce(key, cache, requests, fetchAsset) {
+  if (cache.has(key)) return Promise.resolve(cache.get(key));
+  if (!requests.has(key)) {
+    const request = Promise.resolve().then(fetchAsset).then(asset => {
+      cache.set(key, asset);
+      return asset;
+    }).finally(() => requests.delete(key));
+    requests.set(key, request);
+  }
+  return requests.get(key);
+}
+
+function loadModel(id) {
+  if (!Object.hasOwn(MODELS, id)) return Promise.reject(new Error(`Unknown original weapon ${id}`));
+  return loadOnce(id, models, modelRequests, async () => (await gltf.loadAsync(MODELS[id])).scene);
+}
+
+function loadTexture(key) {
+  return loadOnce(key, textures, textureRequests, async () => {
+    const texture = await imageLoader.loadAsync(nativeFinishes[key] || TEXTURES[key]);
+    texture.colorSpace = key.endsWith('Normal') ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    if (nativeFinishes[key]) texture.flipY = false;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 4;
+    return texture;
+  });
+}
+
+// Early GLBs embed the original material's roughness/metalness mask in its
+// color slot. Restore the authored paint exactly once before copying a model.
+function prepareStock(id) {
+  if (!arsenalGun(id)) return;
+  const atlas = textures.get('ArsenalFinish');
+  models.get(id).traverse(node => {
+    if (!node.isMesh) return;
+    for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+      if (stockPainted.has(material)) continue;
+      stockPainted.add(material);
+      const mask = material.map;
+      if (mask) {
+        mask.colorSpace = THREE.NoColorSpace;
+        material.roughnessMap = material.metalnessMap = mask;
+      }
+      material.map = atlas;
+      material.roughness = material.metalness = 1;
+    }
+  });
+}
+
+export async function prepareWeaponArt(id, skin = 'default', {packed = false} = {}) {
+  const jobs = [];
+  if (id !== 'Knife') {
+    jobs.push(loadModel(id));
+    if (arsenalGun(id)) jobs.push(loadTexture('ArsenalFinish'));
+    if (packed && id !== 'Pistol' && id !== 'Carbine') {
+      jobs.push(loadTexture(arsenalGun(id) ? 'ArsenalTuned' : 'WonderTuned'));
+    }
+  }
+  const theme = finishInfo(skin)?.theme;
+  if (caseThemes.has(theme)) jobs.push(loadTexture(theme));
+  await Promise.all(jobs);
+  prepareStock(id);
+}
+
 let loading;
 export function loadAssets(onProgress = () => {}) {
   if (loading) return loading;
-  const gltf = new GLTFLoader(), loader = new THREE.TextureLoader();
-  const textureKeys = ['ResidentCotton','ResidentLeather','ResidentPallor','ResidentWound','StalkerDermis','StalkerDermisNormal',...Object.keys(nativeFinishes),...CASES.map(c=>c.id)];
-  const jobs = [...Object.entries(MODELS).map(([id,url]) => async () => {
-    const asset = await gltf.loadAsync(url); models.set(id,asset.scene);
-  }), ...textureKeys.map(key => async () => {
-    const texture = await loader.loadAsync(nativeFinishes[key]||TEXTURES[key]);
-    texture.colorSpace = key.endsWith('Normal') ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-    if(nativeFinishes[key])texture.flipY=false;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.anisotropy = 4;
-    textures.set(key,texture);
-  })];
-  let loaded = 0, cursor = 0;
-  loading = Promise.all(Array.from({length:4},async () => {
-    while (cursor < jobs.length) { const n = cursor++; await jobs[n](); loaded++; onProgress(loaded/jobs.length,`Loading original assets ${loaded}/${jobs.length}`); }
-  })).then(() => {
-    // Early GLB exports embedded the source surface mask as the stock paint.
-    // Restore the authored base-color atlas before any cosmetic clone is made.
-    const prepared=new Set();
-    for(const [id,model] of models)if(arsenalGun(id))model.traverse(node=>{if(node.isMesh)for(const material of Array.isArray(node.material)?node.material:[node.material]){
-      if(prepared.has(material))continue;prepared.add(material);
-      const mask=material.map;if(mask){mask.colorSpace=THREE.NoColorSpace;material.roughnessMap=material.metalnessMap=mask;}
-      material.map=textures.get('ArsenalFinish');material.roughness=1;material.metalness=1;
-    }});
-    onProgress(1,'Original art ready');
+  const textureKeys = ['ResidentCotton','ResidentLeather','ResidentPallor','ResidentWound','StalkerDermis',
+    'StalkerDermisNormal', ...Object.keys(nativeFinishes), ...caseThemes];
+  const jobs = [...Object.keys(MODELS).map(id => () => loadModel(id)),
+    ...textureKeys.map(key => () => loadTexture(key))];
+  let cursor = 0, completed = 0, failure;
+  const worker = async () => {
+    while (!failure && cursor < jobs.length) {
+      const job = jobs[cursor++];
+      try {
+        await job();
+        completed++;
+        onProgress(completed / jobs.length, `Loading original assets ${completed}/${jobs.length}`);
+      } catch (error) {
+        failure = error;
+      }
+    }
+  };
+  loading = Promise.all(Array.from({length: 4}, worker)).then(() => {
+    if (failure) throw failure;
+    for (const id of Object.keys(MODELS)) prepareStock(id);
+    onProgress(1, 'Original art ready');
+  }).catch(error => {
+    loading = null;
+    throw error;
   });
   return loading;
 }

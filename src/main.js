@@ -3,14 +3,15 @@ import './style.css';
 import { NativeWorld } from './native-world.js';
 import { World as LegacyWorld } from './world.js';
 import { generateNativeWorldAsync } from './native-runtime.js';
-import { preloadNativeAssets } from './native-assets.js';
+import { loadNativeAssetsForVenue } from './native-assets.js';
+import { TEXTURES } from './assets-manifest.js';
 import { TransitRide } from './transit.js';
 import { NativeMachines } from './machines.js';
 import { NativeExpeditions } from './expeditions.js';
 import { NativeZiplineRide, canBoardZipline, ziplinePrompt } from './zipline.js';
 import { VENUES, SIZE_NAMES, randomFor } from './world-data.js';
 import { WEAPONS, WEAPON_BY_ID, PERKS, EVOLUTIONS } from './data.js';
-import { loadAssets, createGun, createKnife } from './models.js';
+import { loadAssets, prepareWeaponArt, createGun, createKnife } from './models.js';
 import { EnemyDirector } from './enemies.js';
 import { ProfileStore, uid } from './profile.js';
 import { Sound } from './audio.js';
@@ -76,6 +77,7 @@ const effects=[],drops=[],specialFields=[];
 const weaponPointer=new WeaponPointer(), combatRay=new THREE.Ray();
 let weaponScope=null;
 let ui;
+let previewEnabled=false;
 const actions={
  trigger, reload, switch:()=>switchWeapon(), slot1:()=>switchWeapon(0), slot2:()=>switchWeapon(1),
  knife, jump, interact, pause, map:showMap, inspect:inspectWeapon, fullscreen
@@ -85,7 +87,7 @@ input.attachTouch();document.body.classList.toggle('touch-mode',input.touch);
 let vrPanel=null;
 const vr=graphicsReady?new VRRig({renderer,scene,onAction:handleVRAction,onStart:enterImmersion,onEnd:leaveImmersion,onPause:pause}):null;
 let immersiveAvailable=false;
-ui=new UI({profile,onStart:config=>start(config),onPractice:id=>startPractice(id),onResume:resume,onEndRun:()=>endRun('retired'),onPreview:config=>preview(config),onSettings:settings=>applySettings(settings),onSound:key=>{sound.unlock();sound.play(key);},
+ui=new UI({profile,onStart:config=>start(config),onPractice:id=>startPractice(id),onResume:resume,onEndRun:()=>endRun('retired'),onPreview:selectLobbyVenue,onPreparePreview:prepareWeaponArt,onRequestPreview:config=>{previewEnabled=true;return preview(config);},onSettings:settings=>applySettings(settings),onSound:key=>{sound.unlock();sound.play(key);},
  onVR:toggleVR,inVR:()=>!!vr?.active,hasVR:()=>immersiveAvailable,onMap:showMap,onInspect:()=>{resume();inspectWeapon();}});
 async function refreshVRSupport(){
  try{immersiveAvailable=!!(await vr?.supported());}catch{immersiveAvailable=false;}
@@ -137,8 +139,16 @@ function resize(){if(vr?.active||renderer.xr?.isPresenting)return;const area=$('
 resize();
 new ResizeObserver(resize).observe($('#app'));
 
+// A small still keeps the lobby responsive while the player chooses a venue.
+const lobbyArt={Motel:'SundownNight',Ferry:'BlackwaterNight',Mall:'PalmCourtNoon',Nature:'TimberlineSky',Inbetween:'Inbetween',Vertigo:'Vertigo',TerminalZero:'TerminalZero'};
+function selectLobbyVenue(config){
+ const app=$('#app'),art=TEXTURES[lobbyArt[config.venue]];
+ if(art)app.style.setProperty('--lobby-art',`url("${art}")`);
+ app.classList.toggle('lightweight-lobby',!previewEnabled||!previewConfig);
+ if(previewEnabled)preview(config);
+}
 async function preview(config={}){
- if(!loaded||starting||game&&game.state!=='ended')return;
+ if(!graphicsReady||!loaded||!previewEnabled||starting||game&&game.state!=='ended')return;
  const venue=VENUES[config.venue]?config.venue:(profile.data.settings.venue||'TerminalZero');
  const seed=String(config.seed||'LAST-VACANCY');
  previewAbort?.abort();const request=++previewRequest;
@@ -147,7 +157,11 @@ async function preview(config={}){
  try{
   const nativeData=await generateNativeWorldAsync({venue,size:0,seed},{signal:abort.signal});
   if(abort.signal.aborted||request!==previewRequest||starting||game&&game.state!=='ended')return;
+  const wallWeapons=new Set((nativeData.stations||[]).filter(station=>station.kind===3&&WEAPON_BY_ID[station.item]).map(station=>station.item));
+  await Promise.all([loadNativeAssetsForVenue(venue,nativeData),...Array.from(wallWeapons,id=>prepareWeaponArt(id))]);
+  if(abort.signal.aborted||request!==previewRequest||starting)return;
   clearWorld();world=new NativeWorld(scene,{venue,size:0,seed,nativeData});previewConfig={venue,seed};
+  $('#app').classList.remove('lightweight-lobby');
   const room=world.roomAt(world.spawn)||world.rooms[0];
   camera.position.copy(world.spawn).add(new THREE.Vector3(0,1.85,0));camera.rotation.set(-.06,world.spawnYaw??0,0);previewTime=0;
   if(room){camera.position.x+=.2;camera.position.z+=.3;}
@@ -183,11 +197,18 @@ async function start(config,practice=false,practiceGun='Pistol'){
  if(!loaded)return;starting=true;
  const startedImmersive=!!vr?.active;
  try{
- await sound.unlock();input.setActive(false);if(game)game.state='loading';ui.loading(.08,'Building the original procedural map');
- await yieldLoadingFrame();
+ // A browser may suspend audio until another gesture. World loading can proceed independently.
+ sound.unlock().catch(()=>{});
+ input.setActive(false);if(game)game.state='loading';
+ $('#app').classList.remove('lightweight-lobby');
  previewAbort?.abort();previewRequest++;clearWorld();previewConfig=null;
  const venue=VENUES[config.venue]?config.venue:'TerminalZero',size=clamp(Math.floor(config.size||0),0,3),seed=String(config.seed||Math.floor(Math.random()*900000000+100000000));
+ ui.loading(.02,'Loading game artwork');
+ await yieldLoadingFrame();
+ await loadAssets((progress,label)=>ui.loading(.02+progress*.55,label));
+ ui.loading(.60,'Building the original procedural map');
  const nativeData=config.worldVersion===1?null:await generateNativeWorldAsync({venue,size,seed,facilitySeed:config.facilitySeed});
+ if(nativeData)await loadNativeAssetsForVenue(venue,nativeData);
  ui.loading(.82,'Building the scene and collision');await yieldLoadingFrame();
  world=config.worldVersion===1?new LegacyWorld(scene,{venue,size,seed}):new NativeWorld(scene,{venue,size,seed,nativeData});
  lastFootstep=-1;hitUntil=0;hudTick=0;saveAt=0;noticeUntil=0;$('#travel-screen').style.opacity='0';
@@ -588,7 +609,14 @@ function frame(now,xrFrame){
  }
 }
 if(graphicsReady)renderer.setAnimationLoop(frame);
-async function boot(){ui.loading(0,'Preparing the original assets');try{if(!graphicsReady){ui.loaded();ui.ready=false;ui.graphicsUnavailable=true;ui.home();ui.toast('3D graphics are disabled in this browser. Collection and backup tools are available.');return;}await Promise.all([loadAssets((progress,label)=>ui.loading(progress*.78,label)),preloadNativeAssets()]);ui.loading(.94,'Building the original procedural map');loaded=true;await preview({venue:profile.data.settings.venue,seed:'LAST-VACANCY'});ui.loaded();ui.home();if(profile.error)ui.toast(`Your saved profile could not be read: ${profile.error}`);
+function boot(){try{
+ loaded=graphicsReady;
+ ui.loaded();
+ ui.ready=graphicsReady;
+ ui.graphicsUnavailable=!graphicsReady;
+ ui.home();
+ if(!graphicsReady){ui.toast('3D graphics are disabled in this browser. Collection and backup tools are available.');return;}
+ if(profile.error)ui.toast(`Your saved profile could not be read: ${profile.error}`);
   if(profile.data.checkpoint&&!profile.data.finalized.includes(profile.data.checkpoint.id)){const r=profile.data.checkpoint;ui.modal({title:'An unfinished night',kicker:'SAVED ROUND CHECKPOINT',body:`<p>Your browser kept the last checkpoint from ${esc(VENUES[r.venue]?.name||r.venue)}. Bank the recorded kills and completed rounds before starting again.</p><p class="small">The world and combat state are not resumed. Only the checkpoint’s career results are recovered.</p>`,buttons:[{label:'Bank checkpoint',primary:true,onClick:()=>{const result=safeSave(()=>profile.finish({...r,reason:'interrupted'}));if(result)ui.results(result);}},{label:'Later',onClick:()=>ui.home()}]});}
  }catch(e){console.error(e);ui.loaded();$('#menu').innerHTML=`<div class="screen"><span class="eyebrow">LAST VACANCY</span><h1>The game could not finish loading.</h1><p>${esc(e.message)}</p><p>Check your connection and reload this page. Your local cosmetics are kept.</p><button onclick="location.reload()">Reload</button></div>`;}}
 boot();

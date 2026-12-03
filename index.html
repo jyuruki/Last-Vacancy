@@ -15,6 +15,45 @@
   <link rel="icon" href="./icon-192.png" sizes="192x192" type="image/png">
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" sizes="180x180">
   <title>Last Vacancy</title>
+  <style>
+    html,body{margin:0;background:#0c100e;color:#f1ede2}
+    #startup-shell{position:fixed;inset:0;z-index:50;display:grid;place-content:center;justify-items:start;padding:2rem;font:1rem/1.5 system-ui,sans-serif;background:#0c100e}
+    #startup-shell h1{margin:0;color:#edab68;font:700 clamp(2.8rem,9vw,6rem)/1 Impact,"Arial Narrow",sans-serif}
+    #startup-shell p{margin:1rem 0;color:#cad1c6}
+    #startup-shell a{display:inline-flex;align-items:center;min-height:44px;color:#edab68}
+    #startup-shell .slow,#startup-shell .failed,#startup-shell .retry{display:none}
+    html[data-startup="slow"] #startup-shell .opening,html[data-startup="failed"] #startup-shell .opening{display:none}
+    html[data-startup="slow"] #startup-shell .slow,html[data-startup="failed"] #startup-shell .failed{display:block}
+    html[data-startup] #startup-shell .retry{display:inline-flex}
+  </style>
+  <script>
+    // This listener also runs if the browser cannot fetch or execute the game module.
+    window.addEventListener('error', function (event) {
+      if (event instanceof ErrorEvent || event.target?.tagName === 'SCRIPT') {
+        if (document.readyState === 'loading' || document.getElementById('startup-shell')) {
+          document.documentElement.dataset.startup = 'failed';
+        }
+      }
+    }, true);
+    window.setTimeout(function () {
+      if (document.getElementById('startup-shell') && !document.documentElement.dataset.startup) {
+        document.documentElement.dataset.startup = 'slow';
+      }
+    }, 12000);
+  </script>
 </head>
-<body><div id="app"></div><script type="module" src="./src/main.js"></script></body>
+<body>
+  <main id="startup-shell">
+    <h1>Last Vacancy</h1>
+    <div role="status" aria-live="polite">
+      <p class="opening">Opening the lobby…</p>
+      <p class="slow">The lobby is taking longer to open. You can keep waiting or reload.</p>
+      <p class="failed">The game could not open. Check your connection and reload.</p>
+    </div>
+    <a class="retry" href="">Reload game</a>
+    <noscript><style>#startup-shell .opening{display:none}</style><p>Enable JavaScript to open the game.</p></noscript>
+  </main>
+  <div id="app"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
 </html>
