@@ -2,6 +2,7 @@
 // only the resulting WebAssembly command and its small WASI host reach the phone.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { writePortableWasm } from './portable-wasm.mjs';
 import { createToolchain, CLANG_DRIVER_DEFAULT_ARGS, compilerDiagnostics } from '@live-codes/clang-wasm/toolchain';
 
 const root=path.resolve(import.meta.dirname,'..');
@@ -30,13 +31,13 @@ try{
   const started=performance.now();
   const built=await toolchain.lock(()=>toolchain.captureCompilerOutput(()=>toolchain.runtime.compileArtifact(source,{
     language:'CPP',fileName:'last-vacancy-native.cpp',workspaceFiles,
-    compileArgs:[...CLANG_DRIVER_DEFAULT_ARGS,'-std=gnu++20','-fno-rtti','-O2','-Inative','-Inative/shim','-Inative/generated'],
+    // Some headset browsers reject even an unused v128 local.
+    compileArgs:[...CLANG_DRIVER_DEFAULT_ARGS,'-std=gnu++20','-fno-rtti','-O2','-target-feature','-simd128','-Inative','-Inative/shim','-Inative/generated'],
   })));
   if(built.error){
     const errors=compilerDiagnostics(built.raw);
     throw new Error(errors.length?errors.join('\n'):String(built.error));
   }
-  await fs.mkdir(path.dirname(destination),{recursive:true});
-  await fs.writeFile(destination,built.result.bytes);
-  console.log(JSON.stringify({output:path.relative(root,destination),bytes:built.result.bytes.length,compileSeconds:Math.round((performance.now()-started)/100)/10}));
+  const bytes=await writePortableWasm(built.result.bytes,destination);
+  console.log(JSON.stringify({output:path.relative(root,destination),bytes,compileSeconds:Math.round((performance.now()-started)/100)/10}));
 }finally{toolchain.dispose();}
