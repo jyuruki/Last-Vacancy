@@ -99,7 +99,7 @@ export class NativeWorld extends World {
   const hasColors=colors.length===vertices*4||colors.length===vertices*3;
   if(hasColors)geometry.setAttribute('color',new THREE.BufferAttribute(colors,colors.length/vertices));
   geometry.computeVertexNormals();geometry.computeBoundingSphere();this._geometries.add(geometry);
-  const textureKey=raw.texture?.split('/').at(-1)?.split('.')[0],sky=typeof document!=='undefined'?nativeSkyMaterial(textureKey,this.venue):null;
+  const textureKey=raw.texture?.split('/').pop()?.split('.')[0],sky=typeof document!=='undefined'?nativeSkyMaterial(textureKey,this.venue):null;
   let material=sky;
   if(sky)this._capturedSky=true;
   else if(textureKey&&TEXTURES[textureKey]&&typeof document!=='undefined'){
@@ -133,7 +133,7 @@ export class NativeWorld extends World {
    const path=raw.path.map(p=>nativePosition(p)),sample=samplePassage(path,raw.gateDepth/100),station=stations.get(id),pos=station?nativePosition(station.position):sample.position;
    const direction=sample.direction.clone().setY(0).normalize(),quaternion=new THREE.Quaternion().setFromAxisAngle(UP,Math.atan2(direction.x,direction.z));
    const width=((raw.widths?.[sample.segment]??raw.width)*2)/100,opened=!station||this.nativeData.openEdges?.includes(id);
-   const door={...raw,id,path,A:path[0].clone(),B:path.at(-1).clone(),pos,width,height:2.8,quaternion,axis:Math.abs(direction.x)>Math.abs(direction.z)?'x':'z',cost:station?.price??0,opened:!!opened,openedAt:opened?-Infinity:null,slide:opened?1:0,collider:{enabled:!opened}};
+   const door={...raw,id,path,A:path[0].clone(),B:path[path.length - 1].clone(),pos,width,height:2.8,quaternion,axis:Math.abs(direction.x)>Math.abs(direction.z)?'x':'z',cost:station?.price??0,opened:!!opened,openedAt:opened?-Infinity:null,slide:opened?1:0,collider:{enabled:!opened}};
    this.doors.push(door);
    const group=new THREE.Group();group.name=`Native passage ${id}`;this.group.add(group);door.group=group;
    if(station){

@@ -24,7 +24,7 @@ const chamfer = (half,cut) => [
 ];
 
 export function makePowerupBadge(type) {
-  if (!Object.hasOwn(POWERUP_BADGES,type)) return null;
+  if (!Object.prototype.hasOwnProperty.call(POWERUP_BADGES, type)) return null;
   const def = POWERUP_BADGES[type];
   const ink = new THREE.Color(...def.tint);
   const positions = [], colors = [], indices = [];

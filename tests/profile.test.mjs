@@ -13,6 +13,22 @@ class MemoryStorage {
 const baseline=extra=>JSON.stringify({version:1,items:[],cases:Array(9).fill(0),...extra});
 const record=(id='match-1',extra={})=>({...newRecord({id,venue:'TerminalZero',size:1,seed:'12345'}),wave:7,completedWaves:6,kills:10,heads:4,specials:3,mutants:2,weapons:{Pistol:{kills:10,heads:4,specials:3,mutants:2}},...extra});
 
+test('older headset saves survive reload and roll back failed nested edits without structuredClone', t => {
+  const clone = globalThis.structuredClone;
+  t.after(() => { globalThis.structuredClone = clone; });
+  globalThis.structuredClone = undefined;
+  const storage = new MemoryStorage();
+  const store = new ProfileStore(storage);
+  store.settings({venue:'Motel'});
+  store.checkpoint(record());
+  storage.failWrites = true;
+  assert.throws(() => store.settings({venue:'Mall'}), /could not save/);
+  assert.equal(store.data.settings.venue, 'Motel');
+  const restored = new ProfileStore(storage);
+  assert.equal(restored.data.settings.venue, 'Motel');
+  assert.equal(restored.data.checkpoint.id, 'match-1');
+});
+
 test('case debit, item mint and pending reveal persist in one atomic write',()=>{
   const storage=new MemoryStorage(),store=new ProfileStore(storage);store.commit(p=>p.cases[8]=2);storage.writes=[];
   const item=store.openCase(8);assert.equal(storage.writes.length,1);

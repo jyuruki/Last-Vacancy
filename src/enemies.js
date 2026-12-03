@@ -610,7 +610,7 @@ export class EnemyDirector {
     const lure = !e.practice && e.type !== 'boss' && e.type !== 'stalker' && this.world.phoneLure?.until > this.time ? this.world.phoneLure : null;
     if (e.phoneLure !== lure) { e.phoneLure = lure; e.nextPlan = 0; }
     if (lure && e.attackAge < 0 && e.position.distanceToSquared(lure.position) < 1.12 ** 2) return;
-    const landing = player.transit?.kind === 'zipline' && player.transit.riding ? player.transit.route.at(-1) : player.position;
+    const landing = player.transit?.kind === 'zipline' && player.transit.riding ? player.transit.route[player.transit.route.length - 1] : player.position;
     const cable = this._ziplineGoal(e, mirror?.goal || lure?.position || landing);
     if (cable?.riding) return;
     const distanceSq = dist2(e.position, player.position);
