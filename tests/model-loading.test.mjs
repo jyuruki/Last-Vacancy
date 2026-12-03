@@ -6,6 +6,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const {prepareWeaponArt, loadAssets, createGun, createKnife, getOriginalTexture} = await import('../src/models.js');
 
 test('individual inspections, retry, and full check-in share the original model and texture requests', async t => {
+  // Exercise the full check-in path with the API missing on older headsets.
+  const hasOwn = Object.hasOwn;
+  t.after(() => { Object.hasOwn = hasOwn; });
+  Object.hasOwn = undefined;
   const calls = new Map(), meshes = new Map();
   const count = key => calls.get(key) || 0;
   const register = key => calls.set(key, count(key) + 1);

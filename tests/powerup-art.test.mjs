@@ -42,7 +42,14 @@ for (const [type,marks] of Object.entries(sourceMarks)) test(type+' retains its 
   badge.geometry.dispose(); badge.material.dispose();
 });
 
-test('an unknown drop cannot silently appear as an unrelated power-up',()=>{
+test('older headsets accept only registered power-ups',t=>{
+  const hasOwn = Object.hasOwn;
+  t.after(() => { Object.hasOwn = hasOwn; });
+  Object.hasOwn = undefined;
+  const badge = makePowerupBadge('MaxAmmo');
+  badge.geometry.dispose();
+  badge.material.dispose();
+  assert.equal(makePowerupBadge('constructor'),null);
   assert.equal(makePowerupBadge('Carpenter'),null);
   assert.equal(new Set(Object.values(POWERUP_BADGES).map(x=>x.tint.toString())).size,5);
 });

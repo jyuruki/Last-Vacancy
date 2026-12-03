@@ -175,7 +175,14 @@ export class NativeCollision {
         platforms: interior.platforms.map(([a, b]) => ({ min: nativePosition(a), max: nativePosition(b) })),
         masses: interior.masses.map(mass => (mass.footprint || mass).map(([x, z]) => new THREE.Vector3(x / 100, 0, z / 100))),
         obstacles: interior.obstacles.map(([a, b]) => ({ min: new THREE.Vector3(a[0] / 100, 0, a[1] / 100), max: new THREE.Vector3(b[0] / 100, 0, b[1] / 100) })),
-        stairs: interior.stairs.map(stair => { const path = stair.path.map(p => nativePosition(p)), entry = path[1].clone().sub(path[0]).setY(0).normalize(), exit = path.at(-1).clone().sub(path.at(-2)).setY(0).normalize(); return { ...stair, path, width: stair.width / 100, footWidth: stair.footWidth / 100, approach: path[0].clone().addScaledVector(entry, -.8), access: path.at(-1).clone().addScaledVector(exit, .76), entry, exit }; }) };
+        stairs: interior.stairs.map(stair => {
+          const path = stair.path.map(p => nativePosition(p));
+          const end = path[path.length - 1];
+          const entry = path[1].clone().sub(path[0]).setY(0).normalize();
+          const exit = end.clone().sub(path[path.length - 2]).setY(0).normalize();
+          return { ...stair, path, width: stair.width / 100, footWidth: stair.footWidth / 100,
+            approach: path[0].clone().addScaledVector(entry, -.8), access: end.clone().addScaledVector(exit, .76), entry, exit };
+        }) };
       return [interior.room, value];
     }));
     for (const value of data.shapes || []) if (value[11] && value[5] > 0 && value[6] > 0 && value[7] > 0) {
@@ -359,7 +366,7 @@ export class NativeCollision {
   }
   _passageAt(position) {
     for (const passage of this.passages) {
-      const start = passage.path[0], depth = position.clone().sub(start).dot(passage.normal), total = passage.path.at(-1).clone().sub(start).dot(passage.normal);
+      const start = passage.path[0], depth = position.clone().sub(start).dot(passage.normal), total = passage.path[passage.path.length - 1].clone().sub(start).dot(passage.normal);
       if (depth < -.01 || depth > total + .01) continue;
       for (let i = 1; i < passage.path.length; i++) {
         const end = passage.path[i].clone().sub(start).dot(passage.normal);
@@ -412,7 +419,7 @@ export class NativeCollision {
       const points = room.id === passage.a ? passage.path : [...passage.path].reverse();
       distance += planar(cursor, points[0]);
       for (let i = 1; i < points.length; i++) distance += points[i - 1].distanceTo(points[i]);
-      cursor = points.at(-1); room = this.world.rooms[room.id === passage.a ? passage.b : passage.a];
+      cursor = points[points.length - 1]; room = this.world.rooms[room.id === passage.a ? passage.b : passage.a];
     }
     return distance + cursor.distanceTo(to);
   }
@@ -434,7 +441,9 @@ export class NativeCollision {
       const approach = points[0].clone().addScaledVector(points[0].clone().sub(points[1]).setY(0).normalize(), .65);
       const local = this._interiorRoute(current.id, cursor, approach); if (!local) return [];
       for (const p of local) append(result, p); for (const p of points) append(result, p);
-      cursor = points.at(-1).clone().addScaledVector(points.at(-1).clone().sub(points.at(-2)).setY(0).normalize(), .65);
+      const end = points[points.length - 1];
+      const exit = end.clone().sub(points[points.length - 2]).setY(0).normalize();
+      cursor = end.clone().addScaledVector(exit, .65);
       append(result, cursor); current = this.world.rooms[nextRoom];
     }
     const final = this._interiorRoute(current.id, cursor, to); if (!final) return [];

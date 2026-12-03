@@ -7,7 +7,11 @@ import {NativeWorld} from '../src/native-world.js';
 
 const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/native-reference.json',import.meta.url))).snapshots;
 
-test('all seven rendered native worlds retain source walls, meshes, facilities and clear opening positions',async()=>{
+test('all seven rendered native worlds retain source walls, meshes, facilities and clear opening positions',async t=>{
+ // The same headset browsers that lack Object.hasOwn can lack Array.at.
+ const at=Array.prototype.at;
+ t.after(()=>{Array.prototype.at=at;});
+ Array.prototype.at=undefined;
  await loadNativeRuntime(fs.readFileSync(new URL('../public/assets/native/motel-world.wasm',import.meta.url)));
  for(const spec of fixtures){
   const data=generateNativeWorld(spec),scene=new THREE.Scene(),world=new NativeWorld(scene,{...spec,nativeData:data});

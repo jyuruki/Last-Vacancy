@@ -47,7 +47,7 @@ export class NativeZiplineRide {
     this.route = [actor.position.clone(), ...cable, nativePosition(line.feet[1 - end]).add(new THREE.Vector3(0, .03, 0))];
     this.distances = [0];
     for (let i = 1; i < this.route.length; i++) this.distances.push(this.distances[i - 1] + this.route[i].distanceTo(this.route[i - 1]));
-    this.length = this.distances.at(-1); this.duration = Math.max(1, this.length / 23.5);
+    this.length = this.distances[this.distances.length - 1]; this.duration = Math.max(1, this.length / 23.5);
     this.position = actor.position.clone(); actor.velocity?.set(0, 0, 0); actor.vertical = 0;
     this.trolley = scene ? this._trolley(scene) : null;
     this.update(0, time, actor);

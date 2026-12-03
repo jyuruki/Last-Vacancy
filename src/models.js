@@ -36,7 +36,7 @@ function loadOnce(key, cache, requests, fetchAsset) {
 }
 
 function loadModel(id) {
-  if (!Object.hasOwn(MODELS, id)) return Promise.reject(new Error(`Unknown original weapon ${id}`));
+  if (!Object.prototype.hasOwnProperty.call(MODELS, id)) return Promise.reject(new Error(`Unknown original weapon ${id}`));
   return loadOnce(id, models, modelRequests, async () => (await gltf.loadAsync(MODELS[id])).scene);
 }
 

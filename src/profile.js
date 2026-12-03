@@ -30,7 +30,17 @@ function normalize(raw) {
 }
 export class ProfileStore {
  constructor(storage=globalThis.localStorage){this.storage=storage;this.error=null;this.rawSave=null;this.data=fresh();try{this.rawSave=storage?.getItem(KEY);if(this.rawSave)this.data=normalize(JSON.parse(this.rawSave));this.rawSave=null;}catch(e){this.error=e.message;}}
- commit(fn){if(this.error)throw Error(this.rawSave?'The existing save is unreadable. Export a backup from Settings, then import a valid browser save.':'The existing save could not be read. Reload to retry storage access before saving, or import a valid browser save.');const copy=structuredClone(this.data);const result=fn(copy);try{this.storage.setItem(KEY,JSON.stringify(copy));}catch(e){throw Error('Your browser could not save. Free storage or export a backup before continuing.');}this.data=copy;return result;}
+ commit(fn){
+  if(this.error)throw Error(this.rawSave?'The existing save is unreadable. Export a backup from Settings, then import a valid browser save.':'The existing save could not be read. Reload to retry storage access before saving, or import a valid browser save.');
+  // Profiles are JSON on disk. Older headset browsers can use that same
+  // format to isolate changes until the storage write succeeds.
+  const copy=typeof structuredClone==='function'?structuredClone(this.data):JSON.parse(JSON.stringify(this.data));
+  const result=fn(copy);
+  try{this.storage.setItem(KEY,JSON.stringify(copy));}
+  catch(e){throw Error('Your browser could not save. Free storage or export a backup before continuing.');}
+  this.data=copy;
+  return result;
+ }
  settings(patch){this.commit(p=>Object.assign(p.settings,patch));}
  equipped(weaponId){return this.data.items.find(i=>i.id===this.data.equipped[weaponId])||null;}
  equip(id){this.commit(p=>{const item=p.items.find(i=>i.id===id);if(item)p.equipped[item.weaponId]=id;});}
