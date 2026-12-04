@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DUELISTS, DUEL_ATTACKS } from './boss-duels.js';
+import { authoredHitRig, authoredRayHit } from './authored-hit-regions.js';
 import { tickDuel } from './duel-director.js';
 import { createZombie } from './models.js';
 import { StalkerCrawl } from './stalker-crawl.js';
@@ -178,11 +179,12 @@ export class EnemyDirector {
     const rig = createZombie(type, (this.seed + this.serial * 137) >>> 0, { bossId: species, venue: this.world.venue, mutations: [...traits] });
     const group = rig.group || rig;
     const scale = type === 'boss' ? BOSS_ATTACKS[species].scale : 1;
+    const nativeScale = group.scale.clone(), hitFit = rig.authored ? authoredHitRig(rig,species) : null;
     if (type === 'boss') group.scale.multiplyScalar(scale);
     group.position.copy(p);
     const maxHealth = type === 'boss' ? Math.min(5200, 560 + wave * 68) : waveHealth(wave);
     const enemy = {
-      id: ++this.serial, type, position: p, group, rig, scale,
+      id: ++this.serial, type, position: p, group, rig, scale, nativeScale, hitFit, roofLimit: scale, nextRoofCheck: 0,
       name: type === 'boss' ? DUELISTS[species-1][0] : type === 'stalker' ? 'Stalker' : type === 'carrier' ? 'Carrier' : 'Resident', species,
       health: type === 'boss' && options.enraged ? maxHealth * .5 : maxHealth, maxHealth, alive: true, wave, ordinal, style, traits, mutations: [...traits],
       radius: options.practice && type === 'boss' ? .8 : .28, gait: gaitFor(wave, ordinal),
@@ -321,6 +323,7 @@ export class EnemyDirector {
     const hit = new THREE.Vector3(), sphere = new THREE.Sphere(), center = sphere.center;
     for (const e of this.enemies) {
       if (!e.alive) continue;
+      if(e.hitFit){const contact=authoredRayHit(e,ray,maxDistance,sweepRadius);if(contact)hits.push(contact);continue;}
       const s = e.scale;
       if (!e.crawl) {
         // This envelope encloses all upright hit regions at any heading.
@@ -967,6 +970,20 @@ export class EnemyDirector {
 
   _animate(e, dt) {
     const limbs = e.rig.limbs || {}, now = this.time;
+    e.rig.animateAppendages?.(now+e.phase);
+    if(e.type==='boss' && e.hitFit){
+      const maximum=BOSS_ATTACKS[e.species].scale;
+      if(now>=e.nextRoofCheck){
+        const cast=e.bossAction;
+        const feet=cast&&(cast.kind===5||cast.kind===7)?cast.from:e.position;
+        const origin=feet.clone();origin.y+=.05;
+        const height=this.world.raycastDistance?.(origin,new THREE.Vector3(0,1,0),e.hitFit.crown*maximum+.2)??Infinity;
+        e.roofLimit=THREE.MathUtils.clamp((height+.02)/e.hitFit.crown,.78,maximum);
+        e.nextRoofCheck=now+.12;
+      }
+      e.scale=THREE.MathUtils.damp(e.scale,e.roofLimit,8,dt);
+      e.group.scale.copy(e.nativeScale).multiplyScalar(e.scale);
+    }
     const speed = Math.hypot(e.velocity.x,e.velocity.z);
     const moving = Math.min(1, speed / 1.16);
     const drive = THREE.MathUtils.clamp((speed - 1.45) / 3, 0, 1);

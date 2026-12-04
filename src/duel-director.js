@@ -28,7 +28,7 @@ function startCast(d,e,player){
   if(kind===5||kind===7){
     const room=d.world.roomAt?.(from),max=kind===5?4.4:2.7;
     const clearance=d.world.raycastDistance?.(from.clone().addScaledVector(up,.05),up,8)??8;
-    a.height=Math.max(0,Math.min(max,clearance-e.scale*1.55));
+    a.height=Math.max(0,Math.min(max,clearance-e.scale*(e.hitFit?.crown||1.55)));
     if(kind===5&&e.practice&&room){
       const walls=[new THREE.Vector3(-room.w/2+.95,from.y,from.z),new THREE.Vector3(room.w/2-.95,from.y,from.z),
         new THREE.Vector3(from.x,from.y,-room.d/2+.95),new THREE.Vector3(from.x,from.y,room.d/2-.95)];
