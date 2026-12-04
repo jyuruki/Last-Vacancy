@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SurvivalArt } from './survival-art.js';
 import { World } from './world.js';
 import { NativeCollision, nativePosition, nativeQuaternion } from './native-collision.js';
 import { generateNativeWorld, decodeNativeMeshes } from './native-runtime.js';
@@ -90,7 +91,7 @@ export class NativeWorld extends World {
   this.nativeData=decodeNativeMeshes(options.nativeData||generateNativeWorld(options));
   const data=this.nativeData;this.nativeSeed=data.nativeSeed??data.seed;this.sourceVersion=data.nativeVersion;
   this.startingRoom=data.startingRoom;this.metroPlan=data.metroPlan;this.geometryOrigin=this.metroPlan?'pc-0.38-metro':'original-cpp';
-  this.layout={version:this.metroPlan?3:2,sourceVersion:data.nativeVersion,nativeSeed:this.nativeSeed,signature:data.signature,start:data.startingRoom,rooms:data.rooms,edges:data.passages,order:[]};
+  this.layout={version:data.worldVersion??(this.metroPlan?3:2),sourceVersion:data.nativeVersion,nativeSeed:this.nativeSeed,signature:data.signature,start:data.startingRoom,rooms:data.rooms,edges:data.passages,order:[]};
   this._makeMaterials();this._nativeMaterials(data.palette);this._nativeEnvironment();
   const heights=[...new Set(data.rooms.map(r=>Math.round(r.center[2])))].sort((a,b)=>a-b);
   this.rooms=data.rooms.map(raw=>{
@@ -108,6 +109,7 @@ export class NativeWorld extends World {
   }
   this._installFixtureLighting(this._sourceLights);
   this._installVisibility();
+  if(data.scenery?.length&&typeof document!=='undefined')this.sceneryArt=new SurvivalArt(this);
   this._refreshSpawns();this._refreshTransit();this.update(1,0,this.spawn);
  }
  _nativeMaterials(palette){
@@ -146,6 +148,7 @@ export class NativeWorld extends World {
  }
  _nativeGeometry(){
   const data=this.nativeData,buckets=new Map(),matrix=new THREE.Matrix4();
+  this.sceneryFallbacks=new Map();
   const geometries=this.nativePrimitives=[new THREE.BoxGeometry(1,1,1),new THREE.CylinderGeometry(.5,.5,1,16,1),new THREE.SphereGeometry(.5,16,12)];
   for(const geometry of geometries)this._geometries.add(geometry);
   for(const record of data.shapes){
@@ -163,8 +166,13 @@ export class NativeWorld extends World {
    bucket.records.forEach((record,index)=>{
     const position=nativePosition(record.slice(2,5)).sub(bucket.room?.center||ZERO),scale=new THREE.Vector3(record[5],record[7],record[6]).multiplyScalar(.01);
     matrix.compose(position,nativeQuaternion(record[8],record[9],record[10]),scale);mesh.setMatrixAt(index,matrix);
+    if(Number.isInteger(record[15])){
+     const lot=data.scenery[record[15]];
+     if(!this.sceneryFallbacks.has(lot))this.sceneryFallbacks.set(lot,[]);
+     this.sceneryFallbacks.get(lot).push({mesh,index,matrix:matrix.clone()});
+    }
     mesh.setColorAt(index,this.nativePalette[record[1]].color);
-    if (bucket.type===0 && scale.x*scale.y+scale.y*scale.z+scale.z*scale.x>=1.69) {
+    if (!Number.isInteger(record[15]) && bucket.type===0 && scale.x*scale.y+scale.y*scale.z+scale.z*scale.x>=1.69) {
      const face=blockingFace(matrix.clone().setPosition(position.add(bucket.room?.center||ZERO)),bucket.room);
      if(face)this._occluders.push(face);
     }
@@ -271,7 +279,7 @@ export class NativeWorld extends World {
  groundY(x,z,nearY=0,maxStep=.45){return this.physics.groundY(x,z,nearY,maxStep);}
  canMove(x,z,feet,radius=.32,height=1.76){return this.physics.canMove(x,z,feet,radius,height);}
  _blocked(x,z,feet,radius=.32){return this.physics?this.physics._blocked(x,z,feet,radius,1.76):false;}
- raycastDistance(origin,direction,maxDistance=Infinity,ignoreReferences){return this.physics.raycastDistance(origin,direction,maxDistance,ignoreReferences);}
+ raycastDistance(origin,direction,maxDistance=Infinity,ignoreReferences,hitNormal){return this.physics.raycastDistance(origin,direction,maxDistance,ignoreReferences,hitNormal);}
  roomAt(position){return this.physics.roomAt(position);}
  path(from,to){return this.physics.path(from,to);}
  unlock(id){
@@ -331,7 +339,7 @@ export class NativeWorld extends World {
   scene.onAfterRender=(...args)=>{restore();after.apply(scene,args);};
   this._restoreVisibility=()=>{restore();scene.onBeforeRender=before;scene.onAfterRender=after;};
  }
- dispose(){this._restoreVisibility?.();for(const art of this._stationArt||[])art.dispose?.();for(const extra of this._nativeExtras||[])extra.userData.dispose?.();super.dispose();}
+ dispose(){this.sceneryArt?.dispose();this._restoreVisibility?.();for(const art of this._stationArt||[])art.dispose?.();for(const extra of this._nativeExtras||[])extra.userData.dispose?.();super.dispose();}
  update(dt,time,position){
   this._tick+=dt;this._time=time;
   for(const art of this._stationArt)art.update(dt,time);
@@ -341,6 +349,7 @@ export class NativeWorld extends World {
   const current=this.roomAt(position);if(current)current.visited=true;
   for(const room of this.rooms){const dx=Math.max(0,Math.abs(position.x-room.center.x)-room.w/2),dz=Math.max(0,Math.abs(position.z-room.center.z)-room.d/2),dy=Math.max(0,Math.abs(position.y-room.center.y)-room.height);room.group.visible=dx*dx+dz*dz<110*110&&dy<28||room.id===current?.id;}
   for(const door of this.doors)door.group.visible=this.rooms[door.a].group.visible||this.rooms[door.b].group.visible;
+  this.sceneryArt?.update(position,time);
   this.fixtureLighting.update(this.nativeData.lights.length);
  }
 }

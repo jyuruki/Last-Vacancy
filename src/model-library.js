@@ -81,8 +81,22 @@ async function showLibrary(ui,groupName,rowNumber=0,back=()=>ui.range()){
   ui.bind('#library-prev',()=>showLibrary(ui,group,at-1,back));
   ui.bind('#library-next',()=>showLibrary(ui,group,at+1,back));
   ui.bind('#library-random',()=>{const all=Object.values(catalog).flat(),row=all[Math.floor(Math.random()*all.length)];return showLibrary(ui,row.group,catalog[row.group].indexOf(row),back);});
-  ui.bind('#library-exhibit',()=>ui.onExhibit(model));
-  return ui.startPreview('#library-turntable',model.name,null,signal=>loadLibraryModel(model,{signal}));
+  ui.bind('#library-exhibit',async button=>{
+    if(button.disabled)return;
+    button.disabled=true;button.textContent='Preparing exhibit…';
+    try{
+      const object=await loadLibraryModel(model,{signal:ui.previewAbort?.signal});
+      if(!button.isConnected){object.userData.dispose();return;}
+      await ui.onExhibit(model,object);
+    }catch(error){if(error.name!=='AbortError')throw error;}
+    finally{if(button.isConnected){button.disabled=false;button.textContent='Exhibit in range';}}
+  });
+  return ui.startPreview('#library-turntable',model.name,null,async signal=>{
+    const original=await loadLibraryModel(model,{signal});
+    const preview=fitForDisplay(original,[1,1,1]);
+    preview.userData.dispose=original.userData.dispose;
+    return preview;
+  });
 }
 
 export { loadCatalog, unpackModel, loadLibraryModel, fitForDisplay, showLibrary };

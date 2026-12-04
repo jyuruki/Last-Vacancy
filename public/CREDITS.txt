@@ -290,3 +290,26 @@ Palm Court Galleria uses original artwork for its dusk panorama and storefront d
 
 The Palm Court midday panorama, Timberline mountain horizon, trail textures and park sign are original generated game art. The editable textures, art briefs, and terrain and water material import script are in ArtSource/Nature and ArtSource/Mall. The physical shops, woodland trails, trees, falls and mountains were modeled for Last Vacancy.
 
+
+
+TERMINAL ZERO LINE SIGNALS
+
+Nami uses the JR West 223-series door chime. Recording "223-2500-3Jisya doormusic.ogg" by 321keiHIKARI, published June 15, 2008. The recordist released it into the public domain. The excerpt begins at 1.94 seconds.
+https://commons.wikimedia.org/wiki/File:223-2500-3Jisya_doormusic.ogg
+
+Akane uses the Fukuoka City Subway 4000-series door signal. "F Series4000 door closing.ogg" by PM1511, December 7, 2024. The excerpt begins at 0.50 seconds. This adapted recording is available under CC BY-SA 4.0.
+https://commons.wikimedia.org/wiki/File:F_Series4000_door_closing.ogg
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Kiku uses the Odakyu Electric Railway type 5200 chime. "OER 5200 Chime Door open and close.ogg" by Cassiopeia sweet, February 6, 2008. The recordist released it into the public domain. The excerpt begins at 0.31 seconds.
+https://commons.wikimedia.org/wiki/File:OER_5200_Chime_Door_open_and_close.ogg
+
+Sora uses the E3-2000 series Shinkansen door signal. "E3-2000 door open&close.ogg" by Hitachi-Train, March 28, 2010. The excerpt begins at 3.82 seconds. This adapted recording is available under CC BY-SA 3.0.
+https://commons.wikimedia.org/wiki/File:E3-2000_door_open%26close.ogg
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Hikari uses the Daisen express carriage melody, "Kyakusha-chime.ogg", recorded by My SEIN around 1998 and released into the public domain by the recordist.
+https://commons.wikimedia.org/wiki/File:Kyakusha-chime.ogg
+
+The first four recordings were excerpted, filtered to reduce background rumble, faded at their cut points, level-adjusted and converted to mono PCM. The line assignments are fictional.
+The browser build encodes these excerpts as MP3.

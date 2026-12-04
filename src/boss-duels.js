@@ -6,6 +6,32 @@ export const DUELISTS = [
   ['The Kiln Widow', 'Kiln Drop', 'Silk'], ['The Other', 'Looking Glass', 'Shatter'],
   ['The Fallen', 'Free Fall', 'Winch'], ['The Conductor', 'Express', 'Live Rail'],
 ];
+// Attack telegraphs use the original PC score and move-specific dodge instructions.
+export const DUEL_CUES = [null, ...[
+  ['Step off the rails', 'RailBrake', 'ImpactHard', .73],
+  ['Jump the two waves', 'FieldHijacker', 'ServiceRing', .66],
+  ['Leave the bell, then step inside', 'ServiceRing', 'FieldHarvester', .69],
+  ['Keep moving', 'FieldRewind', 'ImpactHard', 1.21],
+  ['Leave the landing mark', 'ZombieClose_1', 'NukeBoom', .81],
+  ['Watch both crossings', 'FieldFracture', 'RelaySnap', 1.16],
+  ['Dodge, then jump', 'RailBrake', 'NukeBoom', .72],
+  ['Change lanes', 'RailChime', 'RailBrake', 1],
+  ['Slip between the vents', 'Power', 'DeckWash', .83],
+  ['Cross into a spent beam', 'FieldHijacker', 'FieldHorizon', .89],
+  ['Run after the pull', 'ServiceRing', 'FieldSingularity', .79],
+  ['Stay ahead of the hand', 'FieldRewind', 'FieldFracture', .71],
+  ['Avoid the webs', 'ZombieStrike_1', 'FieldPatientZero', .9],
+  ['Escape through a gap', 'FieldFracture', 'FieldHorizon', 1.24],
+  ['Sidestep the cables', 'Door', 'BladeClang', .68],
+  ['Leave the circuit', 'Power', 'RelaySnap', .9]
+].map(([hint, opening, beat, pitch]) => ({hint, opening, beat, pitch}))];
+
+export function duelHint(boss,time) {
+  const kind=boss.bossAction?.kind;
+  if(kind)return DUELISTS[boss.species-1][kind<=8?1:2]+' · '+DUEL_CUES[kind].hint;
+  return time<boss.exposedUntil?'Exposed · Weak point takes double damage':'';
+}
+
 export const DUEL_ATTACKS = [null, ...[
   [1.25,1.30,34,1.92], [1.2,3,19,1.48], [1.45,1.55,30,2.23], [1.25,1.85,18,1.24],
   [4.1,.8,39,1.86], [1.55,1.45,23,1.63], [2.05,.90,37,2.48], [1.40,2.30,26,1.69],
@@ -105,29 +131,4 @@ export function insideFootprint(zone,foot) {
   const t=len?clamp01(((foot.x-a.x)*dx+(foot.z-a.z)*dz)/len):0;
   const h=foot.y-(a.y+(b.y-a.y)*t),d=Math.hypot(foot.x-a.x-t*dx,foot.z-a.z-t*dz);
   return h>=-.95&&h<=(zone.low?.37:1.55)&&d>=zone.inner&&d<=zone.radius;
-}
-
-const vertexShader='varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}';
-const fragmentShader='varying vec2 vUv;uniform float radius,innerRadius,segment,opacity;uniform vec3 tint;void main(){vec2 p=(vUv-.5)*vec2(2.*radius,segment+2.*radius);float d=length(vec2(p.x,max(0.,abs(p.y)-segment*.5)));if(d>radius||d<innerRadius)discard;float ed=smoothstep(radius-.1,radius,d);gl_FragColor=vec4(tint,opacity*(.39+.61*ed));}';
-
-export function paintDuel(group,zones,time,fierce) {
-  zones.forEach((z,i)=>{
-    let mesh=group.children[i];
-    if(!mesh){
-      const uniforms={radius:{value:1},innerRadius:{value:0},segment:{value:1},opacity:{value:.5},tint:{value:new THREE.Color()}};
-      const geometry=new THREE.PlaneGeometry(1,1);geometry.rotateX(-Math.PI/2);
-      mesh=new THREE.Mesh(geometry,new THREE.ShaderMaterial({uniforms,vertexShader,fragmentShader,transparent:true,depthWrite:false,side:THREE.DoubleSide}));
-      mesh.renderOrder=1;group.add(mesh);
-    }
-    mesh.visible=time<=z.end;
-    if(!mesh.visible)return;
-    const active=time>=z.start,shape=active?activeFootprint(z,time):z;
-    const radius=!active&&z.reach?z.reach:shape.radius,a=shape.a,b=shape.b,len=Math.hypot(b.x-a.x,b.z-a.z);
-    mesh.position.copy(a).lerp(b,.5);mesh.position.y+=.035+i*.0005;
-    mesh.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);mesh.scale.set(2*radius,1,len+2*radius);
-    const u=mesh.material.uniforms;
-    u.radius.value=radius;u.segment.value=len;u.innerRadius.value=!active&&z.reach?Math.max(0,radius-.12):shape.inner;
-    u.opacity.value=active?.95:z.start-time>.75?.32:.58+.14*Math.sin(time*19);
-    u.tint.value.setHex(active?0xff603a:fierce?0xffbc57:0x68dfe1);
-  });
 }

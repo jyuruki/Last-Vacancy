@@ -1,3 +1,4 @@
+import { savedLayout } from './layout-book.js';
 import { WEAPONS, CASES, RARITIES } from './data.js';
 
 // Cosmetic RNG deliberately never consumes the seeded match generator.
@@ -14,15 +15,31 @@ export function rollItem(caseIndex,rng=cosmeticRandom) {
 }
 export const itemName = item => item.award || CASES[item.caseIndex]?.finishes?.[item.rarity] || 'Field finish';
 const KEY='last-vacancy-web-profile-1';
-const fresh=()=>({version:1,xp:0,kills:0,heads:0,bestWave:0,runs:0,cases:Array(9).fill(0),items:[],equipped:{},mastery:{},history:[],finalized:[],achievements:[],pendingReveal:null,dust:0,checkpoint:null,settings:{venue:'TerminalZero',size:1,autoFire:true,sensitivity:1,sound:.65,music:.2,quality:'auto',fov:86,hq:'amber'}});
+const fresh=()=>({version:1,xp:0,kills:0,heads:0,bestWave:0,runs:0,cases:Array(9).fill(0),items:[],equipped:{},mastery:{},history:[],savedLayouts:[],venueBests:{},finalized:[],achievements:[],pendingReveal:null,dust:0,checkpoint:null,settings:{venue:'TerminalZero',size:1,autoFire:true,waveDrafts:false,chaseSpeed:1.3,sights:{},sensitivity:1,sound:.65,music:.2,quality:'auto',fov:86,hq:'amber'}});
 function normalize(raw) {
  if(!raw||raw.version!==1||!Array.isArray(raw.items)||!Array.isArray(raw.cases)) throw Error('This is not a Last Vacancy browser save.');
  const p={...fresh(),...raw,settings:{...fresh().settings,...raw.settings}};
  p.settings.autoFire=p.settings.autoFire!==false;
+ p.settings.waveDrafts=p.settings.waveDrafts===true;
+ p.settings.chaseSpeed=Math.min(2,Math.max(.5,Number(p.settings.chaseSpeed)||1.3));
+ p.settings.sights=Object.fromEntries(Object.entries(p.settings.sights||{}).filter(([id,opt])=>WEAPONS.some(w=>w.id===id)&&['Iron','Reflex','Holographic','Magnified'].includes(opt)));
+ p.savedLayouts=(Array.isArray(p.savedLayouts)?p.savedLayouts:[]).flatMap(item=>{
+  try{return [savedLayout(item,item.name)];}catch{return [];}
+ });
  for(const k of ['xp','kills','heads','bestWave','runs','dust'])p[k]=Math.max(0,Math.min(1e12,Number(p[k])||0));
  p.items=p.items.filter(i=>i&&typeof i.id==='string'&&Number.isInteger(i.rarity)&&i.rarity>=0&&i.rarity<6&&Number.isInteger(i.caseIndex)&&i.caseIndex>=0&&i.caseIndex<9&&(i.weaponId==='Knife'||WEAPONS.some(w=>w.id===i.weaponId))).slice(0,20000).map(i=>({...i,wear:Math.min(1,Math.max(0,Number(i.wear)||0)),shape:Math.min(5,Math.max(0,Math.floor(Number(i.shape)||0))),pattern:Math.min(999999,Math.max(1,Math.floor(Number(i.pattern)||1))),favorite:!!i.favorite}));
  p.cases=Array.from({length:9},(_,i)=>Math.min(1000000,Math.max(0,Math.floor(Number(p.cases[i])||0))));
  p.history=Array.isArray(p.history)?p.history.slice(0,200):[];p.finalized=Array.isArray(p.finalized)?p.finalized.slice(-500):[];
+ const bests={};
+ for(const [venue,records] of Object.entries(p.venueBests||{})){
+  if(!['Motel','Ferry','Mall','Nature','Inbetween','Vertigo','TerminalZero'].includes(venue))continue;
+  bests[venue]=Object.fromEntries(['standard','procedural','draft'].map(mode=>[mode,Math.max(0,Number(records?.[mode])||0)]));
+ }
+ for(const record of p.history){if(!record||!['Motel','Ferry','Mall','Nature','Inbetween','Vertigo','TerminalZero'].includes(record.venue))continue;
+  const mode=['standard','draft'].includes(record.runMode)?record.runMode:'procedural';
+  const best=bests[record.venue]??={};best[mode]=Math.max(best[mode]||0,record.wave||1);
+ }
+ p.venueBests=bests;
  p.achievements=Array.isArray(p.achievements)?p.achievements:[];p.mastery=p.mastery&&typeof p.mastery==='object'?p.mastery:{};
  p.equipped=Object.fromEntries(Object.entries(p.equipped||{}).filter(([w,id])=>p.items.some(i=>i.id===id&&i.weaponId===w)));
  if(!p.items.some(i=>i.id===p.pendingReveal))p.pendingReveal=null;
@@ -41,6 +58,11 @@ export class ProfileStore {
   this.data=copy;
   return result;
  }
+ saveLayout(record,name){return this.commit(p=>{
+  const layout=savedLayout(record,name);
+  p.savedLayouts=[layout,...p.savedLayouts.filter(item=>item.name!==layout.name || item.venue!==layout.venue || item.seed!==layout.seed || item.size!==layout.size || item.facilitySeed!==layout.facilitySeed || item.worldVersion!==layout.worldVersion)];
+  return layout;
+ });}
  settings(patch){this.commit(p=>Object.assign(p.settings,patch));}
  equipped(weaponId){return this.data.items.find(i=>i.id===this.data.equipped[weaponId])||null;}
  equip(id){this.commit(p=>{const item=p.items.find(i=>i.id===id);if(item)p.equipped[item.weaponId]=id;});}
@@ -56,6 +78,10 @@ export class ProfileStore {
   if(level(p.xp)>previousLevel||p.runs===1||r.wave>=5){const n=1+Math.min(2,Math.floor(r.wave/20));for(let i=0;i<n;i++){const mapCase={Inbetween:6,Vertigo:7,TerminalZero:8}[r.venue];const ci=i===0&&mapCase!==undefined?mapCase:Math.floor(cosmeticRandom()*6);p.cases[ci]++;r.caseRewards.push(ci);}}
   if(level(p.xp)>=5)award('Knife','First watch',2);if(p.bestWave>=20)award('Pistol','Night porter',3);
   if(r.bosses)award('Knife','Breaker of crowns',3,5);if(r.questComplete)award({Inbetween:'RealityFracture',Vertigo:'GravityBreaker',TerminalZero:'Railstorm'}[r.venue]||'Pistol','Signal keeper',5,{Inbetween:6,Vertigo:7,TerminalZero:8}[r.venue]||2);
+  const mode=['standard','draft'].includes(r.runMode)?r.runMode:'procedural';
+  if(['Motel','Ferry','Mall','Nature','Inbetween','Vertigo','TerminalZero'].includes(r.venue)){
+   const best=p.venueBests[r.venue]??={};best[mode]=Math.max(best[mode]||0,r.wave||1);
+  }
   r.finishedAt=Date.now();p.history.unshift(r);p.history=p.history.slice(0,200);p.finalized.push(r.id);p.finalized=p.finalized.slice(-500);p.checkpoint=null;return r;
  });}
  openCase(caseIndex){if(!Number.isInteger(caseIndex)||!CASES[caseIndex])throw Error('Unknown cosmetic case.');return this.commit(p=>{if(p.pendingReveal){const pending=p.items.find(i=>i.id===p.pendingReveal);if(pending)return pending;p.pendingReveal=null;}if(!p.cases[caseIndex])throw Error('Earn this case by finishing a survival run.');const item=rollItem(caseIndex);p.cases[caseIndex]--;p.items.push(item);p.pendingReveal=item.id;return item;});}

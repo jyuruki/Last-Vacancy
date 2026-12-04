@@ -50,6 +50,19 @@ export function geometry(data) {
     slab(x0,a,z0,z1); slab(b,x1,z0,z1); slab(a,b,z0,c); slab(a,b,d,z1);
     block(r,(a+b)/2,(c+d)/2,b-a,d-c);
   }
+  function floorWithStairwells(r, finish, holes) {
+    const sorted = [...holes].sort((a,b)=>a[0]-b[0]);
+    let edge = r.x-r.hx;
+    const slab = (left,right,back,front) => box(r,finish,(left+right)/2,r.y-.11,(back+front)/2,right-left,.22,front-back,true);
+    for (const [a,b,c,d] of sorted) {
+      slab(edge,a,r.z-r.hz,r.z+r.hz);
+      slab(a,b,r.z-r.hz,c);
+      slab(a,b,d,r.z+r.hz);
+      block(r,(a+b)/2,(c+d)/2,b-a,d-c);
+      edge = b;
+    }
+    slab(edge,r.x+r.hx,r.z-r.hz,r.z+r.hz);
+  }
   function link(a,b,path,half,owner,{steps=true,rails=false,finish=6,solid=true}={}) {
     const start=path[0],end=path[path.length-1], dx=end.x-start.x,dz=end.z-start.z;
     const side=Math.abs(dx)>Math.abs(dz)?(dx>0?1:0):(dz>0?3:2);
@@ -87,5 +100,5 @@ export function geometry(data) {
     path.push(q);link(a,b,path,half,options.owner||a,options);
     return path;
   }
-  return {rooms,room,box,floor,block,wall,cut,link,join,around,label,lamp,entrance};
+  return {rooms,room,box,floor,floorWithStairwells,block,wall,cut,link,join,around,label,lamp,entrance};
 }

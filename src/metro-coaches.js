@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadCatalog, loadLibraryModel, fitForDisplay } from './model-library.js';
 import { RAIL, LINE_COLORS, carCenter, gangwayCenter } from './metro-rail.js';
 
 // Bake each colored assembly once. Every visible consist instances the same
@@ -57,11 +58,47 @@ function coachGeometry() {
 }
 
 export class CoachFleet {
-  constructor(scene) {
+  constructor(scene,worldVersion=3) {
+    this.worldVersion=worldVersion;
     this.scene=scene; this.geometry=coachGeometry(); this.transform=new THREE.Matrix4(); this.models=[];
     this.finish=new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x242a2c});
     this.window=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.21,depthWrite:false});
     this.stripes=LINE_COLORS.map(color=>new THREE.MeshLambertMaterial({color,emissive:color,emissiveIntensity:.24}));
+  }
+
+  async loadStraps(){
+    if(this.loadingStraps||this.strapTemplate||this.closed)return;
+    this.loadingStraps=true;
+    this.strapController=new AbortController();
+    try{
+      const catalog=await loadCatalog();
+      const row=catalog.Transit?.find(model=>model.name==='CommuterStrapRail');
+      if(!row||this.closed)return;
+      const root=await loadLibraryModel(row,{signal:this.strapController.signal});
+      if(this.closed){root.userData.dispose();return;}
+      this.strapSource=root;
+      this.strapTemplate=fitForDisplay(root,[2.02,.67,.06],1);
+      this.strapTemplate.updateMatrixWorld(true);
+      for(const model of this.models)this.mountStraps(model);
+    }catch(error){
+      // A failed detail download leaves the existing car and boarding usable.
+    }finally{this.loadingStraps=false;}
+  }
+
+  mountStraps(model){
+    if(!this.strapTemplate||model.straps)return;
+    model.straps=true;
+    const pose=new THREE.Matrix4(),placement=new THREE.Matrix4();
+    this.strapTemplate.traverse(part=>{
+      if(!part.isMesh)return;
+      const straps=new THREE.InstancedMesh(part.geometry,part.material,RAIL.cars*6);
+      let index=0;
+      for(let i=0;i<RAIL.cars;i++)for(const side of [-1,1])for(const u of [-4.82,0,4.82]){
+        placement.makeTranslation(carCenter(i)+u,1.65,side*.74);
+        straps.setMatrixAt(index++,pose.multiplyMatrices(placement,part.matrixWorld));
+      }
+      straps.computeBoundingSphere();model.group.add(straps);
+    });
   }
 
   make() {
@@ -87,6 +124,10 @@ export class CoachFleet {
     this.scene.add(group);
     const model={group,stripe,leaves,gates,train:null,openings:Array(7).fill(-1)};
     this.models.push(model);
+    if(this.worldVersion===4){
+      if(this.strapTemplate)this.mountStraps(model);
+      else if(typeof document!=='undefined')this.loadStraps();
+    }
     return model;
   }
 
@@ -115,6 +156,7 @@ export class CoachFleet {
   }
 
   dispose() {
+    this.closed=true;this.strapController?.abort();this.strapSource?.userData.dispose?.();
     for (const m of this.models) {
       this.scene.remove(m.group);
       m.group.traverse(o=>{if(o.isInstancedMesh)o.dispose();});

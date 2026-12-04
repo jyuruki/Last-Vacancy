@@ -97,7 +97,7 @@ export class VRPanel {
     this.map.mesh.position.set((10 + MAP_SIZE/2 - HUD_W/2) * HUD_SCALE, (HUD_H/2 - 8 - MAP_SIZE/2) * HUD_SCALE, .001);
     this.hudNodes = {};
     for (const id of ['hud','minimap','travel-screen','hurt','wave-label','wave','remaining','health','points','ammo',
-      'weapon-name','health-bar','boss-hud','boss-name','boss-bar','reload-meter','powerups','build-tag','perks',
+      'weapon-name','health-bar','boss-hud','boss-name','boss-hint','boss-bar','reload-meter','powerups','relics','build-tag','perks',
       'hitmarker','location','interaction','objective','notice']) this.hudNodes[id] = document.getElementById(id);
     this.display = new THREE.Group();
     this.display.name = 'VR inspection turntable'; this.surface.mesh.add(this.display);
@@ -183,7 +183,7 @@ export class VRPanel {
         this.entry(q('#seed'), 'Layout seed'), this.entry(q('#random-seed'), 'Roll a new seed'),
         this.entry(q('[data-nav="range"]')), this.entry(q('[data-nav="collection"]')), this.entry(q('[data-nav="career"]')),
         this.entry(q('[data-nav="headquarters"]')), this.entry(q('[data-nav="settings"]')), this.entry(q('#preview-location'))];
-      for (const el of menu.querySelectorAll('[data-pending],[data-help],[data-vr-entry]')) entries.push(this.entry(el));
+      for (const el of menu.querySelectorAll('#route-mode,[data-nav="layoutBook"],[data-nav="patchNotes"],[data-pending],[data-help],[data-vr-entry]')) entries.push(this.entry(el));
       entries.push({title:'Headset controls',action:()=>this.openSub('guide')});
       return {title:'Last Vacancy',kicker:'SURVIVAL',subtitle:`${optionLabel(venue)} · ${copy(size)} · ${copy(q('#scale-estimate'))}`,entries};
     }
@@ -396,14 +396,14 @@ export class VRPanel {
     const feedback = [
       n.hitmarker?.classList.contains('flash') ? 'Hit' : '',
       n['reload-meter']?.style.display === 'block' ? 'Reloading' : '',
-      boss, copy(n.powerups)
+      boss, copy(n.powerups), copy(n.relics)
     ].filter(Boolean).join(' · ');
     const notice = n.notice?.classList.contains('show') ? copy(n.notice) : '';
     return {
       health: copy(n.health).replace('HEALTH','HP'), healthRatio: Math.min(1,Math.max(0,(parseFloat(n['health-bar']?.style.width)||0)/100)),
       points: copy(n.points).replace('POINTS','PTS'), ammo: copy(n.ammo),
       wave: drill ? remaining : practice ? 'PRACTICE' : [round,remaining].filter(Boolean).join(' · '),
-      weapon: copy(n['weapon-name']), feedback, location: copy(n.location),
+      weapon: copy(n['weapon-name']), bossHint:boss?copy(n['boss-hint']):'', feedback, location: copy(n.location),
       equipment: copy(n['build-tag']), perks: perks.join(' · '), perkCount: perks.length,
       notice: this.lastToast || (notice.toUpperCase() === round.toUpperCase() ? '' : notice),
       interaction: clean(interaction), objective: practice && !drill ? '' : copy(n.objective)
@@ -433,7 +433,7 @@ export class VRPanel {
     label(next.feedback || next.location,x,90,room,24,next.feedback ? ACCENT : '#d2ded4',600);
     const gear = [next.equipment,next.perkCount > 1 ? next.perkCount + ' perks' : next.perks].filter(Boolean).join(' · ');
     label(next.notice || gear,x,120,room,23,next.notice ? INK : MUTED,550);
-    const prompt = next.interaction ? 'A   ' + next.interaction : next.objective;
+    const prompt = next.interaction ? 'A   ' + next.interaction : next.bossHint || next.objective;
     if (prompt) {
       ctx.fillStyle = next.interaction ? '#efb478' : 'rgba(13,29,23,.94)';
       ctx.fillRect(0,159,HUD_W,43);

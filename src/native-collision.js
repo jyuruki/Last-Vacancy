@@ -364,7 +364,7 @@ export class NativeCollision {
     if (!room || room.opened === false) return false;
     return !this._blocked(x, z, feet, radius, height);
   }
-  raycastDistance(origin, direction, maxDist = 100, ignoreReferences = null) {
+  raycastDistance(origin, direction, maxDist = 100, ignoreReferences = null, hitNormal = null) {
     this._syncDynamic();
     if (!Number.isFinite(maxDist)) maxDist = this.bounds.isEmpty() ? 100 : origin.distanceTo(this.bounds.getCenter(new THREE.Vector3())) + this.bounds.getSize(new THREE.Vector3()).length() + 1;
     if (!(maxDist > 0)) return 0;
@@ -375,7 +375,7 @@ export class NativeCollision {
       // Each collision shape already exposes the min/max bounds Three needs.
       if (!ray.intersectsBox(shape)) return;
       const hit = this._ray(shape, origin, dir, best);
-      if (hit) best = Math.min(best, hit.distance);
+      if (hit && hit.distance < best) { best=hit.distance; hitNormal?.copy(hit.normal); }
     };
     for (const gate of this._gates()) test(gate);
 

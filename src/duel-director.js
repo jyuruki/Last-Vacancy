@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { DUELISTS, DUEL_ATTACKS, duelZones, activeFootprint, insideFootprint, paintDuel } from './boss-duels.js';
+import { paintDuel } from './duel-art.js';
+import { fallenDive, widowCenter, widowRoute } from './duel-travel.js';
+import { DUELISTS, DUEL_ATTACKS, DUEL_CUES, duelZones, activeFootprint, insideFootprint } from './boss-duels.js';
 
 const up=new THREE.Vector3(0,1,0);
 const progress=(n,min,max)=>THREE.MathUtils.clamp((n-min)/(max-min),0,1);
@@ -25,19 +27,13 @@ function startCast(d,e,player){
   }
   const marker=new THREE.Group();d.scene.add(marker);
   const a={kind,phase:'windup',started:d.time,from,to,forward,marks,marker,fierce:e.health<=e.maxHealth*.5,previous:0,hits:new Set(),lastHit:-10,pressure:0};
-  if(kind===5||kind===7){
-    const room=d.world.roomAt?.(from),max=kind===5?4.4:2.7;
-    const clearance=d.world.raycastDistance?.(from.clone().addScaledVector(up,.05),up,8)??8;
-    a.height=Math.max(0,Math.min(max,clearance-e.scale*1.55));
-    if(kind===5&&e.practice&&room){
-      const walls=[new THREE.Vector3(-room.w/2+.95,from.y,from.z),new THREE.Vector3(room.w/2-.95,from.y,from.z),
-        new THREE.Vector3(from.x,from.y,-room.d/2+.95),new THREE.Vector3(from.x,from.y,room.d/2-.95)];
-      a.perch=walls.sort((x,y)=>x.distanceToSquared(from)-y.distanceToSquared(from))[0];
-    }
-  }
+  if(kind===5){
+    a.widow=widowRoute(d.world,e,a);
+    a.to.copy(a.widow.landing).y-=.88;
+  }else if(kind===7) a.height=fallenDive(d.world,e,a);
   e.bossAction=a;e.attackAge=-1;e.group.rotation.y=Math.atan2(forward.x,forward.z);
   const name=DUELISTS[e.species-1][kind<=8?1:2];
-  d.callbacks.onEvent({type:'boss-warning',text:e.name.toUpperCase()+' · '+name.toUpperCase(),enemy:e,position:to.clone()});
+  d.callbacks.onEvent({type:'boss-warning',volume:.51,sound:DUEL_CUES[kind].opening,pitch:DUEL_CUES[kind].pitch,text:e.name.toUpperCase()+' · '+name.toUpperCase(),enemy:e,position:to.clone()});
   return a;
 }
 function moveCaster(d,e,a,t,dt,player){
@@ -48,18 +44,21 @@ function moveCaster(d,e,a,t,dt,player){
   }
   if(a.kind===4){while(a.marks.length<3&&t>=.6*a.marks.length)a.marks.push(floorPoint(d.world,player.position));}
   if(a.kind===6&&a.previous<1.45&&t>=1.45&&a.marks.length)e.position.copy(a.marks[0]);
-  if(a.kind===5||a.kind===7){
-    const p=a.from.clone();
-    if(a.kind===5){
-      const perch=a.perch||a.from,high=perch.clone().addScaledVector(up,a.height),above=a.to.clone().addScaledVector(up,a.height);
-      if(t<.7)p.lerp(perch,progress(t,0,.7));
-      else if(t<1.9)p.copy(perch).lerp(high,progress(t,.7,1.9));
-      else if(t<3.6)p.copy(high).lerp(above,progress(t,1.9,3.6));
-      else p.copy(above).lerp(a.to,progress(t,3.6,4.1));
-    }else{
-      const u=progress(t,.8,2.05);p.lerp(a.to,u).addScaledVector(up,4*u*(1-u)*a.height);
+  if(a.kind===5 || a.kind===7 && a.height){
+    const end=Math.min(t,a.kind===5?4.1:2.05);
+    for(let cursor=a.previous;cursor<end;){
+      cursor=Math.min(end,cursor+.035);
+      let next;
+      if(a.kind===5){next=widowCenter(a.widow,cursor);next.y-=.88;}
+      else {
+        const u=progress(cursor,.8,2.05);
+        next=a.from.clone().lerp(a.to,u).addScaledVector(up,4*u*(1-u)*a.height);
+      }
+      if(!d.world.canMove(next.x,next.z,next.y,.28,1.745)){
+        d._interruptBoss(e); return;
+      }
+      e.position.copy(next);
     }
-    if(d._valid(p,e.radius)&&d._lineClear(e.position,p,.05))e.position.copy(p);
   }
 }
 export function tickDuel(d,e,dt,player){
@@ -70,7 +69,14 @@ export function tickDuel(d,e,dt,player){
   }
   const move=DUEL_ATTACKS[a.kind],time=Math.min(move.windup+move.release,d.time-a.started);
   moveCaster(d,e,a,time,dt,player);
-  const zones=duelZones(a,time);paintDuel(a.marker,zones,time,a.fierce);
+  if(!e.bossAction)return true;
+  const zones=duelZones(a,time);paintDuel(a,zones,time,d.world,e.position);
+  const beat=zones.findIndex(zone=>a.previous<zone.start&&time>=zone.start&&time-zone.start<.23);
+  if(beat>=0){
+    const cue=DUEL_CUES[a.kind],volume=a.kind===5||a.kind===7?.46:a.kind===16?.42:.68;
+    d.callbacks.onEvent({type:'boss-beat',sound:cue.beat,volume,pitch:cue.pitch*(1+.035*(beat%4))});
+    if(a.kind===8||a.kind===3||a.kind===11)d.callbacks.onEvent({type:'boss-beat',sound:'ImpactHard',volume:.57,pitch:.72});
+  }
   if(time>=move.windup){
     a.phase='active';
     // Swept checks keep fast train fronts, rotating arms and jumpable rings consistent across frame rates.

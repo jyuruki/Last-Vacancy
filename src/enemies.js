@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { DUELISTS, DUEL_ATTACKS } from './boss-duels.js';
+import { authoredHitRig, authoredRayHit } from './authored-hit-regions.js';
 import { tickDuel } from './duel-director.js';
+import { poseDuel, restoreDuelPose } from './duel-pose.js';
+import { orientWidow } from './duel-travel.js';
+import { ResidentRoster } from './resident-roster.js';
 import { createZombie } from './models.js';
 import { StalkerCrawl } from './stalker-crawl.js';
 import { NativeZiplineRide, canBoardZipline, ziplineConnected } from './zipline.js';
@@ -115,6 +119,7 @@ export class EnemyDirector {
     this.seed = hash(callbacks.mutationSeed ?? world.mutationSeed ?? world.nativeSeed ?? world.seed ?? world.options?.seed ?? 1);
     this.random = seeded(this.seed ^ 0x9e3779b9);
     this.visualRandom = seeded(this.seed ^ 0x46f0d9a3);
+    this.residents = new ResidentRoster(seeded(this.seed ^ 0x51ad3297));
     this.strains = mutationPool(this.seed);
     this.lastPlayerPosition = null;
     this.player = null;
@@ -175,14 +180,16 @@ export class EnemyDirector {
     const style = (this.serial * 7 + this.seed) % 9;
     const species = type === 'boss' ? (options.practice ? THREE.MathUtils.clamp(Math.floor(options.species || 1), 1, 8) : this._bossSpecies(options.species ?? this.scheduledBoss ?? 1)) : 0;
     const traits = new Set(options.mutations || this._rollMutations(wave, type, ordinal));
-    const rig = createZombie(type, (this.seed + this.serial * 137) >>> 0, { bossId: species, venue: this.world.venue, mutations: [...traits] });
+    const residentId = type === 'normal' && traits.size === 0 ? this.residents.draw(this.world.venue, !options.practice) : 0;
+    const rig = createZombie(type, (this.seed + this.serial * 137) >>> 0, { bossId: species, venue: this.world.venue, residentId, mutations: [...traits] });
     const group = rig.group || rig;
     const scale = type === 'boss' ? BOSS_ATTACKS[species].scale : 1;
+    const nativeScale = group.scale.clone(), hitFit = rig.authored ? authoredHitRig(rig,species) : null;
     if (type === 'boss') group.scale.multiplyScalar(scale);
     group.position.copy(p);
     const maxHealth = type === 'boss' ? Math.min(5200, 560 + wave * 68) : waveHealth(wave);
     const enemy = {
-      id: ++this.serial, type, position: p, group, rig, scale,
+      id: ++this.serial, type, position: p, group, rig, scale, nativeScale, hitFit, roofLimit: scale, nextRoofCheck: 0,
       name: type === 'boss' ? DUELISTS[species-1][0] : type === 'stalker' ? 'Stalker' : type === 'carrier' ? 'Carrier' : 'Resident', species,
       health: type === 'boss' && options.enraged ? maxHealth * .5 : maxHealth, maxHealth, alive: true, wave, ordinal, style, traits, mutations: [...traits],
       radius: options.practice && type === 'boss' ? .8 : .28, gait: gaitFor(wave, ordinal),
@@ -321,6 +328,7 @@ export class EnemyDirector {
     const hit = new THREE.Vector3(), sphere = new THREE.Sphere(), center = sphere.center;
     for (const e of this.enemies) {
       if (!e.alive) continue;
+      if(e.hitFit){const contact=authoredRayHit(e,ray,maxDistance,sweepRadius);if(contact)hits.push(contact);continue;}
       const s = e.scale;
       if (!e.crawl) {
         // This envelope encloses all upright hit regions at any heading.
@@ -647,6 +655,7 @@ export class EnemyDirector {
     if (this.time >= e.nextPlan) {
       let target = cable?.goal || mirror?.goal || (lure ? vec(lure.position) : vec(landing));
       if (!cable && !mirror && e.type === 'stalker') target = this._intercept(e, player);
+      if(this.world.folds&&!cable&&!mirror)target=this.world.folds.chase(e,target,this.time);
       e.goal.copy(target);
       e.path = this._lineClear(e.position, target, e.radius) ? [target] : (this.world.path?.(e.position, target) || []);
       e.pathIndex = 0;
@@ -670,9 +679,10 @@ export class EnemyDirector {
     direction.multiplyScalar(1 / distance);
     let factor = this.time < e.frozenUntil ? .05 : this.time < e.chillUntil ? .64 : 1;
     factor *= this.time < e.boostUntil ? 1.22 : e.packBoost;
-    const pace = Math.min(6.175, e.speed * factor);
+    const chaseScale=player.chaseScale??1;
+    const pace = Math.min(6.175, e.speed * factor)*chaseScale;
     // Native MaxAcceleration is (520 + 240*gait)*1.30 cm/s² at the default chase setting.
-    const speed = Math.min(pace, previousSpeed + (5.20 + 2.40 * e.gait) * 1.30 * dt);
+    const speed = Math.min(pace, previousSpeed + (5.20 + 2.40 * e.gait) * 1.30 * chaseScale * dt);
     const contactGap = !lure && distanceSq < 1.5 ** 2 && Math.abs(e.position.y - player.position.y) < .8 ? Math.max(0, Math.sqrt(distanceSq) - .68) : Infinity;
     const step = Math.min(distance, speed * dt, contactGap);
     // Stable separation prevents bodies occupying one point, without increasing pursuit speed.
@@ -911,7 +921,7 @@ export class EnemyDirector {
       }
       let goal = e.path[e.pathIndex];
       while (goal && e.position.distanceTo(goal) < .4 && e.pathIndex < e.path.length - 1) goal = e.path[++e.pathIndex];
-      if (goal) { const before = e.position.clone(), move = vec(goal).sub(e.position).setY(0).normalize(); this._move(e, move.x * e.speed * dt, move.z * e.speed * dt, dt); e.velocity.copy(e.position).sub(before).divideScalar(Math.max(dt, .001)); e.group.rotation.y = angleLerp(e.group.rotation.y, Math.atan2(move.x, move.z), dt * 8); e.walked += e.velocity.length() * dt; }
+      if (goal) { const before = e.position.clone(), move = vec(goal).sub(e.position).setY(0).normalize(); this._move(e, move.x * e.speed * (this.player?.chaseScale??1) * dt, move.z * e.speed * (this.player?.chaseScale??1) * dt, dt); e.velocity.copy(e.position).sub(before).divideScalar(Math.max(dt, .001)); e.group.rotation.y = angleLerp(e.group.rotation.y, Math.atan2(move.x, move.z), dt * 8); e.walked += e.velocity.length() * dt; }
     }
     if (e.attackAge >= 0) { e.attackAge += dt; if (e.attackAge > .6) e.attackAge = -1; }
   }
@@ -967,6 +977,21 @@ export class EnemyDirector {
 
   _animate(e, dt) {
     const limbs = e.rig.limbs || {}, now = this.time;
+    restoreDuelPose(e);
+    e.rig.animateAppendages?.(now+e.phase);
+    if(e.type==='boss' && e.hitFit){
+      const maximum=BOSS_ATTACKS[e.species].scale;
+      if(now>=e.nextRoofCheck){
+        const cast=e.bossAction;
+        const feet=cast&&(cast.kind===5||cast.kind===7)?cast.from:e.position;
+        const origin=feet.clone();origin.y+=.05;
+        const height=this.world.raycastDistance?.(origin,new THREE.Vector3(0,1,0),e.hitFit.crown*maximum+.2)??Infinity;
+        e.roofLimit=THREE.MathUtils.clamp((height+.02)/e.hitFit.crown,.78,maximum);
+        e.nextRoofCheck=now+.12;
+      }
+      e.scale=THREE.MathUtils.damp(e.scale,e.roofLimit,8,dt);
+      e.group.scale.copy(e.nativeScale).multiplyScalar(e.scale);
+    }
     const speed = Math.hypot(e.velocity.x,e.velocity.z);
     const moving = Math.min(1, speed / 1.16);
     const drive = THREE.MathUtils.clamp((speed - 1.45) / 3, 0, 1);
@@ -988,7 +1013,6 @@ export class EnemyDirector {
       e.crawl.pose(e,dt,this.world,breath*50,slash,windup,flinch);
       return;
     }
-    if (e.bossAction) { const lift = smooth(0, .65, now - e.bossAction.started); leftArm = rightArm = -2.1 * lift; }
     if (limbs.leftArm) limbs.leftArm.rotation.x = leftArm + flinch * .5;
     if (limbs.rightArm) limbs.rightArm.rotation.x = rightArm - flinch * .35;
     if (limbs.leftLeg) limbs.leftLeg.rotation.x = swing;
@@ -1001,9 +1025,15 @@ export class EnemyDirector {
     if (e.rig.head) { e.rig.head.rotation.x = breath * -1.5 - flinch * .25; e.rig.head.rotation.z = .025 * Math.sin(now * 1.4 + e.phase) + flinch * e.hitSide * .14; }
     e.group.rotation.z = moving * Math.sin(stride) * .012;
     if (this.time < e.frozenUntil) { if (limbs.leftArm) limbs.leftArm.rotation.x = -.7; if (limbs.rightArm) limbs.rightArm.rotation.x = -.5; }
+    if(e.bossAction){
+      const elapsed=now-e.bossAction.started;
+      poseDuel(e,elapsed);
+      if(e.bossAction.widow&&elapsed<4.1)orientWidow(e,elapsed);
+    }
   }
 
   _animateCorpse(e) {
+    restoreDuelPose(e);
     const age = this.time - e.died, fall = smooth(0, .65, age);
     if (e.crawl) {
       e.group.position.y = e.position.y - Math.max(0,age-4.5)*.38;

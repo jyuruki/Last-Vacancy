@@ -2,6 +2,7 @@ import { RAIL, across, along, carAt, carCenter, consistHalf, createLine, doorDis
 import { CoachFleet } from './metro-coaches.js';
 import { MetroBoards } from './metro-service-boards.js';
 
+const departureChimes=['RailNami','RailAkane','RailKiku','RailSora','RailChime'];
 const radius=.32;
 const localU=(t,x,z)=>t.line.axis==='z'?z-t.pose.z:x-t.pose.x;
 const localV=(t,x,z)=>t.line.axis==='z'?t.pose.x-x:z-t.pose.z;
@@ -37,7 +38,7 @@ export class MetroService {
       line, ordinal, id:line.id+'-'+ordinal, pose:sampleTrain(line,ordinal,this.clock),
       gangways:Array(RAIL.cars-1).fill(0), holds:Array(RAIL.cars-1).fill(-Infinity)
     })));
-    this.fleet=scene?new CoachFleet(scene):null;
+    this.fleet=scene?new CoachFleet(scene,world.layout?.version):null;
     this.boards=scene&&typeof document!=='undefined'?new MetroBoards(scene):null;
     this.baseMove=world.canMove; this.baseFloor=world.groundY;
     this.move=(x,z,y,r=.32,h=1.76)=>this.canMove(x,z,y,r,h)??this.baseMove.call(world,x,z,y,r,h);
@@ -75,7 +76,7 @@ export class MetroService {
       }
       if (dt>0&&dt<2 && t.distance<30) {
         if (open<.05 && t.pose.open>=.05) this.play?.('RailBrake',.55);
-        if (open>.97 && t.pose.open<=.97) this.play?.('RailChime',.65);
+        if (open>.97 && t.pose.open<=.97) this.play?.(departureChimes[t.line.id%5],.8);
       }
       for (let i=0;i<t.gangways.length;i++) {
         if (this.attached===t && Math.abs(u-gangwayCenter(i))<3.58 && Math.abs(v)<1.38) t.holds[i]=clock+1.15;

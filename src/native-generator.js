@@ -1,3 +1,4 @@
+import { addSurvivalScenery } from './survival-layout.js';
 import { upgradeMetroCapture } from './metro-layout.js';
 import { WASI, File, OpenFile, ConsoleStdout } from '@bjorn3/browser_wasi_shim';
 import { assetUrl } from './assets-manifest.js';
@@ -162,5 +163,6 @@ export function generateNativeWorld({venue='Motel',size=1,seed,facilitySeed,worl
   const data=decodeNativeMeshes(JSON.parse(chunks.join('')+decode.decode()));
   if(!data.rooms?.length||!Array.isArray(data.shapes))throw new Error('The native generator returned incomplete map geometry.');
   const capture={...data,venue,size,requestedSeed:String(seed),nativeSeed};
-  return worldVersion===3&&venue==='TerminalZero'?upgradeMetroCapture(capture):capture;
+  const result=worldVersion>=3&&venue==='TerminalZero'?upgradeMetroCapture(capture,worldVersion):capture;
+  return worldVersion===4?addSurvivalScenery(result):result;
 }

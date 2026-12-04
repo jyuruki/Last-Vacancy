@@ -80,3 +80,9 @@ html, body, :is(#app, #startup-shell, #lv-loading, #lv-toast),
  .sprint-button { bottom:calc(279px + var(--safe-b)); }
  .touch-mode .powerups { bottom:calc(135px + var(--safe-b)); }
 }
+
+.powerups { flex-direction:column; align-items:center; gap:2px; width:max-content; max-width:48vw; text-align:center; }
+.powerups span:empty { display:none; }
+#relics:not(:empty) { white-space:pre-line; padding:3px 7px; background:rgba(8,16,20,.85); color:#ffedc9; line-height:1.2; }
+
+#boss-hint:not(:empty){display:block;color:#ffe5b0;font-size:.86em;margin:.15em 0 .3em}

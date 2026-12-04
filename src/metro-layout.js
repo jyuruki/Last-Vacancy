@@ -76,14 +76,14 @@ function addInterior(data,r) {
   data.interiors.push({room:r.id,origin:cm(r),nodes:nodes.map(([x,z])=>cm(point(x,r.y,z))),distances,next,
     obstacles:obstacles.map(q=>q.map(p=>p.map(v=>v*100))),platforms:[],masses:[],stairs:[],unobstructed:r.kind==='street'&&!obstacles.length});
 }
-export function upgradeMetroCapture(legacy) {
+export function upgradeMetroCapture(legacy,worldVersion=3) {
   if(legacy.venue!=='TerminalZero'||legacy.metroPlan)return legacy;
   const plan=makeMetroPlan(legacy);
   const data={...legacy,nativeVersion:'PC 0.38.0 metro',nativeSeed:plan.seed,metroPlan:plan,
     signature:'metro38-'+plan.seed,rooms:[],passages:[],entrances:[],shapes:[],texts:[],lights:[],externalMeshes:[],
     meshes:[],interiors:[],stations:[],openEdges:[],roomOpen:[],trailClosures:[],ziplines:[],facilityPads:[]};
   const g=geometry(data),halls=plan.stations.map(s=>stationHalls(g,s));
-  city(g,plan,halls);railTunnels(g,plan);
+  city(g,plan,halls,worldVersion);railTunnels(g,plan);
   for(const group of halls)for(const r of group)for(let side=0;side<4;side++)g.wall(r,side,8,12);
   placeFacilities(g,data,legacy,plan);
   for(const r of g.rooms)addInterior(data,r);

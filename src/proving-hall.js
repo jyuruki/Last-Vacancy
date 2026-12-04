@@ -45,12 +45,12 @@ export class ProvingHall {
   groundY(){return 0;}
   canMove(x,z,y,radius=.28,height=1){return Math.abs(x)+radius<=12&&Math.abs(z)+radius<=11.5&&y>=-.01&&y+height<=HEIGHT+.001;}
   path(from,to){return [to.clone()];}
-  raycastDistance(origin,direction,max){
+  raycastDistance(origin,direction,max,ignore,hitNormal){
     let distance=max;
     for(const axis of ['x','y','z']){
       const d=direction[axis];if(!d)continue;
       const side=d>0?this.bounds.max[axis]:this.bounds.min[axis];
-      const t=(side-origin[axis])/d;if(t>=0)distance=Math.min(distance,t);
+      const t=(side-origin[axis])/d;if(t>=0&&t<distance){ distance=t; if(hitNormal){hitNormal.set(0,0,0);hitNormal[axis]=-Math.sign(d);} }
     }
     return distance;
   }

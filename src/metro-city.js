@@ -1,3 +1,4 @@
+import { trades39 } from './survival-metro.js';
 import {point} from './metro-geometry.js';
 import {MetroRandom} from './metro-plan.js';
 
@@ -6,22 +7,65 @@ const BRANDS=['Mega Tanuki','Pika Plaza','Doki Mart','Neko Max','Baku Box','Maru
 const TRADES=[['Records','Listening bar'],['Books','Reading library'],['Kissa','Tea room'],['Guitars','Listening bar'],['Gallery','Exhibition'],['Manga','Reading library'],['Antiques','Collection'],['Ramen','Dining booths']];
 const trim=[35,16,2,12,3,14];
 
+// The side passage and shop share a second door. Courtyards and workrooms
+// connect to that passage, so a survivor or a pursuer can circle the block.
+function sideExit(g, station, plaza, shop, sign, side, department, variant) {
+  const half = 2.6, sideId = side > 0 ? 1 : 0;
+  const alley = g.room(station,'Side alley',shop.x+side*(shop.hx+half+.25),15,shop.z,half,shop.hz,3.1,'street');
+  g.floor(alley,8);
+  g.join(plaza,alley,sign>0?3:2,alley.x,1.75);
+  const doorZ = shop.z + sign * shop.hz * .54;
+  let exitRoom = alley;
+  if(department || variant===0) {
+    g.join(shop,alley,sideId,doorZ,1.32);
+  } else {
+    const h = 3.3, name = variant===1?'Courtyard':'Annex workroom';
+    exitRoom = g.room(station,name,shop.x+side*(shop.hx-2.65),15,shop.z+sign*(shop.hz+h+.22),2.65,h,3.1,variant===1?'plaza':'shop');
+    const turn = g.room(station,'Service walk',alley.x,15,exitRoom.z,half,h,3.1,'street');
+    g.floor(exitRoom,variant===1?6:9);g.floor(turn,8);
+    g.join(shop,exitRoom,sign>0?3:2,exitRoom.x,1.22);
+    g.join(exitRoom,turn,sideId,exitRoom.z,1.22);
+    g.join(alley,turn,sign>0?3:2,alley.x,1.6);
+    if(variant===2) {
+      g.box(exitRoom,25,exitRoom.x,18.2,exitRoom.z,2*exitRoom.hx+.25,.2,2*h+.25,true);
+      g.label(shop,'ANNEX',exitRoom.x,17.65,shop.z+sign*(shop.hz-.18),sign>0?-90:90,.25);
+      g.lamp(exitRoom,exitRoom.x,17.7,exitRoom.z);
+    }
+    for(let wall=0;wall<4;wall++)g.wall({...exitRoom,height:variant===1?.85:3.1},wall,8,12);
+    for(let wall=0;wall<4;wall++)g.wall({...turn,height:.85},wall,8,12);
+  }
+  for(let wall=0;wall<4;wall++)g.wall({...alley,height:.84},wall,8,12);
+  return exitRoom.id;
+}
+
 function shop(g,s,plaza,local,dx,sign,department,serial) {
-  const district=s.district, trade=TRADES[local.pick(TRADES.length)],levels=department?local.integer(3,5):2;
+  const district=s.district, trade=(g.trades||TRADES)[local.pick((g.trades||TRADES).length)],levels=department?local.integer(3,5):2;
   const name=department?BRANDS[serial%8]+(serial>=8?' '+(1+Math.floor(serial/8)):''):s.name+' '+trade[0];
   const hx=department?12:7.2,hz=department?12.5:9.6,x=plaza.x+dx,z=plaza.z+sign*(plaza.hz+hz+.55);
-  const floors=[];let old=null;
+  const floors=[];let old=null,sideRoom=null;
+  const variant=g.trades?local.pick(3):0;
   for(let f=0;f<levels;f++) {
     const base=15+f*3.4,caption=f===0?name:department?name+' / '+(f+1)+'F':trade[1];
     const room=g.room(s,caption,x,base,z,hx,hz,3.08,'shop');
     const lane=(f%2===1?-1:1)*(hx-2.1),stairRun=department?6.8:5.76,flightHalf=1.11;
     const bottom=point(x+lane,base-3.4,z-stairRun/2),top=point(x+lane,base,z+stairRun/2);
-    if(old) {
+    if (old && department && g.trades) {
+      const flights=[-1,1].map(side=>{
+        const cx=x+side*(hx-2.1), run=stairRun*(f%2?1:-1)*side;
+        return [point(cx,base-3.4,z-run/2),point(cx,base,z+run/2)];
+      });
+      g.floorWithStairwells(room,f%2?3:8,flights.map(([a,b])=>[a.x-flightHalf,a.x+flightHalf,Math.min(a.z,b.z),Math.max(a.z,b.z)]));
+      for(const [a,b] of flights){
+        g.link(old,room,[a,b],flightHalf,room,{rails:true,finish:3});
+        g.block(old,a.x,z,2*flightHalf,stairRun);
+      }
+    } else if(old) {
       g.floor(room,f%2?3:8,[top.x-flightHalf,top.x+flightHalf,bottom.z,top.z]);
       g.link(old,room,[bottom,top],flightHalf,room,{rails:true,finish:3});
       g.block(old,top.x,z,2*flightHalf,stairRun);
     } else {
       g.floor(room,9);g.join(plaza,room,sign>0?3:2,x,department?2.05:1.35);
+      if(g.trades)sideRoom=sideExit(g,s,plaza,room,sign,dx>0?-1:1,department,variant);
     }
     for(let side=0;side<4;side++)g.wall(room,side,department?8:7,trim[district]);
     // A central island leaves an aisle all the way around. Each floor uses
@@ -29,7 +73,7 @@ function shop(g,s,plaza,local,dx,sign,department,serial) {
     const islandW=department?4.4:2.55,islandD=department?4.1:2.0;
     g.box(room,department?17:2,x,base+.48,z,islandW,.96,islandD,true);
     g.block(room,x,z,islandW,islandD);
-    for(let j=0;j<4;j++) {
+    if(!g.trades)for(let j=0;j<4;j++) {
       const dx=(j-1.5)*islandW*.205;
       g.box(room,[4,10,14,35][(f+j)%4],x+dx,base+1.18,z,islandW*.16,.45,.37);
     }
@@ -45,7 +89,7 @@ function shop(g,s,plaza,local,dx,sign,department,serial) {
     floors.push(room.id);old=room;
   }
   g.box(old,25,x,old.y+3.26,z,2*hx+.5,.26,2*hz+.5,true);
-  s.shops.push({name,trade:department?'Department store':trade[0],upper:department?'Department store':trade[1],floors});
+  s.shops.push({name,trade:department?'Department store':trade[0],upper:department?'Department store':trade[1],floors,...(g.trades?{sideRoom}: {})});
 }
 function plazaDecor(g,s,p) {
   for(const dx of [-1,1])for(const dz of [-1,1]) {
@@ -97,7 +141,8 @@ function road(g,s,a,b,axis) {
   g.link(r,b,[at(end-.2),at(end+.2)],7.8,r);
   g.entrance(r,horizontal?mid:across,15,horizontal?across:mid);
 }
-export function city(g,plan,stationHalls) {
+export function city(g,plan,stationHalls,worldVersion=3) {
+  if(worldVersion===4)g.trades=[...TRADES,...trades39];
   const draw=new MetroRandom(plan.seed^0x63100a4);
   const districts=[0,1,5,4,2,3];
   while(districts.length<plan.stations.length)districts.push(draw.pick(6));

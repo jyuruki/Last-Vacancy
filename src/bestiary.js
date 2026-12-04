@@ -8,12 +8,12 @@ const strains=['Berserker','Armored','Regenerative','Volatile','Adrenal','Pack h
 const joints=['Hips','Torso','Head','leftArm','leftElbow','leftHand','rightArm','rightElbow','rightHand','leftLeg','leftKnee','leftFoot','rightLeg','rightKnee','rightFoot'];
 const banks=new Map(),templates=new Map();
 const linear=Array.from({length:256},(_,i)=>i<=10?i/3294.6:((i/255+.055)/1.055)**2.4);
-function chooseBody(type,seed,{bossId,venue,mutations=[]}={}){
+function chooseBody(type,seed,{bossId,venue,residentId,mutations=[]}={}){
   const traits=strains.flatMap((name,i)=>mutations.includes(name)?[i]:[]);
   const district=venues.indexOf(venue);
   const slot=(seed>>>0)%15;
   const resident=(slot<10?32+10*district+slot:128+5*district+slot-10);
-  const id=type==='boss'?bossId:type==='stalker'?9:type==='carrier'?10:traits.length?11+traits[0]:district>=0?resident:0;
+  const id=type==='boss'?bossId:type==='stalker'?9:type==='carrier'?10:traits.length?11+traits[0]:(residentId ?? (district>=0?resident:0));
   return {id,overlays:traits.filter(i=>11+i!==id).map(i=>120+i)};
 }
 async function loadBank(name) {
@@ -21,12 +21,19 @@ async function loadBank(name) {
   const state={parts:new Map(),ready:null};
   banks.set(name,state);
   state.ready=(async()=>{
-    const response=await fetch(assetUrl('assets/bestiary/'+name+'.pack'));
-    if(!response.ok)throw new Error('Could not load the '+name+' cast.');
-    const bytes=new Uint8Array(await response.arrayBuffer());
+    const url=assetUrl('assets/bestiary/'+name+'.pack');
     const items=Object.entries(index[name]);
     const expected=Math.max(...items.map(([,r])=>r[0]+r[1]));
-    if(bytes.length!==expected)throw new Error('Incomplete '+name+' cast.');
+    let bytes;
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        const response=await fetch(url,attempt?{cache:'reload'}:undefined);
+        if(!response.ok)throw new Error('Could not load the '+name+' cast (HTTP '+response.status+').');
+        bytes=new Uint8Array(await response.arrayBuffer());
+        if(bytes.length!==expected)throw new Error('Incomplete '+name+' cast.');
+        break;
+      }catch(error){if(attempt||error.name==='AbortError')throw error;}
+    }
     for(const [id,[offset,len,decoded]] of items)state.parts.set(+id,{data:bytes.subarray(offset,offset+len),decoded});
   })().catch(e=>{if(banks.get(name)===state)banks.delete(name);throw e;});
   return state.ready;
