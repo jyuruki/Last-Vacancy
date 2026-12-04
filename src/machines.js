@@ -19,13 +19,15 @@ export function mysteryBoxDraw({ venue = 'Motel', weapons = [], random = Math.ra
 
 function giveDefault(game, id, random) {
   if (game.weaponInMachine || game.health <= 0) return false;
+  const reserveStacks = game.buffs?.Reserves || 0;
   const existing = game.weapons.findIndex(gun => gun?.id === id);
   if (existing >= 0) {
     const gun = game.weapons[existing], magazine = WEAPON_BY_ID[id].magazine * (gun.tier ? 2 : 1);
-    gun.reserve = Math.min(9999, gun.reserve + magazine * (existing === game.slot ? 3 : 2));
+    gun.reserve = Math.min(9999, gun.reserve + magazine * (existing === game.slot ? 3 : 2) + 3 * reserveStacks);
   } else {
     const empty = game.weapons.findIndex(gun => !gun), slot = empty < 0 ? game.slot : empty;
     game.weapons[slot] = makeWeapon(id, random); game.slot = slot;
+    game.weapons[slot].reserve += 10 * reserveStacks;
   }
   return true;
 }
@@ -99,7 +101,8 @@ export class NativeMachines {
   _finishPack(state, game, automatic) {
     // The physical slot remains reserved even while its owner uses the other gun.
     // Upgrading the stored object preserves its ammunition/build identity.
-    upgradeWeapon(state.weapon, state.evolution);
+    if (upgradeWeapon(state.weapon, state.evolution))
+      state.weapon.reserve = Math.min(9999, state.weapon.reserve + 3 * (game.buffs?.Reserves || 0));
     game.weapons[state.slot] = state.weapon;
     game.machineSlot = -1; game.weaponInMachine = false; game.pendingEvolution = 'Stock';
     this.machines.delete(state.item.id ?? state.item);

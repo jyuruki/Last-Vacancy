@@ -62,6 +62,15 @@ test('vault stock determines exact net points; ammo cache refills both guns with
   }
 });
 
+test('vault ammunition includes Reserves stacks for both equipped weapons', () => {
+  const item = fixture(7, 1), { module, game } = setup([item]);
+  game.buffs = { Reserves: 3 };
+  game.weapons = [makeWeapon('Pistol'), makeWeapon('Pistol')];
+  game.weapons[0].reserve = game.weapons[1].reserve = 0;game.weapons[1].tier = 1;
+  module.interact(item, game);
+  assert.equal(game.weapons[0].reserve, 126);assert.equal(game.weapons[1].reserve, 222);
+});
+
 test('phase aperture needs activation and the native 1.75–3.00 second LOCK interval', () => {
   const item = fixture(11), claims = [], { module, game, events } = setup([item], { claimWeapon: id => { claims.push(id); return true; } });
   module.interact(item, game, 10); assert.equal(module.interact(item, game, 11.749).changed, false); assert.deepEqual(claims, []);

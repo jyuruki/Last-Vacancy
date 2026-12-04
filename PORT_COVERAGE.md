@@ -1,10 +1,42 @@
-# Source port coverage — 0.28.1
+# Source port coverage — browser 0.29.0 / PC v0.39.0
 
-This release is built from the creator’s supplied **Last Vacancy 0.24.0 / Unreal Engine 5.7.4** handoff. Its purpose is to preserve the authored game while making it launchable in a browser. This document separates direct source reuse, tested behavior ports, and remaining differences; **a literal, complete Unreal/browser 1:1 equivalence is not certified**.
+The current reference is **Last Vacancy PC v0.39.0**, commit `d46861c557ef88723b915b6ad84b325d40f01f7f` in the separate `jyuruki/Last-Vacancy-PC` repository. Browser 0.29.0 extends the original 0.24.0 / Unreal Engine 5.7.4 browser foundation with the later PC gameplay and art. The PC repository is unchanged. This document distinguishes original asset reuse, tested behavior ports and remaining browser differences; **literal Unreal/browser 1:1 equivalence is not certified**.
+
+## PC v39 integration — December 4, 2026
+
+| Area | Delivered and verified | Boundary |
+| --- | --- | --- |
+| Range model library | All **2,330** original GLBs in all **79** source categories; complete metadata, rotation controls and range exhibits. Each decompressed GLB matches its pinned PC Git blob. | Browser turntable, stand, materials and lighting; not Unreal rendering. |
+| Creature art | All **131** original bestiary records match PC bytes, including eight bosses and their clothing/appendages. Another **44** procedural uniform captures are included and separately identified. | Skeleton playback and rendering run in Three.js. |
+| Local populations | Each venue has its local ordinary cast; the three Atlas venues no longer draw motel uniforms. Special enemies and mutation variants remain shared. | Browser random streams; Windows encounter-seed equivalence is not certified. |
+| Boss combat and practice | Eight solo duel types, two attacks each, source attack clocks, telegraphs, weak points, stun windows and enraged phases. Dedicated Proving Hall, normal/enraged starts, prevented-hit counters, practice-loadout retention and no career rewards. | Browser steering, physics, pose sampling and audiovisual presentation. |
+| Terminal Zero | Metro lines, transfers, street districts, shop routes, scheduled passenger trains, line chimes, eight connected coaches, boarding, on-train movement and alighting. | Later PC layout logic is adapted in JavaScript; no claim of identical Windows geometry/seed output. |
+| Other map additions | Inbetween folding arches and destination crests, Vertigo glass lift, open Timberline routes and crossings, and location-specific library furnishings. | Placement is adapted around the retained captured map geometry and navigation. |
+| v39 survival roles | Twelve Wonder relics plus furnishings drawn from the source survival-role catalog; seven compact captures resolve **939** placement requests with no absent model matches. | A sampled set of seeds does not establish every possible placement; nearby models stream within browser memory budgets. |
+| Relics | Complete twelve-item shuffled deck, sixth-kill first drop, later 32-kill/boss drops, separate 30-second ground/buff clocks, pickup checks and source effects/target exclusions. | Browser effects and simulation scheduling. |
+| Options and progression | Standard/procedural runs, wave drafts, all six wave buffs, source Reserves ammunition grants, chase-speed physics, explicit active/spare optic preferences and per-venue bests. | Browser profile format and screen/headset menus. |
+| Layout replay | Named layouts retain map size, generator version and facility seed, including seed zero. Existing versions 1–3 still launch; new layouts use version 4. | Browser save/replay compatibility, not Windows `.sav` interchange. |
+
+### Preserved phone and VR behavior
+
+The iPhone manifest/Home Screen support, safe areas, touch joystick and aim controls, suppressed long-press selection, contextual action button and screen auto-fire remain present. VR keeps tracked controllers and equipment, trigger-only firing, headset menus/HUD, snap turning, room-scale collision and startup compatibility fallbacks. Finishing a library exhibit cannot override a pause caused by lost headset tracking or visibility. Existing browser profiles retain their saved auto-fire preference.
+
+The final integration also verifies train construction without `Array.prototype.at`, capsule clearance through stacked Terminal Zero shop stairs, charge damage along the boss's actual traveled path, low-wave jumping from nearby stair treads and the Fallen's source-scale fallback in cramped passages.
+
+### Asset delivery and reproducibility
+
+The model library uses **162** indexed gzip packages totaling **88,194,225 bytes**, with a **190,883-byte** catalog. It loads models on demand rather than loading all 488 MB of original GLBs at startup. HTTP Range responses and servers returning a whole package are both supported. The complete original model inventory is retained; there are no substituted or removed library entries.
+
+`scripts/library-source-provenance.json` pins the original catalog and every GLB; `scripts/pack-library.py` verifies those identities before publishing a complete index. `scripts/bestiary-provenance.json` and `scripts/verify-bestiary.mjs` distinguish exact original records from captured uniforms and check the full creature inventory. Both integrity checks run in `npm test`.
+
+## Historical browser foundation
+
+The sections below describe the retained 0.24.0 source foundation and prior browser releases. The v39 table above supersedes their older pending-PC-content statements.
+
 
 ## Loading recovery in 0.28.1
 
-Original weapon and vehicle model downloads are validated before parsing. An incomplete response or transient failure gets one fresh download that bypasses the suspect cached response. Repeated failures identify the asset, and load diagnostics distinguish artwork, native generation and scene construction. The source models and procedural generator are unchanged. A truncated-model reproduction is covered by regression tests; the user's intermittent iPhone failure has not been captured on the physical device. The PC 0.34 content merge remains separate and awaits its editable source.
+Original weapon and vehicle model downloads are validated before parsing. An incomplete response or transient failure gets one fresh download that bypasses the suspect cached response. Repeated failures identify the asset, and load diagnostics distinguish artwork, native generation and scene construction. The source models and procedural generator are unchanged. A truncated-model reproduction is covered by regression tests; the user's intermittent iPhone failure has not been captured on the physical device. The later PC content is now covered by the v39 integration above.
 
 ## VR in 0.28.0
 
@@ -85,7 +117,7 @@ Generation, JSON decoding and mesh unpacking run in a disposable worker. Mesh bu
 
 ## Remaining native features
 
-This release is single player. Native networking, co-op lobbies and replication are not implemented. The headquarters is still a collection/statistics dashboard, not the complete walkable native headquarters. The practice mode uses a native compact venue rather than the separate authored native shooting-range level. Full native UI/controller customization, all ambient actors, every weapon effect combination, Chaos physics, Unreal shaders/post-processing, native animation and exact Windows save interoperability remain outside verified parity.
+This release is single player. Native networking, co-op lobbies and replication are not implemented. The headquarters is still a collection/statistics dashboard, not the complete walkable native headquarters. The ordinary firing range uses a native compact venue rather than the separate authored PC shooting-range level; boss practice uses the dedicated Proving Hall. Full native UI/controller customization, all ambient actors, every weapon effect combination, Chaos physics, Unreal shaders/post-processing, native animation and exact Windows save interoperability remain outside verified parity.
 
 ## Verification and practical limits
 

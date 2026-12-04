@@ -1,4 +1,32 @@
-# Browser build validation — 0.28.1
+# Browser build validation — 0.29.0
+
+## PC v39 integration, December 4, 2026
+
+Reference: `jyuruki/Last-Vacancy-PC@d46861c557ef88723b915b6ad84b325d40f01f7f` (tag `v0.39.0`). Target: the separate `jyuruki/Last-Vacancy` browser/mobile/WebXR repository.
+
+### Release checks
+
+- Full regression suite: **256 passed, 0 failed, 0 skipped**.
+- Production builds: successful at the hosted root and `/Last-Vacancy/` GitHub Pages base.
+- All **2,330** library GLBs in **79** categories are present. Tests decompress every member, validate its GLB container and compare its exact Git blob hash with the pinned PC source. The prior two missing-catalog failures are resolved.
+- All **131** original PC bestiary records, including eight bosses and their clothing/appendages, match the shipped packages exactly. The **44** additional procedural uniform captures have their own recorded hashes/provenance.
+- Full main-session integration executes the actual startup callbacks, generator, collision and actors for all **seven** new venue captures, verifies clear spawns, checks disposal between runs, and launches legacy generator versions with recorded facility seeds.
+- Practice integration covers screen and immersive mode state, normal/enraged boss selection, active loadout retention, prevented-hit accounting, no career rewards, exhibit installation/disposal, and the tracking/session-loss pause guard. This is headless simulation; it is not a real headset session.
+- Existing metro checks cover boarding, walking through all **eight** coaches, terminal crossovers and alighting, including room-scale movement cases.
+- Final recovery checks reproduce and correct a train-rendering startup failure without `Array.prototype.at` and blocked v39 department-store stairways at seed `989863237`. Regression coverage checks stair passages and upper floors across all four map sizes while retaining legacy layouts.
+- Boss contact checks reproduce and correct Brakeman damage from an untraveled charge path, low-wave jump detection on raised/lowered stair treads, and the Fallen's blocked-dive two-centimetre fallback. The expected behavior is checked against pinned PC `MotelEncounter.cpp`.
+- Source-audit fixes have regressions for boss wrist/pelvis contacts, mutation ornaments leaving core damage regions unchanged, asymmetric tree root pivots, relic distance checks against giant bosses, Reserves ammunition grants, chase-speed physics and explicit active/spare optic preferences.
+- A bounded seven-venue scenery audit resolves **939** compact-map placement requests against the complete source catalog without a missing match.
+
+### Browser and hardware limits
+
+The current review browser displays the 0.29.0 lobby and successfully navigates the range and all eight boss selections, including switching weapon and enraged-phase choices. The completed model-library menu lists all 79 collections and successfully switches between recovered Waterfront models and all twelve Wonder relic models. It reports WebGL unavailable and shows the supported fallback when asked to enter a run. Consequently, **rendered gameplay, physical iPhone/Safari behavior and physical Quest 3 performance are not verified by this release check**. The automated scene, collision and controller tests do not establish sustained frame rate, thermals or memory limits.
+
+No original Unreal executable was run or rebuilt. Complete native rendering/physics parity and matching Windows seed output are not certified. GitHub Pages publication must be confirmed by the deployed workflow; a local build alone does not establish a live version.
+
+### Historical checks
+
+The earlier release evidence below is retained as history. Its pending-PC-source notes and test counts do not describe the current v39 integration.
 
 ## Loading recovery, December 3, 2026
 

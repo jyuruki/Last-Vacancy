@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import { DUELISTS, DUEL_ATTACKS } from './boss-duels.js';
+import { authoredHitRig, authoredRayHit } from './authored-hit-regions.js';
+import { tickDuel } from './duel-director.js';
+import { poseDuel, restoreDuelPose } from './duel-pose.js';
+import { orientWidow } from './duel-travel.js';
+import { ResidentRoster } from './resident-roster.js';
 import { createZombie } from './models.js';
 import { StalkerCrawl } from './stalker-crawl.js';
 import { NativeZiplineRide, canBoardZipline, ziplineConnected } from './zipline.js';
@@ -20,15 +26,7 @@ const UPRIGHT_HITS = [
   { y: .43, r: .15, region: 'rightLeg', x: .13 },
 ];
 const CARRIER_HITS = UPRIGHT_HITS.map(part=>part.y===1.20 ? {...part,r:.36} : part);
-const BOSS_NAMES = ['', 'The Brakeman', 'The Cantor', 'The Tollkeeper', 'The Night Auditor', 'The Kiln Widow'];
-export const BOSS_ATTACKS = [null,
-  { windup: 1.12, release: .60, damage: 32, scale: 1.80, kind: 'charge' },
-  { windup: 1.24, release: 1.10, damage: 25, scale: 1.05, kind: 'shock' },
-  { windup: 1.38, release: .78, damage: 31, scale: 1.56, kind: 'slam' },
-  { windup: 1.00, release: .88, damage: 27, scale: 1.03, kind: 'cross' },
-  { windup: 1.50, release: 1.10, damage: 29, scale: 1.69, kind: 'vents' },
-];
-
+export const BOSS_ATTACKS = DUEL_ATTACKS;
 export const waveHealth = wave => Math.min(1200, 100 + 17 * Math.max(0, wave - 1) + 1.7 * Math.max(0, wave - 1) ** 2);
 export function waveCount(wave) { const r = Math.min(1000, Math.max(0, wave - 1)); return 5 + 3 * r + 3 * Math.floor(r / 4); }
 export const waveCap = wave => Math.min(26, 3 + Math.min(23, wave));
@@ -121,6 +119,7 @@ export class EnemyDirector {
     this.seed = hash(callbacks.mutationSeed ?? world.mutationSeed ?? world.nativeSeed ?? world.seed ?? world.options?.seed ?? 1);
     this.random = seeded(this.seed ^ 0x9e3779b9);
     this.visualRandom = seeded(this.seed ^ 0x46f0d9a3);
+    this.residents = new ResidentRoster(seeded(this.seed ^ 0x51ad3297));
     this.strains = mutationPool(this.seed);
     this.lastPlayerPosition = null;
     this.player = null;
@@ -179,19 +178,21 @@ export class EnemyDirector {
     const ordinal = options.ordinal ?? this.ordinal;
     const wave = options.wave ?? Math.max(1, this.wave);
     const style = (this.serial * 7 + this.seed) % 9;
-    const rig = createZombie(type, (this.seed + this.serial * 137) >>> 0);
+    const species = type === 'boss' ? (options.practice ? THREE.MathUtils.clamp(Math.floor(options.species || 1), 1, 8) : this._bossSpecies(options.species ?? this.scheduledBoss ?? 1)) : 0;
+    const traits = new Set(options.mutations || this._rollMutations(wave, type, ordinal));
+    const residentId = type === 'normal' && traits.size === 0 ? this.residents.draw(this.world.venue, !options.practice) : 0;
+    const rig = createZombie(type, (this.seed + this.serial * 137) >>> 0, { bossId: species, venue: this.world.venue, residentId, mutations: [...traits] });
     const group = rig.group || rig;
-    const species = type === 'boss' ? this._bossSpecies(options.species ?? this.scheduledBoss ?? 1) : 0;
     const scale = type === 'boss' ? BOSS_ATTACKS[species].scale : 1;
+    const nativeScale = group.scale.clone(), hitFit = rig.authored ? authoredHitRig(rig,species) : null;
     if (type === 'boss') group.scale.multiplyScalar(scale);
     group.position.copy(p);
     const maxHealth = type === 'boss' ? Math.min(5200, 560 + wave * 68) : waveHealth(wave);
-    const traits = new Set(options.mutations || this._rollMutations(wave, type, ordinal));
     const enemy = {
-      id: ++this.serial, type, position: p, group, rig, scale,
-      name: type === 'boss' ? this._bossName(species) : type === 'stalker' ? 'Stalker' : type === 'carrier' ? 'Carrier' : 'Resident', species,
-      health: maxHealth, maxHealth, alive: true, wave, ordinal, style, traits, mutations: [...traits],
-      radius: .28, gait: gaitFor(wave, ordinal),
+      id: ++this.serial, type, position: p, group, rig, scale, nativeScale, hitFit, roofLimit: scale, nextRoofCheck: 0,
+      name: type === 'boss' ? DUELISTS[species-1][0] : type === 'stalker' ? 'Stalker' : type === 'carrier' ? 'Carrier' : 'Resident', species,
+      health: type === 'boss' && options.enraged ? maxHealth * .5 : maxHealth, maxHealth, alive: true, wave, ordinal, style, traits, mutations: [...traits],
+      radius: options.practice && type === 'boss' ? .8 : .28, gait: gaitFor(wave, ordinal),
       speed: paceFor(gaitFor(wave, ordinal), ordinal, style),
       attackDamage: 20 + Math.min(28, 1.1 * Math.max(0, wave - 1)),
       tempo: 1 + Math.min(.32, .014 * Math.max(0, wave - 1)),
@@ -206,7 +207,7 @@ export class EnemyDirector {
       blastUntil: 0, adaptedElement: '', adaptUntil: 0, lastProc: '',
       phase: this.random() * Math.PI * 2, walked: 0, statusArt: '',
       past: [], nextMemory: 0, convertedUntil: 0, allyNextAttack: 0, allyTargetId: null,
-      nextBossAction: this.time + 3.5, bossAction: null, exposedUntil: 0,
+      castCount: 0, nextBossAction: this.time + (options.practice ? 1.3 : 3.5), bossAction: null, exposedUntil: 0,
       lastProgress: this.time, progressPoint: p.clone(), blockedSince: 0,
       practice: !!options.practice, stationary: !!options.stationary,
       lastContext: { weaponId: '' },
@@ -216,7 +217,7 @@ export class EnemyDirector {
       enemy.crawl = new StalkerCrawl(rig);
       enemy.crawl.pose(enemy, 0, this.world, 0, 0, 0, 0);
     }
-    this._decorateTraits(enemy);
+    if (!rig.authored) this._decorateTraits(enemy);
     this.scene.add(group);
     this.enemies.push(enemy);
     if (type === 'boss') this.callbacks.onEvent({ type: 'boss', text: `${enemy.name.toUpperCase()} HAS ARRIVED`, enemy, position: p.clone() });
@@ -285,8 +286,13 @@ export class EnemyDirector {
     let damage = amount;
     if (e.traits.has('Armored') && (!ctx.region || ctx.region === 'torso' || ctx.region === 'leftArm') && !headshot) damage *= .65;
     if (e.type === 'boss' && headshot) {
-      damage *= now < e.exposedUntil ? 2 : 1.12;
-      if (e.bossAction?.phase === 'windup') this._interruptBoss(e);
+      const exposed = now < e.exposedUntil;
+      if (e.bossAction?.phase === 'windup') {
+        const cast = e.bossAction;
+        cast.pressure += damage;
+        if (cast.pressure >= e.maxHealth * (cast.fierce ? .16 : .10)) this._interruptBoss(e);
+      }
+      damage *= exposed ? 2 : 1.12;
     }
     const raw = damage;
     if (headshot && !knife) damage *= 1.85;
@@ -322,6 +328,7 @@ export class EnemyDirector {
     const hit = new THREE.Vector3(), sphere = new THREE.Sphere(), center = sphere.center;
     for (const e of this.enemies) {
       if (!e.alive) continue;
+      if(e.hitFit){const contact=authoredRayHit(e,ray,maxDistance,sweepRadius);if(contact)hits.push(contact);continue;}
       const s = e.scale;
       if (!e.crawl) {
         // This envelope encloses all upright hit regions at any heading.
@@ -648,6 +655,7 @@ export class EnemyDirector {
     if (this.time >= e.nextPlan) {
       let target = cable?.goal || mirror?.goal || (lure ? vec(lure.position) : vec(landing));
       if (!cable && !mirror && e.type === 'stalker') target = this._intercept(e, player);
+      if(this.world.folds&&!cable&&!mirror)target=this.world.folds.chase(e,target,this.time);
       e.goal.copy(target);
       e.path = this._lineClear(e.position, target, e.radius) ? [target] : (this.world.path?.(e.position, target) || []);
       e.pathIndex = 0;
@@ -671,9 +679,10 @@ export class EnemyDirector {
     direction.multiplyScalar(1 / distance);
     let factor = this.time < e.frozenUntil ? .05 : this.time < e.chillUntil ? .64 : 1;
     factor *= this.time < e.boostUntil ? 1.22 : e.packBoost;
-    const pace = Math.min(6.175, e.speed * factor);
+    const chaseScale=player.chaseScale??1;
+    const pace = Math.min(6.175, e.speed * factor)*chaseScale;
     // Native MaxAcceleration is (520 + 240*gait)*1.30 cm/s² at the default chase setting.
-    const speed = Math.min(pace, previousSpeed + (5.20 + 2.40 * e.gait) * 1.30 * dt);
+    const speed = Math.min(pace, previousSpeed + (5.20 + 2.40 * e.gait) * 1.30 * chaseScale * dt);
     const contactGap = !lure && distanceSq < 1.5 ** 2 && Math.abs(e.position.y - player.position.y) < .8 ? Math.max(0, Math.sqrt(distanceSq) - .68) : Infinity;
     const step = Math.min(distance, speed * dt, contactGap);
     // Stable separation prevents bodies occupying one point, without increasing pursuit speed.
@@ -876,7 +885,7 @@ export class EnemyDirector {
       e.rig.head.visible = false;
       e.rig.head.scale.setScalar(0);
     }
-    this.callbacks.onKill(e, { ...ctx, boss: e.type === 'boss', bossReward: e.species === 3 ? 'Harvester' : null, bossPoints: e.type === 'boss' ? 650 : 0, mutations: [...e.traits], position: e.position.clone(), practice: e.practice });
+    this.callbacks.onKill(e, { ...ctx, boss: e.type === 'boss', bossReward: !e.practice && (e.species === 3 || e.species === 7) ? 'Harvester' : null, bossPoints: e.type === 'boss' ? 650 : 0, mutations: [...e.traits], position: e.position.clone(), practice: e.practice });
     if (!e.practice && ctx.credited !== false) {
       if (e.type === 'boss') {
         this.callbacks.onEvent({ type: 'boss-defeated', text: `${e.name.toUpperCase()} DEFEATED`, enemy: e });
@@ -912,114 +921,17 @@ export class EnemyDirector {
       }
       let goal = e.path[e.pathIndex];
       while (goal && e.position.distanceTo(goal) < .4 && e.pathIndex < e.path.length - 1) goal = e.path[++e.pathIndex];
-      if (goal) { const before = e.position.clone(), move = vec(goal).sub(e.position).setY(0).normalize(); this._move(e, move.x * e.speed * dt, move.z * e.speed * dt, dt); e.velocity.copy(e.position).sub(before).divideScalar(Math.max(dt, .001)); e.group.rotation.y = angleLerp(e.group.rotation.y, Math.atan2(move.x, move.z), dt * 8); e.walked += e.velocity.length() * dt; }
+      if (goal) { const before = e.position.clone(), move = vec(goal).sub(e.position).setY(0).normalize(); this._move(e, move.x * e.speed * (this.player?.chaseScale??1) * dt, move.z * e.speed * (this.player?.chaseScale??1) * dt, dt); e.velocity.copy(e.position).sub(before).divideScalar(Math.max(dt, .001)); e.group.rotation.y = angleLerp(e.group.rotation.y, Math.atan2(move.x, move.z), dt * 8); e.walked += e.velocity.length() * dt; }
     }
     if (e.attackAge >= 0) { e.attackAge += dt; if (e.attackAge > .6) e.attackAge = -1; }
   }
 
   _bossSpecies(species) {
     const venue = this.world.venue ?? this.world.options?.venue;
-    return venue === 'Inbetween' ? 4 : venue === 'Vertigo' ? 3 : venue === 'TerminalZero' ? 2 : THREE.MathUtils.clamp(Math.floor(species || 1), 1, 5);
+    return venue === 'Inbetween' ? 6 : venue === 'Vertigo' ? 7 : venue === 'TerminalZero' ? 8 : THREE.MathUtils.clamp(Math.floor(species || 1), 1, 5);
   }
 
-  _bossName(species) {
-    const venue = this.world.venue ?? this.world.options?.venue;
-    return venue === 'Inbetween' ? 'The Other' : venue === 'Vertigo' ? 'The Fallen' : venue === 'TerminalZero' ? 'The Conductor' : BOSS_NAMES[species];
-  }
-
-  _bossMarker(species, from, point, forward) {
-    if (species === 2) return this._groundMarker(from, 6.3, 0x6ed8ff);
-    if (species === 3) return this._groundMarker(point, 1.54, 0xe9b36f);
-    const group = new THREE.Group();
-    const material = new THREE.MeshBasicMaterial({ color: species === 4 ? 0xb79aff : 0xff9b66, transparent: true, opacity: .35, depthWrite: false, side: THREE.DoubleSide });
-    group.material = material;
-    const yaw = Math.atan2(forward.x, forward.z);
-    const box = (center, width, length, angle) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, .025, length), material);
-      mesh.position.copy(center); mesh.position.y += .06; mesh.rotation.y = angle; group.add(mesh);
-    };
-    if (species === 1) box(from.clone().lerp(point, .5), 1.56, Math.max(.1, Math.sqrt(dist2(from, point))), yaw);
-    if (species === 4) for (const sign of [-1, 1]) box(point, .76, 4.56, yaw + sign * THREE.MathUtils.degToRad(43));
-    if (species === 5) for (const sign of [-1, 1]) {
-      const mesh = new THREE.Mesh(new THREE.RingGeometry(.98, 1.08, 32), material);
-      mesh.rotation.x = -Math.PI / 2; mesh.position.copy(point).add(new THREE.Vector3(forward.z, 0, -forward.x).multiplyScalar(.93 * sign)); mesh.position.y += .06; group.add(mesh);
-    }
-    this.scene.add(group);
-    return group;
-  }
-
-  _tickBoss(e, dt, player) {
-    const now = this.time, move = BOSS_ATTACKS[e.species];
-    if (!e.bossAction && now >= e.nextBossAction && e.attackAge < 0 && e.position.distanceTo(player.position) <= (e.species === 2 ? 6 : 7.6) && this._lineClear(e.position, player.position, .15)) {
-      const from = e.position.clone(), point = vec(player.position);
-      const ground = this.world.groundY?.(point.x, point.z, point.y);
-      if (Number.isFinite(ground)) point.y = ground;
-      from.y += .05; point.y += .05;
-      const forward = point.clone().sub(from).setY(0).normalize();
-      if (forward.lengthSq() === 0) forward.set(Math.sin(e.group.rotation.y), 0, Math.cos(e.group.rotation.y));
-      if (e.species === 1 && dist2(from, point) > 6.3 ** 2) point.copy(from).addScaledVector(forward, 6.3);
-      const marker = this._bossMarker(e.species, from, point, forward);
-      e.bossAction = { kind: move.kind, phase: 'windup', started: now, point, from, forward, marker, hit: false, lastPhase: 0, released: false };
-      e.attackAge = -1;
-      e.group.rotation.y = Math.atan2(forward.x, forward.z);
-      const warning = ['', 'RAIL CHARGE · MOVE ASIDE', 'GROUND CHORD · JUMP THE RING', 'BELL DROP · CLEAR THE MARK', 'CROSSED CUT · CLEAR THE LINES', 'TWIN VENTS · CLEAR THE MARKS'][e.species];
-      this.callbacks.onEvent({ type: 'boss-warning', text: warning, enemy: e, position: point.clone() });
-    }
-    const action = e.bossAction;
-    if (!action) return false;
-    const age = now - action.started;
-    action.marker.material.opacity = .35 + Math.sin(now * 12) * .15;
-    if (age < move.windup) return true;
-    action.phase = 'active';
-    const phase = THREE.MathUtils.clamp((age - move.windup) / move.release, 0, 1), prior = action.lastPhase;
-    const side = new THREE.Vector3(action.forward.z, 0, -action.forward.x);
-    if (!action.released) {
-      action.released = true;
-      if (e.name === 'The Other') {
-        const destination = action.point.clone().addScaledVector(side, 2.38); destination.y -= .05;
-        if (this.world.roomAt?.(destination)?.id === this.world.roomAt?.(action.from)?.id && this._valid(destination, e.radius) && destination.distanceTo(player.position) > .65) e.position.copy(destination);
-      }
-    }
-    let hit = false;
-    const foot = vec(player.position), height = foot.y - (e.species < 3 ? action.from.y : action.point.y);
-    const pointSegment = (p, a, b) => new THREE.Line3(a, b).closestPointToPoint(p, true, new THREE.Vector3()).distanceTo(p);
-    if (e.species === 1) {
-      const previous = e.position.clone();
-      const distance = Math.sqrt(dist2(action.from, action.point));
-      const ease = value => 1 - (1 - value) ** 1.55;
-      const step = distance * (ease(phase) - ease(prior));
-      this._move(e, action.forward.x * step, action.forward.z * step, dt);
-      hit = pointSegment(foot.clone().add(new THREE.Vector3(0, .88, 0)), previous.add(new THREE.Vector3(0, .87, 0)), e.position.clone().add(new THREE.Vector3(0, .87, 0))) <= .78;
-    } else if (e.species === 2) {
-      const radius = Math.sqrt(dist2(foot, action.from));
-      hit = height > -.48 && height < .43 && radius >= THREE.MathUtils.lerp(.12, 6.3, prior) - .34 && radius <= THREE.MathUtils.lerp(.12, 6.3, phase) + .34;
-      const scale = THREE.MathUtils.lerp(.12, 6.3, phase) / 6.3; action.marker.scale.set(scale, scale, 1);
-    } else if (e.species === 3) {
-      hit = prior < .21 && phase >= .21 && Math.abs(height) < 1.92 && dist2(foot, action.point) < 1.54 ** 2;
-    } else if (e.species === 4 && Math.abs(height) < 1.42) {
-      for (const sign of [-1, 1]) {
-        const offset = sign > 0 ? .39 : 0;
-        if (phase < offset || prior > offset + 1 / 4.5) continue;
-        const axis = action.forward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(43 * sign));
-        const a = action.point.clone().addScaledVector(axis, 2.28 * (2 * THREE.MathUtils.clamp((prior - offset) * 4.5, 0, 1) - 1));
-        const b = action.point.clone().addScaledVector(axis, 2.28 * (2 * THREE.MathUtils.clamp((phase - offset) * 4.5, 0, 1) - 1));
-        const target = foot.clone(); target.y = action.point.y;
-        hit ||= pointSegment(target, a, b) < .38;
-      }
-    } else if (e.species === 5 && Math.abs(height) < 1.95) {
-      for (const sign of [-1, 1]) {
-        const trigger = sign > 0 ? .54 : .15;
-        if (prior < trigger && phase >= trigger) hit ||= dist2(foot, action.point.clone().addScaledVector(side, .93 * sign)) < 1.08 ** 2;
-      }
-    }
-    if (hit && !action.hit && this._lineClear(e.position, player.position, .05)) {
-      action.hit = true;
-      this.callbacks.onPlayerHit(move.damage, { type: e.name, enemy: e, position: e.position.clone() });
-    }
-    action.lastPhase = phase;
-    if (phase >= 1) this._finishBoss(e, false);
-    return true;
-  }
+  _tickBoss(e, dt, player) { return tickDuel(this, e, dt, player); }
 
   _interruptBoss(e) {
     this.callbacks.onEvent({ type: 'boss-interrupted', text: 'WEAK POINT EXPOSED', enemy: e });
@@ -1027,10 +939,14 @@ export class EnemyDirector {
   }
 
   _finishBoss(e, interrupted = false) {
-    const missed = !e.bossAction?.hit;
+    const cast = e.bossAction, missed = !cast?.hits.size;
+    if (cast?.kind === 5 || cast?.kind === 7) {
+      const floor = this.world.groundY?.(e.position.x, e.position.z, e.position.y);
+      e.position.y = Number.isFinite(floor) ? floor : cast.from.y;
+    }
     if (e.bossAction?.marker) this._destroyMarker(e.bossAction.marker);
     e.bossAction = null;
-    e.nextBossAction = this.time + (interrupted ? 4 : e.health < e.maxHealth * .48 ? 3.65 : 5.15);
+    e.nextBossAction = this.time + (interrupted ? 3.25 : cast?.fierce ? 1.65 : 2.85);
     if (interrupted || missed) { e.exposedUntil = this.time + 2.5; this.stun(e, interrupted ? .85 : .54); }
   }
 
@@ -1061,6 +977,21 @@ export class EnemyDirector {
 
   _animate(e, dt) {
     const limbs = e.rig.limbs || {}, now = this.time;
+    restoreDuelPose(e);
+    e.rig.animateAppendages?.(now+e.phase);
+    if(e.type==='boss' && e.hitFit){
+      const maximum=BOSS_ATTACKS[e.species].scale;
+      if(now>=e.nextRoofCheck){
+        const cast=e.bossAction;
+        const feet=cast&&(cast.kind===5||cast.kind===7)?cast.from:e.position;
+        const origin=feet.clone();origin.y+=.05;
+        const height=this.world.raycastDistance?.(origin,new THREE.Vector3(0,1,0),e.hitFit.crown*maximum+.2)??Infinity;
+        e.roofLimit=THREE.MathUtils.clamp((height+.02)/e.hitFit.crown,.78,maximum);
+        e.nextRoofCheck=now+.12;
+      }
+      e.scale=THREE.MathUtils.damp(e.scale,e.roofLimit,8,dt);
+      e.group.scale.copy(e.nativeScale).multiplyScalar(e.scale);
+    }
     const speed = Math.hypot(e.velocity.x,e.velocity.z);
     const moving = Math.min(1, speed / 1.16);
     const drive = THREE.MathUtils.clamp((speed - 1.45) / 3, 0, 1);
@@ -1082,7 +1013,6 @@ export class EnemyDirector {
       e.crawl.pose(e,dt,this.world,breath*50,slash,windup,flinch);
       return;
     }
-    if (e.bossAction) { const lift = smooth(0, .65, now - e.bossAction.started); leftArm = rightArm = -2.1 * lift; }
     if (limbs.leftArm) limbs.leftArm.rotation.x = leftArm + flinch * .5;
     if (limbs.rightArm) limbs.rightArm.rotation.x = rightArm - flinch * .35;
     if (limbs.leftLeg) limbs.leftLeg.rotation.x = swing;
@@ -1095,9 +1025,15 @@ export class EnemyDirector {
     if (e.rig.head) { e.rig.head.rotation.x = breath * -1.5 - flinch * .25; e.rig.head.rotation.z = .025 * Math.sin(now * 1.4 + e.phase) + flinch * e.hitSide * .14; }
     e.group.rotation.z = moving * Math.sin(stride) * .012;
     if (this.time < e.frozenUntil) { if (limbs.leftArm) limbs.leftArm.rotation.x = -.7; if (limbs.rightArm) limbs.rightArm.rotation.x = -.5; }
+    if(e.bossAction){
+      const elapsed=now-e.bossAction.started;
+      poseDuel(e,elapsed);
+      if(e.bossAction.widow&&elapsed<4.1)orientWidow(e,elapsed);
+    }
   }
 
   _animateCorpse(e) {
+    restoreDuelPose(e);
     const age = this.time - e.died, fall = smooth(0, .65, age);
     if (e.crawl) {
       e.group.position.y = e.position.y - Math.max(0,age-4.5)*.38;

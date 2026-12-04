@@ -25,6 +25,14 @@ test('max ammo uses eight pistol magazines and never reduces an existing reserve
   refillNativeAmmo(guns,g=>({magazine:g.id==='Pistol'?12:30}));
   assert.deepEqual(guns.slice(0,2),[{id:'Pistol',mag:12,reserve:96},{id:'Carbine',mag:30,reserve:500}]);
 });
+test('Reserves stacks raise each full-ammo floor for stock and packed weapons',()=>{
+  const guns=[{id:'Pistol',mag:0,reserve:0},{id:'Carbine',mag:0,reserve:0}];
+  refillNativeAmmo(guns,g=>({magazine:g.id==='Pistol'?12:60}),2);
+  assert.deepEqual(guns,[{id:'Pistol',mag:12,reserve:116},{id:'Carbine',mag:60,reserve:320}]);
+  guns[0].reserve=600;
+  refillNativeAmmo(guns,g=>({magazine:g.id==='Pistol'?12:60}),3);
+  assert.equal(guns[0].reserve,600);assert.equal(guns[1].reserve,330);
+});
 test('source jump apex and capsule clearances remain in native scale',()=>{
   assert.ok(Math.abs(SURVIVOR.jump**2/(2*SURVIVOR.gravity)-.6612)<.001);
   assert.equal(SURVIVOR.height/2+.66,SURVIVOR.eye);

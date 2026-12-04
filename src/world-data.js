@@ -98,3 +98,10 @@ export function generateLayout(venue='Inbetween',size=1,seed='last-vacancy'){
   for(const room of rooms){room.opened=room.id===start;room.depth=depth[room.id];room.address=venue==='Vertigo'?`L${String(room.level+1).padStart(2,'0')} / ${room.name}`:venue==='TerminalZero'?`${'RBG'[room.level%3]}${String(1+Math.floor(room.level/3)).padStart(2,'0')} ${STATIONS[room.level%12]} / ${room.name}`:venue==='Inbetween'?`${101+room.id} / ${room.name}`:room.name;}
   return {version:WORLD_VERSION,venue,size,seed,target,groups,start,order,rooms,edges};
 }
+
+export function scenerySeed(a,b) {
+  let n = Math.imul((a^b) >>> 0, 0x45d9f3b);
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+  return (n ^ (n >>> 16)) >>> 0;
+}
+
