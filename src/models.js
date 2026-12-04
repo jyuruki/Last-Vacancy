@@ -1,3 +1,4 @@
+import { authoredTemplate, animateAppendages } from './bestiary.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -321,24 +322,26 @@ function rigidSkin(mesh) {
 
 // The anatomy is built once for each appearance. Spawned actors share the
 // immutable geometry, while their pose and status-tint materials stay private.
-export function createZombie(variant='normal',seed=1) {
+export function createZombie(variant='normal',seed=1,options={}) {
   variant=String(variant).toLowerCase();
   const style=Math.abs(Math.floor(Number(seed)||0))%8,key=variant+style;
-  if(!zombieTemplates.has(key))zombieTemplates.set(key,buildZombie(variant,style));
-  const template=zombieTemplates.get(key), group=template.group.clone(true);
+  const authored=authoredTemplate(variant,seed,options);
+  if(!authored&&!zombieTemplates.has(key))zombieTemplates.set(key,buildZombie(variant,style));
+  const template=authored||zombieTemplates.get(key), group=template.group.clone(true);
   const part=name=>group.getObjectByName(name);
-  const materials=template.materials.map(material=>material.clone());
+  const materials=(authored?[authored.material]:template.materials).map(material=>material.clone());
   const mesh=new THREE.SkinnedMesh(template.geometry,materials);
   const skeleton=new THREE.Skeleton(template.bones.map(part),template.bones.map(()=>new THREE.Matrix4()));
   mesh.bind(skeleton,new THREE.Matrix4());
-  rigidSkin(mesh);
+  if(template.bones.length<=42)rigidSkin(mesh);
   // Cover the full stride, crawl, strike and fall. A bind-pose sphere can clip
   // limbs at the edge of either eye, and per-frame vertex bounds are expensive.
   mesh.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.6,0),2.3);
   mesh.castShadow=mesh.receiveShadow=true;
   group.add(mesh);
   group.userData.dispose=()=>{skeleton.dispose();materials.forEach(material=>material.dispose());};
-  return {group,mesh,head:part('Head'),torso:part('Torso'),hips:part('Hips'),
+  const appendages=(authored?.sprites||[]).map(([name,motion])=>[part(name),motion]);
+  return {group,mesh,authored:!!authored,animateAppendages:appendages.length?time=>animateAppendages(appendages,time):null,head:part('Head'),torso:part('Torso'),hips:part('Hips'),
     limbs:{leftArm:part('leftArm'),rightArm:part('rightArm'),leftLeg:part('leftLeg'),rightLeg:part('rightLeg')},
     elbows:{left:part('leftElbow'),right:part('rightElbow')},knees:{left:part('leftKnee'),right:part('rightKnee')}};
 }
