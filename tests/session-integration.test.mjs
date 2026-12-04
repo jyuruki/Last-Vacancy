@@ -16,6 +16,9 @@ import { MapSurvey } from '../src/map-survey.js';
 import { FoldingArches } from '../src/folding-arches.js';
 import { PanoramaLift } from '../src/panorama-lift.js';
 import { ProvingHall } from '../src/proving-hall.js';
+import { GalleryWorld } from '../src/gallery-world.js';
+import { attachSight, sightPose } from '../src/sights.js';
+import { WeaponScope } from '../src/vr-weapon.js';
 import { SurvivalRelics } from '../src/relics.js';
 import { DUELISTS } from '../src/boss-duels.js';
 import { ProfileStore } from '../src/profile.js';
@@ -48,11 +51,20 @@ async function session(t, immersive = false) {
     toast(text){this.notices.push(text);}, modal(){}};
   const profile = new ProfileStore({getItem: () => null, setItem(){}});
   const scene = new THREE.Scene();
+  const makeArt = () => {
+    const model = new THREE.Mesh(new THREE.BoxGeometry(.1,.15,.4),new THREE.MeshBasicMaterial());
+    model.userData.dispose=()=>{model.geometry.dispose();model.material.dispose();};
+    return model;
+  };
+  // Original artwork has separate integrity/render checks. Keep the real gallery
+  // layout, actors, collision and display ownership in this CPU lifecycle check.
+  class SessionGalleryWorld extends GalleryWorld { async loadGalleryArt(){} }
   let nextId = 0;
   const sandbox = {
     THREE, NativeWorld, LegacyWorld, generateNativeWorldAsync, prepareBestiary, clearBestiary,
     EnemyDirector, NativeMachines, NativeExpeditions, NativeQuest, MetroService, MapSurvey,
-    FoldingArches, PanoramaLift, ProvingHall, SurvivalRelics, DUELISTS, ProfileStore,
+    FoldingArches, PanoramaLift, ProvingHall, GalleryWorld:SessionGalleryWorld, SurvivalRelics, DUELISTS, ProfileStore,
+    createGun:makeArt,createKnife:makeArt,attachSight,sightPose,gunModel:null,weaponScope:null,
     VENUES, randomFor, WEAPON_BY_ID, makeWeapon, weaponStats, newRecord, recordKill,
     maxHealth, SURVIVOR, installRangeExhibit,
     game: null, world: null, starting: false, loaded: true, graphicsReady: true,
@@ -65,7 +77,11 @@ async function session(t, immersive = false) {
     renderer: {domElement: {}}, clamp: THREE.MathUtils.clamp,
     uid: () => 'test-session-' + ++nextId,
     current: () => sandbox.game?.weapons[sandbox.game.slot],
-    setGun(){sandbox.gunRefreshes=(sandbox.gunRefreshes||0)+1;}, clearGun(){}, resize(){}, resetFrameTime(){}, checkpoint(){},
+    setGun(){
+      sandbox.gunRefreshes=(sandbox.gunRefreshes||0)+1;
+      sandbox.gunModel=makeArt();
+      const gun=sandbox.game.weapons[sandbox.game.slot];attachSight(sandbox.gunModel,gun.id,gun.sight);
+    }, clearGun(){sandbox.weaponScope?.dispose();sandbox.weaponScope=null;sandbox.gunModel?.userData.dispose?.();sandbox.gunModel=null;}, resize(){}, resetFrameTime(){}, checkpoint(){},
     notice(){}, completeWave(){}, enemyEvent(){}, machineEvent(){}, spawnDrop(){},
     updateInteractionPrompt(){}, disposeEffect(){}, burstEffect(){}, beam(){},
     spend: () => false, giveWeapon: () => false,
@@ -125,7 +141,11 @@ test('screen and headset practice switches preserve the loadout and keep hits, k
     await s.startPractice('Railstorm');
     assert.equal(s.lastLoadFailure, null, JSON.stringify(s.lastLoadFailure));
     assert.equal(s.game.practice, true);
-    assert.equal(s.game.director.enemies.length, 3);
+    assert.equal(s.game.director.enemies.length, 11);
+    assert.ok(s.world instanceof GalleryWorld);
+    assert.equal(s.game.survey,undefined);
+    assert.equal(s.game.lift,undefined);
+    assert.equal(s.world.folds,undefined);
     assert.equal(s.game.relics, undefined);
     s.game.weapons[0].tier = 2;
     const before = s.profile.export();
@@ -158,19 +178,32 @@ test('screen and headset practice switches preserve the loadout and keep hits, k
   }
 });
 
-test('explicit optic preferences update held and spare builds while Random preserves their current sights', async t => {
+test('optic changes preserve reloads and replace VR scope ownership while Random preserves held and spare sights', async t => {
   const s = await session(t);
   await s.startPractice('Railstorm');
   s.game.weapons[1] = makeWeapon('Pistol');
   const refreshes = s.gunRefreshes;
+  s.game.reloadUntil=5;s.game.reloadStart=1;
   s.applySettings({sights:{Railstorm:'Magnified',Pistol:'Reflex'}});
   assert.equal(s.game.weapons[0].sight, 'Magnified');
   assert.equal(s.game.weapons[1].sight, 'Reflex');
-  assert.equal(s.gunRefreshes, refreshes+1);
+  assert.equal(s.game.reloadUntil,5);
+  assert.equal(s.game.reloadStart,1);
+  assert.equal(s.gunRefreshes,refreshes,'changing an optic does not rebuild or reset the weapon');
+  s.weaponScope=new WeaponScope(s.gunModel);
+  const oldScope=s.weaponScope,oldOptic=s.gunModel.userData.optic;
+  s.applySettings({sights:{Railstorm:'Reflex',Pistol:'Reflex'}});
+  assert.equal(s.weaponScope,null,'scope from the removed optic is released');
+  assert.equal(oldScope.lens.parent,null);
+  s.applySettings({sights:{Railstorm:'Magnified',Pistol:'Reflex'}});
+  s.weaponScope=new WeaponScope(s.gunModel);
+  assert.notEqual(s.gunModel.userData.optic,oldOptic);
+  assert.equal(s.weaponScope.lens.parent,s.gunModel.userData.optic,'new lens belongs to the current optic');
   s.applySettings({sights:{}});
   assert.equal(s.game.weapons[0].sight, 'Magnified');
   assert.equal(s.game.weapons[1].sight, 'Reflex');
-  assert.equal(s.gunRefreshes, refreshes+1);
+  assert.equal(s.game.reloadUntil,5);
+  assert.equal(s.gunRefreshes, refreshes);
 });
 
 test('an exhibit cannot unpause a range after headset tracking or session visibility is lost during loading', async t => {

@@ -53,7 +53,10 @@ function moveCaster(d,e,a,t,dt,player){
     e.walked+=e.position.distanceTo(previous);
   }
   if(a.kind===4){while(a.marks.length<3&&t>=.6*a.marks.length)a.marks.push(floorPoint(d.world,player.position));}
-  if(a.kind===6&&a.previous<1.45&&t>=1.45&&a.marks.length)e.position.copy(a.marks[0]);
+  if(a.kind===6&&a.previous<1.45&&t>=1.45&&a.marks.length&&d._valid(a.marks[0],e.radius)){
+    e.position.copy(a.marks[0]);
+    e.group.rotation.y=Math.atan2(a.to.x-e.position.x,a.to.z-e.position.z);
+  }
   if(a.kind===5 || a.kind===7 && a.height){
     const end=Math.min(t,a.kind===5?4.1:2.05);
     for(let cursor=a.previous;cursor<end;){

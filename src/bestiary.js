@@ -72,7 +72,8 @@ function readBody(id){
         if(Math.max(a,b,c)>=vertices||Math.min(a,b,c)<0)throw new Error('Invalid cast triangle.');
         indices.set([a,c,b],3*i);
       }
-      result.push({parent,motion,offset:[y*.01,z*.01,x*.01],positions,colors,indices});
+      const bounds=new THREE.Box3().setFromBufferAttribute(new THREE.BufferAttribute(positions,3));
+      result.push({parent,motion,offset:[y*.01,z*.01,x*.01],positions,colors,indices,bounds});
     }
     if(cursor!==bytes.length)throw new Error('Incomplete cast model.');
     part.joints=result;return result;
@@ -119,7 +120,17 @@ function makeTemplate(id,overlays){
   geometry.userData.authoredCoreBounds=layers[0].slice(0,15).map(part=>new THREE.Box3().setFromArray(part.positions));
   geometry.computeVertexNormals();geometry.addGroup(0,idx.length,0);
   const material=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.82,side:THREE.DoubleSide});
-  return {group,geometry,material,bones:bones.map(b=>b.name),sprites};
+  // A bind-pose sphere is too small for the Conductor's trailing segments.
+  // Bound each articulated chain by its full reach, including pulse scaling.
+  const reach=new Map();let poseRadius=0;
+  for(const bone of bones)reach.set(bone,(reach.get(bone.parent)||0)+bone.position.length());
+  for(const {part,bone} of pieces){
+    if(part.bounds.isEmpty())continue;
+    const extent=Math.hypot(...['x','y','z'].map(axis=>Math.max(Math.abs(part.bounds.min[axis]),Math.abs(part.bounds.max[axis]))))*1.65;
+    poseRadius=Math.max(poseRadius,reach.get(bones[bone])+extent+.9);
+  }
+  return {id,group,geometry,material,bones:bones.map(b=>b.name),sprites,
+    anatomyBounds:layers[0].map(part=>part.bounds),poseRadius};
 }
 function authoredTemplate(type,seed,options){
   const {id,overlays}=chooseBody(type,seed,options);
@@ -130,17 +141,60 @@ function authoredTemplate(type,seed,options){
   if(result)templates.set(key,result);
   return result;
 }
-function animateAppendages(parts,time){
+const degrees=Math.PI/180,creatureAngles=new THREE.Euler(0,0,0,'YXZ');
+function turnPart(bone,pitch=0,yaw=0,roll=0,add=false){
+  if(!bone)return;
+  if(add)creatureAngles.setFromQuaternion(bone.quaternion,'YXZ');
+  else creatureAngles.set(0,0,0,'YXZ');
+  creatureAngles.x-=pitch*degrees;creatureAngles.y+=yaw*degrees;creatureAngles.z-=roll*degrees;
+  bone.quaternion.setFromEuler(creatureAngles);
+}
+function scuttlePart(bone,phase,side,motion,breath){
+  turnPart(bone,3*breath,side*19*Math.cos(phase)*motion,-side*14*Math.max(0,Math.sin(phase))*motion);
+}
+function animateAppendages(parts,time,{creature=0,motion:travel=0,step=0,breath=0,swing=0,casting=false}={}){
+  const charge=casting?1:swing,beat=step*(creature===5||creature===8?1.56:1);
   for(const [i,[bone,motion]] of parts.entries()){
-    const phase=time*2.8+i*.74;
-    if(motion===1)bone.rotation.z=.16*Math.sin(phase);
-    else if(motion===2)bone.scale.setScalar(1+.07*Math.sin(phase));
-    else if(motion===3)bone.rotation.x=.22*Math.sin(phase);
-    else if(motion===4||motion===5)bone.rotation.x=.23*Math.sin(phase+(motion===5?Math.PI:0));
-    else if(motion===6)bone.rotation.z=.28*Math.sin(phase*2.4);
-    else if(motion===7)bone.rotation.y=time*.9;
-    else if(motion===8)bone.rotation.x=.12*(1+Math.sin(phase));
+    const phase=time*2.7+i*1.91,w=Math.sin(phase),v=Math.cos(phase);
+    switch(motion){
+      case 1:creature===8?turnPart(bone,1.1*w,3*v,1.5*breath):turnPart(bone,6*w,11*v,5*breath);break;
+      case 2:bone.scale.setScalar(1+.067*w+.13*charge);turnPart(bone);break;
+      case 3:turnPart(bone,12*w+36*charge,12*v,7*w);break;
+      case 4:case 5:scuttlePart(bone,beat+i*2.4,motion===4?-1:1,travel,breath);break;
+      case 6:turnPart(bone,16*Math.sin(phase*2.7),6*v,11*w);break;
+      case 7:turnPart(bone,0,0,time*38+i*29);break;
+      case 8:turnPart(bone,-9-7*w-25*charge);break;
+      default:turnPart(bone);
+    }
   }
 }
 
-export { prepareBestiary, clearBestiary, chooseBody, authoredTemplate, animateAppendages };
+function animateCreature(rig,{time,motion,step,breath,swing,casting=false,crawling=false}){
+  const creature=rig.creature;
+  if(!creature||creature>=180||crawling)return;
+  const charge=casting?1:swing,beat=step*(creature===5||creature===8?1.56:1);
+  const turn=(bone,pitch,yaw,roll)=>turnPart(bone,pitch,yaw,roll,true);
+  if(creature<=8)turn(rig.torso,11,0,-3);
+  switch(creature){
+    case 1:case 3:case 7:
+      turn(rig.torso,-5+4*breath,7*motion*Math.sin(beat),creature===1?8:-4);
+      turn(rig.head,3*breath,0,-6*breath);break;
+    case 2:case 6:
+      rig.hips.position.y+=.07+.06*Math.sin(time*1.85);
+      turnPart(rig.hips,0,6*breath,4*Math.cos(time));
+      for(const side of ['left','right'])for(const name of ['Leg','Knee','Foot'])turnPart(rig.group.getObjectByName(side+name),5*breath);
+      turn(rig.head,9*charge,creature===6?19*breath:0,6*breath);break;
+    case 4:case 18:turn(rig.head,0,15*Math.tanh(6*Math.sin(time*2.3)),9*breath);break;
+    case 5:case 8:
+      rig.hips.position.y+=.02*motion*Math.sin(beat*2);
+      if(creature===5){
+        scuttlePart(rig.limbs.leftLeg,beat,-1,motion,breath);scuttlePart(rig.limbs.rightLeg,beat+Math.PI,1,motion,breath);
+        for(const side of ['left','right'])for(const name of ['Knee','Foot'])turnPart(rig.group.getObjectByName(side+name));
+      }
+      turn(rig.head,4*breath,8*Math.sin(time*3),0);break;
+    case 10:case 13:case 14:turn(rig.torso,-5+3*breath,0,4*breath);break;
+    case 11:case 15:case 16:turn(rig.torso,-12,0,0);turn(rig.head,11,5*breath,0);break;
+  }
+}
+
+export { prepareBestiary, clearBestiary, chooseBody, authoredTemplate, animateAppendages, animateCreature };

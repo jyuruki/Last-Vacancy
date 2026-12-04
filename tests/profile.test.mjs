@@ -114,6 +114,51 @@ test('kill bookkeeping separates firearm mastery from environmental kills',()=>{
 
 test('account level thresholds are cosmetic-only deterministic milestones',()=>{assert.equal(level(0),1);assert.equal(level(threshold(2)-1),1);assert.equal(level(threshold(2)),2);assert.equal(level(threshold(100)),100);});
 
+test('legacy level-100 profiles do not prestige automatically and imported counters normalize safely',()=>{
+  const bytes=baseline({xp:threshold(100)+1200,kills:123,settings:{autoFire:false}}),storage=new MemoryStorage(bytes),store=new ProfileStore(storage);
+  assert.equal(store.data.prestige,0);assert.equal(store.data.xp,threshold(100)+1200);assert.equal(store.data.kills,123);assert.equal(store.data.settings.autoFire,false);
+  assert.equal(storage.getItem(KEY),bytes);assert.equal(storage.writes.length,0,'opening an old profile never rewrites or spends its XP');
+  for(const [value,expected] of [[undefined,0],[-4,0],['bad',0],['Infinity',0],[3.8,3],['4',4]]){
+    store.import(baseline({xp:threshold(100),prestige:value}));
+    assert.equal(store.data.prestige,expected);assert.equal(store.data.xp,threshold(100));
+    assert.equal(new ProfileStore(storage).data.prestige,expected);
+  }
+});
+
+test('explicit prestige consumes the native level-100 threshold and preserves the whole collection and career',()=>{
+  const storage=new MemoryStorage(),store=new ProfileStore(storage),item={id:'keepsake',weaponId:'Pistol',caseIndex:0,rarity:2,wear:.12,shape:0,pattern:34,favorite:true};
+  store.saveLayout(record('layout'),'Favorite route');
+  store.commit(p=>{
+    Object.assign(p,{xp:threshold(100)+threshold(5),prestige:2,kills:12345,heads:456,bestWave:70,runs:80,items:[item],equipped:{Pistol:item.id},mastery:{Pistol:{kills:12345,heads:456,specials:90,mutants:40,bestWave:70}},history:[record('old')],finalized:['old'],achievements:['Pistol.Veteran'],pendingReveal:item.id,dust:25,checkpoint:record('checkpoint'),gallery:{stands:[4,1,0],items:[item.id,'','']}});
+    p.cases[8]=3;p.settings.autoFire=false;p.settings.sights.Pistol='Magnified';
+  });
+  const before=structuredClone(store.data);storage.writes=[];
+  assert.equal(threshold(100),3999600);
+  assert.deepEqual(store.prestige(),{prestige:3,level:5,xp:threshold(5)});
+  assert.equal(storage.writes.length,1,'the debit and counter become durable together');
+  assert.deepEqual({...store.data,xp:before.xp,prestige:before.prestige},before,'prestige grants no new rewards and changes no unrelated profile fields');
+  const restored=new ProfileStore(storage);assert.equal(restored.data.prestige,3);assert.equal(restored.data.xp,threshold(5));
+  const imported=new ProfileStore(new MemoryStorage());imported.import(store.export());assert.equal(imported.data.prestige,3);assert.equal(imported.data.xp,threshold(5));
+});
+
+test('prestige requires level 100 and each explicit action exchanges exactly one threshold',()=>{
+  const storage=new MemoryStorage(),store=new ProfileStore(storage);
+  store.import(baseline({xp:threshold(100)-1}));const before=store.export(),disk=storage.getItem(KEY),writes=storage.writes.length;
+  assert.throws(()=>store.prestige(),/level 100/);assert.equal(store.export(),before);assert.equal(storage.getItem(KEY),disk);assert.equal(storage.writes.length,writes);
+  store.import(baseline({xp:2*threshold(100)}));
+  assert.deepEqual(store.prestige(),{prestige:1,level:100,xp:threshold(100)});
+  assert.deepEqual(store.prestige(),{prestige:2,level:1,xp:0});
+  assert.throws(()=>store.prestige(),/level 100/);assert.equal(store.data.prestige,2);
+});
+
+test('a failed prestige write preserves XP and the counter and a retry charges once',()=>{
+  const storage=new MemoryStorage(),store=new ProfileStore(storage);store.import(baseline({xp:threshold(100)+321,prestige:4}));
+  const before=structuredClone(store.data),reference=store.data,disk=storage.getItem(KEY);storage.failWrites=true;
+  assert.throws(()=>store.prestige(),/could not save/);assert.strictEqual(store.data,reference);assert.deepEqual(store.data,before);assert.equal(storage.getItem(KEY),disk);
+  storage.failWrites=false;assert.deepEqual(store.prestige(),{prestige:5,level:1,xp:321});
+  const restored=new ProfileStore(storage);assert.equal(restored.data.prestige,5);assert.equal(restored.data.xp,321);
+});
+
 test('salvaging a pending reward cannot leave case opening stuck on a missing item',()=>{
   const store=new ProfileStore(new MemoryStorage());store.commit(p=>p.cases[0]=2);const item=store.openCase(0);store.salvage(item.id);
   assert.equal(store.data.pendingReveal,null,'removing the unrevealed item clears its pending reference');assert.equal(store.data.cases[0],1);const next=store.openCase(0);assert.ok(next);assert.notEqual(next.id,item.id);

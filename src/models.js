@@ -1,4 +1,4 @@
-import { authoredTemplate, animateAppendages } from './bestiary.js';
+import { authoredTemplate, animateAppendages, animateCreature } from './bestiary.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -336,14 +336,20 @@ export function createZombie(variant='normal',seed=1,options={}) {
   if(template.bones.length<=42)rigidSkin(mesh);
   // Cover the full stride, crawl, strike and fall. A bind-pose sphere can clip
   // limbs at the edge of either eye, and per-frame vertex bounds are expensive.
-  mesh.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.6,0),2.3);
+  mesh.boundingSphere=authored?new THREE.Sphere(new THREE.Vector3(),authored.poseRadius):new THREE.Sphere(new THREE.Vector3(0,.6,0),2.3);
   mesh.castShadow=mesh.receiveShadow=true;
   group.add(mesh);
   group.userData.dispose=()=>{skeleton.dispose();materials.forEach(material=>material.dispose());};
   const appendages=(authored?.sprites||[]).map(([name,motion])=>[part(name),motion]);
-  return {group,mesh,authored:!!authored,sprites:authored?.sprites||[],animateAppendages:appendages.length?time=>animateAppendages(appendages,time):null,head:part('Head'),torso:part('Torso'),hips:part('Hips'),
+  const rest=authored?skeleton.bones.map(bone=>({bone,position:bone.position.clone(),rotation:bone.quaternion.clone(),scale:bone.scale.clone()})):null;
+  const rig={group,mesh,authored:!!authored,creature:authored?.id,anatomyBounds:authored?.anatomyBounds,sprites:authored?.sprites||[],
+    animateAppendages:appendages.length?(time,state)=>animateAppendages(appendages,time,{...state,creature:authored.id}):null,
+    resetPose:rest?()=>{for(const {bone,position,rotation,scale} of rest){bone.position.copy(position);bone.quaternion.copy(rotation);bone.scale.copy(scale);}}:null,
+    head:part('Head'),torso:part('Torso'),hips:part('Hips'),
     limbs:{leftArm:part('leftArm'),rightArm:part('rightArm'),leftLeg:part('leftLeg'),rightLeg:part('rightLeg')},
     elbows:{left:part('leftElbow'),right:part('rightElbow')},knees:{left:part('leftKnee'),right:part('rightKnee')}};
+  rig.animateCreature=authored?state=>animateCreature(rig,state):null;
+  return rig;
 }
 
 export function createKnife(finish='default') {

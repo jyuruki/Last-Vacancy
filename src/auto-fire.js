@@ -7,11 +7,17 @@ export function autoFireIntent(game, origin, direction, { enabled = true, inputA
   if (!gun) return null;
   if (gun.mag <= 0 && gun.reserve <= 0 && game.time >= game.infiniteUntil) return null;
 
-  // First test the inexpensive enemy volumes. Empty aim never traces world
-  // geometry, and a converted ally in front cannot be acquired through.
+  // First test the inexpensive enemy volumes. Survival's empty aim never
+  // traces world geometry. The gallery also has three physical lane plates;
+  // acquire one only before the nearest body, including a converted ally.
   const hit = game.director.raycast(origin, direction, 120, true)[0];
+  const world = game.director.world;
+  if (game.gallery) {
+    const plate = world.hitTarget?.(origin, direction, hit?.distance ?? 120);
+    if (plate && (!hit || plate.distance < hit.distance)) return plate;
+  }
   if (!hit?.enemy.alive || game.time < (hit.enemy.convertedUntil || 0)) return null;
-  const wall = game.director.world.raycastDistance?.(origin, direction, hit.distance) ?? hit.distance;
+  const wall = world.raycastDistance?.(origin, direction, hit.distance) ?? hit.distance;
   return wall < hit.distance ? null : hit;
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { residentStyle } from './resident-roster.js';
 
 const fits=new WeakMap();
 const clamp=THREE.MathUtils.clamp;
@@ -9,8 +10,10 @@ const box=new THREE.Box3(), point=vec(), hit=vec(), end=vec(), center=vec(), axi
 function fitTemplate(rig,species){
   const mesh=rig.mesh,bones=mesh.skeleton.bones,geometry=mesh.geometry;
   const positions=geometry.getAttribute('position'),indices=geometry.getAttribute('skinIndex');
-  const bounds=bones.map(()=>new THREE.Box3());
-  for(let i=0;i<positions.count;i++)bounds[indices.getX(i)].expandByPoint(point.fromBufferAttribute(positions,i));
+  // Mutation growths share the core joints for drawing. They do not enlarge
+  // the body's damage regions: native DressCreature fits only the base body.
+  const bounds=rig.anatomyBounds || bones.map(()=>new THREE.Box3());
+  if(!rig.anatomyBounds)for(let i=0;i<positions.count;i++)bounds[indices.getX(i)].expandByPoint(point.fromBufferAttribute(positions,i));
   const rest=new Map(),origins=bones.map(bone=>{
     const p=bone.position.clone().add(rest.get(bone.parent)||vec());rest.set(bone,p);return p;
   });
@@ -21,6 +24,24 @@ function fitTemplate(rig,species){
   const regions=[];
   const volume=(i,region,offset,half)=>regions.push({i,region,offset,half});
   const capsule=(i,region,offset,radius,height)=>regions.push({i,region,offset,radius,height});
+  if(rig.creature>=180){
+    // The original four venues' uniforms retain BuildHitShapes. Their
+    // clothing is captured into the bank, but is not a new bestiary anatomy.
+    const style=residentStyle(rig.creature),heavy=style===1||style===4,lean=style===5;
+    capsule(2,'head',vec(0,.127,0),.101,.13);
+    for(const [arm,leg,side] of [[3,9,'left'],[6,12,'right']]){
+      capsule(arm,side+'Arm',vec(0,-.13,0),.068,.163);
+      capsule(arm+1,side+'Arm',vec(0,-.12,0),.053,.133);
+      capsule(arm+2,side+'Arm',vec(0,-.059,.02),.0405,.068);
+      capsule(leg,side+'Leg',vec(0,-.191,0),.086,.216);
+      capsule(leg+1,side+'Leg',vec(0,-.162,0),.072,.19);
+      volume(leg+2,side+'Leg',vec(0,.006,.04),vec(.064,.051,.127));
+    }
+    volume(1,'torso',vec(0,.361,0),vec(lean?.168:.1905,.135,heavy?.149:lean?.1085:.124));
+    volume(1,'torso',vec(0,.125,heavy?.03:.0025),vec(heavy?.196:lean?.1245:.157,.128,heavy?.161:lean?.087:.119));
+    volume(0,'torso',vec(0,.02,0),vec(.163,.078,.111));
+    return {regions,crown};
+  }
   for(let i=0;i<15;i++){
     if(bounds[i].isEmpty())continue;
     const bound=bounds[i],size=bound.getSize(vec()).multiplyScalar(.5),c=bound.getCenter(vec());

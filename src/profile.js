@@ -1,4 +1,5 @@
 import { savedLayout } from './layout-book.js';
+import { galleryState, canExhibit } from './gallery-state.js';
 import { WEAPONS, CASES, RARITIES } from './data.js';
 
 // Cosmetic RNG deliberately never consumes the seeded match generator.
@@ -15,7 +16,7 @@ export function rollItem(caseIndex,rng=cosmeticRandom) {
 }
 export const itemName = item => item.award || CASES[item.caseIndex]?.finishes?.[item.rarity] || 'Field finish';
 const KEY='last-vacancy-web-profile-1';
-const fresh=()=>({version:1,xp:0,kills:0,heads:0,bestWave:0,runs:0,cases:Array(9).fill(0),items:[],equipped:{},mastery:{},history:[],savedLayouts:[],venueBests:{},finalized:[],achievements:[],pendingReveal:null,dust:0,checkpoint:null,settings:{venue:'TerminalZero',size:1,autoFire:true,waveDrafts:false,chaseSpeed:1.3,sights:{},sensitivity:1,sound:.65,music:.2,quality:'auto',fov:86,hq:'amber'}});
+const fresh=()=>({version:1,xp:0,prestige:0,kills:0,heads:0,bestWave:0,runs:0,cases:Array(9).fill(0),items:[],equipped:{},mastery:{},history:[],savedLayouts:[],venueBests:{},finalized:[],achievements:[],pendingReveal:null,dust:0,checkpoint:null,settings:{venue:'TerminalZero',size:1,autoFire:true,waveDrafts:false,chaseSpeed:1.3,sights:{},sensitivity:1,sound:.65,music:.2,quality:'auto',fov:86,hq:'amber'}});
 function normalize(raw) {
  if(!raw||raw.version!==1||!Array.isArray(raw.items)||!Array.isArray(raw.cases)) throw Error('This is not a Last Vacancy browser save.');
  const p={...fresh(),...raw,settings:{...fresh().settings,...raw.settings}};
@@ -27,6 +28,7 @@ function normalize(raw) {
   try{return [savedLayout(item,item.name)];}catch{return [];}
  });
  for(const k of ['xp','kills','heads','bestWave','runs','dust'])p[k]=Math.max(0,Math.min(1e12,Number(p[k])||0));
+ const prestige=Number(p.prestige);p.prestige=Number.isFinite(prestige)?Math.max(0,Math.min(2147483647,Math.floor(prestige))):0;
  p.items=p.items.filter(i=>i&&typeof i.id==='string'&&Number.isInteger(i.rarity)&&i.rarity>=0&&i.rarity<6&&Number.isInteger(i.caseIndex)&&i.caseIndex>=0&&i.caseIndex<9&&(i.weaponId==='Knife'||WEAPONS.some(w=>w.id===i.weaponId))).slice(0,20000).map(i=>({...i,wear:Math.min(1,Math.max(0,Number(i.wear)||0)),shape:Math.min(5,Math.max(0,Math.floor(Number(i.shape)||0))),pattern:Math.min(999999,Math.max(1,Math.floor(Number(i.pattern)||1))),favorite:!!i.favorite}));
  p.cases=Array.from({length:9},(_,i)=>Math.min(1000000,Math.max(0,Math.floor(Number(p.cases[i])||0))));
  p.history=Array.isArray(p.history)?p.history.slice(0,200):[];p.finalized=Array.isArray(p.finalized)?p.finalized.slice(-500):[];
@@ -42,11 +44,12 @@ function normalize(raw) {
  p.venueBests=bests;
  p.achievements=Array.isArray(p.achievements)?p.achievements:[];p.mastery=p.mastery&&typeof p.mastery==='object'?p.mastery:{};
  p.equipped=Object.fromEntries(Object.entries(p.equipped||{}).filter(([w,id])=>p.items.some(i=>i.id===id&&i.weaponId===w)));
+ p.gallery=galleryState(p.gallery,p.items);
  if(!p.items.some(i=>i.id===p.pendingReveal))p.pendingReveal=null;
  return p;
 }
 export class ProfileStore {
- constructor(storage=globalThis.localStorage){this.storage=storage;this.error=null;this.rawSave=null;this.data=fresh();try{this.rawSave=storage?.getItem(KEY);if(this.rawSave)this.data=normalize(JSON.parse(this.rawSave));this.rawSave=null;}catch(e){this.error=e.message;}}
+ constructor(storage=globalThis.localStorage){this.storage=storage;this.error=null;this.rawSave=null;this.data=fresh();this.data.gallery=galleryState();try{this.rawSave=storage?.getItem(KEY);if(this.rawSave)this.data=normalize(JSON.parse(this.rawSave));this.rawSave=null;}catch(e){this.error=e.message;}}
  commit(fn){
   if(this.error)throw Error(this.rawSave?'The existing save is unreadable. Export a backup from Settings, then import a valid browser save.':'The existing save could not be read. Reload to retry storage access before saving, or import a valid browser save.');
   // Profiles are JSON on disk. Older headset browsers can use that same
@@ -64,6 +67,27 @@ export class ProfileStore {
   return layout;
  });}
  settings(patch){this.commit(p=>Object.assign(p.settings,patch));}
+ prestige(){return this.commit(p=>{
+  if(level(p.xp)<100)throw Error('Reach level 100 before earning a prestige.');
+  // MotelCareer.cpp's explicit Locker action keeps XP overflow and grants
+  // no case, item or achievement. All other career progress stays intact.
+  p.prestige++;p.xp-=threshold(100);
+  return {prestige:p.prestige,level:level(p.xp),xp:p.xp};
+ });}
+ display(slot,patch){
+  if(!Number.isInteger(slot)||slot<0||slot>2)throw Error('Choose one of the three gallery stands.');
+  this.commit(p=>{
+   p.gallery=galleryState(p.gallery,p.items);
+   if(patch.style!==undefined){
+    if(!canExhibit(p,patch.style))throw Error('This display award has not been earned yet.');
+    p.gallery.stands[slot]=patch.style;
+   }
+   if(patch.itemId!==undefined){
+    if(patch.itemId&&!p.items.some(item=>item.id===patch.itemId))throw Error('That finish is not in your collection.');
+    p.gallery.items[slot]=patch.itemId;
+   }
+  });
+ }
  equipped(weaponId){return this.data.items.find(i=>i.id===this.data.equipped[weaponId])||null;}
  equip(id){this.commit(p=>{const item=p.items.find(i=>i.id===id);if(item)p.equipped[item.weaponId]=id;});}
  favorite(id){this.commit(p=>{const i=p.items.find(i=>i.id===id);if(i)i.favorite=!i.favorite;});}
@@ -86,7 +110,7 @@ export class ProfileStore {
  });}
  openCase(caseIndex){if(!Number.isInteger(caseIndex)||!CASES[caseIndex])throw Error('Unknown cosmetic case.');return this.commit(p=>{if(p.pendingReveal){const pending=p.items.find(i=>i.id===p.pendingReveal);if(pending)return pending;p.pendingReveal=null;}if(!p.cases[caseIndex])throw Error('Earn this case by finishing a survival run.');const item=rollItem(caseIndex);p.cases[caseIndex]--;p.items.push(item);p.pendingReveal=item.id;return item;});}
  revealDone(){this.commit(p=>p.pendingReveal=null);}
- salvage(id){this.commit(p=>{const item=p.items.find(i=>i.id===id);if(!item)return;if(p.equipped[item.weaponId]===id)delete p.equipped[item.weaponId];if(p.pendingReveal===id)p.pendingReveal=null;p.items=p.items.filter(i=>i.id!==id);p.dust+=5*(item.rarity+1);});}
+ salvage(id){this.commit(p=>{const item=p.items.find(i=>i.id===id);if(!item)return;if(p.equipped[item.weaponId]===id)delete p.equipped[item.weaponId];if(p.pendingReveal===id)p.pendingReveal=null;p.items=p.items.filter(i=>i.id!==id);p.gallery=galleryState(p.gallery,p.items);p.dust+=5*(item.rarity+1);});}
  craftCase(ci){if(!Number.isInteger(ci)||!CASES[ci])throw Error('Unknown cosmetic case.');this.commit(p=>{if(p.dust<100)throw Error('100 cosmetic scraps required.');p.dust-=100;p.cases[ci]++;});}
  import(text){const p=normalize(JSON.parse(text));this.storage.setItem(KEY,JSON.stringify(p));this.data=p;this.error=null;this.rawSave=null;}
  export(){if(this.error&&!this.rawSave)throw Error('The browser did not allow the existing save to be read. Reload to retry storage access before exporting a backup.');return this.rawSave||JSON.stringify(this.data,null,2);}

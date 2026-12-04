@@ -4,6 +4,27 @@ Original Last Vacancy game data and art supplied by its creator.
 This browser port converts original weapon FBX files to glTF, original textures to browser formats, and original mastered recordings to MP3. No new music or sound synthesis.
 
 
+LAST VACANCY — PC v0.39 GALLERY ART
+
+The Ordnance Gallery, Ballistics Annex and Pursuit Court are browser adaptations
+of the creator's MotelGallery and MotelGalleryTargets source. The gallery's
+armillary, regatta cup, watch lamp and service clock use the original
+SM_Armillary.fbx, SM_RegattaCup.fbx, SM_WatchLamp.fbx and SM_ServiceClock.fbx.
+HarbourDial.png and LaneRegistry.png are the unchanged source gallery prints.
+
+Source: jyuruki/Last-Vacancy-PC, commit
+d46861c557ef88723b915b6ad84b325d40f01f7f (PC v0.39.0),
+work/MotelNight/ArtSource/Gallery.
+https://github.com/jyuruki/Last-Vacancy-PC/tree/d46861c557ef88723b915b6ad84b325d40f01f7f/work/MotelNight/ArtSource/Gallery
+
+scripts/export-gallery.py converts the four FBXs to browser GLB without
+simplifying their geometry. It combines meshes as the PC import does, retains
+the material slots and applies the linear gallery palette from MotelGallery.cpp.
+public/assets/gallery/source.json records source identities, converted model
+hashes and bounds. These assets retain their original ownership and terms;
+this browser conversion grants no additional rights.
+
+
 LAST VACANCY — ARSENAL ART
 
 Ultimate Guns Pack by Quaternius, released under Creative Commons CC0 1.0.
