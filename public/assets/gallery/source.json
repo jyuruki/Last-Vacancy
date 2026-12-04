@@ -1,0 +1,72 @@
+{
+  "repository": "jyuruki/Last-Vacancy-PC",
+  "commit": "d46861c557ef88723b915b6ad84b325d40f01f7f",
+  "coordinates": "Y-up metres; original (x, y, z) maps to (x, z, -y)",
+  "materialSource": "MotelGallery.cpp Gallery surface palette",
+  "models": {
+    "SM_Armillary": {
+      "sourceSha": "14a2bf6a8444950e7afc801d0907178fef804ee5",
+      "sha256": "92d6e487ae6e86bc91a930ac47741476f2dfc650a87453e8154e3f199b99c9ab",
+      "minimum": [
+        -0.14999999105930328,
+        0.0,
+        -0.1513238251209259
+      ],
+      "maximum": [
+        0.14999999105930328,
+        0.5231513381004333,
+        0.1513238251209259
+      ]
+    },
+    "SM_RegattaCup": {
+      "sourceSha": "1744425f49c45f3742d31c7fed686629a5aff26e",
+      "sha256": "74cb6ebfaaa1ba03c87b808d80bcf6eeefd55ee397e5898d43a10d4c1286e47f",
+      "minimum": [
+        -0.2329999804496765,
+        0.0,
+        -0.1670750081539154
+      ],
+      "maximum": [
+        0.2329999804496765,
+        0.4041818380355835,
+        0.1670750081539154
+      ]
+    },
+    "SM_ServiceClock": {
+      "sourceSha": "338ef67e4a39a3cf2e3259c8f3719e179d893707",
+      "sha256": "19774dda3f4b83e9c1ed64322d1f81ef48e534b9f2cdf2987ce6d572042fde20",
+      "minimum": [
+        -0.23999999463558197,
+        0.0,
+        -0.23999999463558197
+      ],
+      "maximum": [
+        0.23999999463558197,
+        0.058000002056360245,
+        0.23999999463558197
+      ]
+    },
+    "SM_WatchLamp": {
+      "sourceSha": "8c19b6415655363795bb63df897bd595f11f1ed3",
+      "sha256": "899b8d2a4c4fd955387e93bf8fc9665323c6f63821cdb96b31a579cc31b36577",
+      "minimum": [
+        -0.14999999105930328,
+        0.0,
+        -0.14999999105930328
+      ],
+      "maximum": [
+        0.14999999105930328,
+        0.44999998807907104,
+        0.14999999105930328
+      ]
+    }
+  },
+  "textures": {
+    "HarbourDial": {
+      "sourceSha": "d2ece82522c1875c6e80d5f921cce478f119ba54"
+    },
+    "LaneRegistry": {
+      "sourceSha": "a6462e19044b65e1c58e87709c2e12cc2552a120"
+    }
+  }
+}

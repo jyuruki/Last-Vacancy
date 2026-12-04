@@ -363,6 +363,47 @@ test('both expanding Cantor waves can be jumped and a clean dodge exposes the bo
   assert.ok(e.exposedUntil>d.time);assert.equal(BOSS_ATTACKS[e.species].damage,19);
 });
 
+test('Cantor waves follow nearby stair treads without hitting a jumping visitor or another floor',t=>{
+  for(const [height,floor,expected] of [[.6,.6,2],[1.1,.6,0],[2.8,2.8,0]]){
+    let hits=0;
+    const {director:d,player:p}=fixture({venue:'Nature',canMove:()=>true,groundY:x=>x>1?floor:0},{onPlayerHit:()=>hits++});
+    t.after(()=>d.dispose());
+    const e=d.spawn('boss',v(),{wave:11,species:2});e.wakeUntil=0;e.nextBossAction=0;
+    p.position.set(2,height,0);d.update(.02,.02,p);steps(d,p,.02,4.28);
+    assert.equal(hits,expected,`feet ${height}, local tread ${floor}`);
+  }
+});
+
+test('Brakeman charge damage follows the blocked body and an active cast keeps its clock through ordinary stagger',t=>{
+  let hits=0;
+  // A narrow opening admits the visibility ray, but not the large practice body.
+  const {director:d,player:p}=fixture({venue:'Motel',canMove:(x,z,y,r=.28)=>r<.4||x<1},{onPlayerHit:()=>hits++});
+  t.after(()=>d.dispose());
+  const e=d.spawn('boss',v(),{wave:18,species:1,practice:true});
+  p.position.set(3,0,0);d.update(.02,.02,p);assert.equal(e.position.length(),0);
+  d.update(.02,1.3,p);assert.equal(e.bossAction.kind,1);
+  d.stun(e,20);steps(d,p,1.3,3.9);
+  assert.equal(hits,0);assert.equal(e.bossAction,null);assert.ok(e.position.x<1);
+  assert.ok(e.exposedUntil>d.time,'the fully dodged charge still grants its recovery opening');
+});
+
+test('gallery residents patrol their court, pursue visitors inside it and cannot be launched across its threshold',t=>{
+  const hits=[],kills=[],drops=[];
+  const {director:d,player:p}=fixture({}, {onPlayerHit:n=>hits.push(n),onKill:(e,ctx)=>kills.push(ctx),onDrop:drop=>drops.push(drop)});
+  t.after(()=>d.dispose());
+  const bounds=new THREE.Box3(v(-4,0,-4),v(4,3,4));
+  const e=d.spawn('normal',v(),{practice:true,wave:50,residentId:187,patrolBounds:bounds});
+  assert.equal(e.traits.size,0);assert.notEqual(e.patrolBounds,bounds);
+  p.position.set(-10,0,0);d.random=()=>.8;steps(d,p,0,3);
+  assert.ok(e.position.distanceTo(v())>.5);assert.equal(hits.length,0);
+  p.position.set(0,0,0);steps(d,p,3,9);assert.ok(hits.length>0);
+  d.launch(e,v(100,3,0));steps(d,p,9,9.4);
+  assert.ok(e.position.x+e.radius<=bounds.max.x);
+  d.damage(e,100000,{weaponId:'Pistol'});
+  assert.equal(kills[0].practice,true);assert.equal(drops.length,0);
+  d.remove(e);assert.ok(!d.enemies.includes(e));assert.equal(e.group.parent,null);
+});
+
 test('mirror followers use a clear landing, respect the player exclusion radius, and expire after eight seconds', t => {
   const left = { id: 0, opened: true }, right = { id: 1, opened: true };
   const route = { source: { roomId: 0, pos: v(-5, 0, 0) }, destination: { roomId: 1, pos: v(5, 0, 0), stationPosition: v(5, 0, -1), forward: v(0, 0, 1) }, usedAt: 0, nextFollowerAt: 1.45 };

@@ -47,11 +47,15 @@ test('the train nose moves along its lane and jump clearance applies only to low
 });
 
 test('the hall keeps the player inside the chamber and bullets stop at its walls',()=>{
-  const scene=new THREE.Scene(),hall=new ProvingHall(scene,{venue:'Nature',seed:1});
+  const scene=new THREE.Scene(),fog=new THREE.FogExp2(0x223344,.04),background=new THREE.Color(0x123456);
+  scene.fog=fog;scene.background=background;
+  const hall=new ProvingHall(scene,{venue:'Nature',seed:1});
+  assert.equal(scene.fog,null);assert.notEqual(scene.background,background);
   assert.equal(hall.canMove(11.9,0,0,.3),false);assert.equal(hall.canMove(0,0,5,.3,1.8),false);
   assert.equal(hall.raycastDistance(new THREE.Vector3(0,1.6,0),new THREE.Vector3(1,0,0),100),12);
   assert.equal(hall.roomAt(hall.spawn).address,'The Proving Hall');
   assert.ok(hall.interactables.some(i=>i.type==='practice-console'));hall.dispose();
+  assert.equal(scene.fog,fog);assert.equal(scene.background,background);
 });
 
 test('low boss waves follow nearby stair treads without reaching another storey',()=>{

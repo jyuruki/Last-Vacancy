@@ -4,6 +4,8 @@ const HEIGHT=6.1;
 export class ProvingHall {
   constructor(scene,{venue,seed}) {
     this.scene=scene;this.seed=seed;this.venue=venue;this.layout={version:2};
+    this.previousBackground=scene.background;this.previousFog=scene.fog;
+    scene.background=new THREE.Color(0x101b1d);scene.fog=null;
     this.spawn=new THREE.Vector3(0,0,.22);this.bossSpawn=new THREE.Vector3(0,0,-7.16);
     this.spawnYaw=0;this.doors=[];this.spawnPoints=[];
     this.bounds=new THREE.Box3(new THREE.Vector3(-12,0,-11.5),new THREE.Vector3(12,HEIGHT,11.5));
@@ -57,6 +59,7 @@ export class ProvingHall {
   update(){}
   dispose(){
     this.scene.remove(this.group);
+    this.scene.background=this.previousBackground;this.scene.fog=this.previousFog;
     const geo=new Set(),mats=new Set();
     this.group.traverse(o=>{if(o.geometry)geo.add(o.geometry);if(o.material)mats.add(o.material);if(o.isInstancedMesh)o.dispose();});
     for(const g of geo)g.dispose();for(const m of mats)m.dispose();

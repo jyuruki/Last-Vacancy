@@ -1,6 +1,6 @@
 # Last Vacancy — Browser Port
 
-A single-player browser adaptation of the creator’s **Last Vacancy PC v0.39.0**, with its own **0.29.0** release number. Last Vacancy is a procedurally generated zombie survival game. The browser game uses Three.js, Vite, the original procedural map builders compiled to WebAssembly, and browser ports of the later PC gameplay and map additions. Playing does not require Unreal or a Windows streaming host.
+A single-player browser adaptation of the creator’s **Last Vacancy PC v0.39.0**, with its own **0.29.1** release number. Last Vacancy is a procedurally generated zombie survival game. The browser game uses Three.js, Vite, the original procedural map builders compiled to WebAssembly, and browser ports of the later PC gameplay and map additions. Playing does not require Unreal or a Windows streaming host.
 
 The reference is [`jyuruki/Last-Vacancy-PC@d46861c`](https://github.com/jyuruki/Last-Vacancy-PC/tree/d46861c557ef88723b915b6ad84b325d40f01f7f). This repository remains the separate phone, desktop-browser and WebXR edition. Its touch controls, screen auto-fire, trigger-only VR firing, headset interfaces, iPhone Home Screen support and existing browser saves are retained.
 
@@ -12,11 +12,11 @@ This repository contains the editable browser source and runtime assets. See [PO
 
 Choose a location, map size and seed, then select **Check in**. Touch controls appear on touch devices. Landscape orientation gives the view and controls more room. The first interaction enables browser audio.
 
-**On phone and desktop, point the crosshair at a zombie to fire automatically.** Auto-fire uses the equipped weapon’s ordinary ammunition, firing rate and reload behavior. It requires a living target within range and a clear shot; a zombie behind a wall does not trigger it. Manual firing remains available, and **Settings → Auto-fire** can turn automatic shooting off. Auto-fire stops when the game is paused or backgrounded.
+**On phone and desktop, point the crosshair at a zombie to fire automatically.** Auto-fire uses the equipped weapon’s ordinary ammunition, firing rate and reload behavior. It requires a living target within range and a clear shot; a zombie behind a wall does not trigger it. In the shooting range, it also acquires the three moving target plates when they are visible. Manual firing remains available, and **Settings → Auto-fire** can turn automatic shooting off. Auto-fire stops when the game is paused or backgrounded.
 
 ### VR headset
 
-Open the game directly in a WebXR headset browser over HTTPS. Choose **Enter VR** in the lobby, then point at **Check in** and squeeze a trigger. You can also choose a venue, size and seed, visit your collection, or open the shooting range from inside the headset. **Play in VR** on a screen without immersive support opens connection instructions.
+Open the game directly in a WebXR headset browser over HTTPS. Choose **Enter VR** in the lobby, then point at **Check in** and squeeze a trigger. You can also choose a venue, size and seed, visit your collection, walk through Headquarters or open the shooting range from inside the headset. **Play in VR** on a screen without immersive support opens connection instructions.
 
 | Quest-style controller | Action |
 | --- | --- |
@@ -48,7 +48,7 @@ A connection is needed to open the game and load its art and sound. **Offline pl
 | Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
 | Move / look | WASD / mouse | Left stick / drag the right side |
-| Auto-fire | Keep the crosshair on a visible zombie | Keep the crosshair on a visible zombie |
+| Auto-fire | Keep the crosshair on a visible zombie or range plate | Keep the crosshair on a visible zombie or range plate |
 | Manual fire / aim | Left / right mouse button | Tap the look area with auto-fire off / AIM toggle |
 | Sprint | Shift | SPRINT toggle; full forward stick also sprints |
 | Crouch / jump | Left Ctrl / Space | JUMP; crouch is keyboard-only |
@@ -67,7 +67,18 @@ Standard gamepads use the sticks for movement/look, triggers for aim/fire, A for
 - All 24 original weapon definitions and converted weapon models, weapon evolution branches, quests, in-run pacts, pickups, normal and special zombies, mutations and boss encounters.
 - Original map builders for walls, floors, interiors, scenery and navigation, with browser collision adapters. Motel walls are included in the captured geometry used for both drawing and collision.
 - Cosmetic progression, mastery, cases, inventory, item inspection, favorites, equipment, scrap recycling, career history and save backup/import.
-- A firing range that awards no progression, a collection dashboard, keyboard/mouse controls, touch controls and standard gamepad input.
+- Walkable Headquarters and a firing range that awards no progression, the collection dashboard, keyboard/mouse controls, touch controls and standard gamepad input.
+
+### Headquarters and practice in browser 0.29.1
+
+From **Headquarters**, choose **Walk through Headquarters** to enter the authored Ordnance Gallery. **Visit the shooting range** opens the same connected practice space from its range entrance. The existing dashboard remains available for quick collection and career management on a phone.
+
+- **Three connected rooms:** the Ordnance Gallery, Ballistics Annex and Pursuit Court retain the PC layout, 24 weapon stations, three swinging target plates, five stationary specimens and six specimens that patrol the court. Practice protects the player and earns no XP, mastery, cases or career rewards. Boss practice remains available in the separate Proving Hall.
+- **Personal displays:** the Curator selects Amber, Cool or Red lighting and configures three stands with earned trophies and collected weapon or knife finishes. The gallery includes the source armillary, cup, lantern and service clock, both original framed prints, case storage and career plaques. The complete 2,330-model library added in 0.29.0 remains available for browsing and temporary exhibits.
+- **Explicit prestige:** at level 100, **Career → Begin a prestige** offers a confirmation before advancing prestige. It subtracts the level-100 XP requirement, retains overflow XP and carries forward the collection, mastery, records, saved layouts and settings. Prestige unlocks the cosmetic cup and grants no combat advantage.
+- **Creature and boss refinements:** creature poses and appendages follow their source motion rules; resident clothing and mutation growths retain the appropriate body hit regions. Generic stagger no longer cancels an attack already being cast, and the Other checks that its reflection destination is clear before moving there.
+
+Touch auto-fire also works on the gallery plates. VR continues to use the right trigger for firing and the controller-mounted magnified scope. Gallery menus, loadout changes and model displays preserve pause and headset-interruption handling. See [PORT_COVERAGE.md](PORT_COVERAGE.md) for source correspondence and [VALIDATION.md](VALIDATION.md) for recorded checks and hardware limits.
 
 ### PC v39 additions in browser 0.29.0
 
@@ -86,9 +97,9 @@ Permanent progression is cosmetic. Account XP, mastery, inventory rarity, finish
 
 The original C++ map builders run in WebAssembly; later metro and scenery additions are adapted in JavaScript, alongside rendering, movement, combat, menus and saving. **Complete Unreal/browser 1:1 equivalence is not certified.** Browser materials, lighting, effects, collision tolerances and some ambient animation differ. Matching the same numeric seed against the Windows executable is not yet certified. The detailed feature matrix and adaptation notes are in [PORT_COVERAGE.md](PORT_COVERAGE.md).
 
-Physical iPhone/Safari testing remains outstanding. A desktop viewport set to phone dimensions does not establish real-device performance, multitouch behavior or memory limits. Start with **Compact** and **Auto** graphics on a phone. Dense Nature maps retain their source geometry and can require substantially more memory than indoor locations; larger Nature sizes have not been qualified for iPhone.
+Physical iPhone/Safari and Quest 3 testing remains outstanding for this follow-up. A desktop viewport set to phone dimensions does not establish real-device performance, multitouch behavior, headset comfort or memory limits. Start with **Compact** and **Auto** graphics on a phone. Dense Nature maps retain their source geometry and can require substantially more memory than indoor locations; larger Nature sizes have not been qualified for iPhone.
 
-Automated tests exercise the browser rules, original generator fixtures, collision, world geometry, enemies, input and cosmetic saves. They do not run the original Unreal executable or replace a rendered playthrough on a real device. The review browser has WebGL disabled, so its UI checks cannot verify a complete rendered 3D survival run. Headless integration checks execute the actual mode-start code, native generators, collision and actor setup, but do not measure graphics or headset performance.
+Automated tests exercise the browser rules, original generator fixtures, collision, world geometry, enemies, input and cosmetic saves. Desktop smoke checks with software WebGL also exercise the seven compact venues, the gallery and Conductor practice. These checks do not run the original Unreal executable or establish sustained phone or headset performance. Headless integration checks execute the actual mode-start code, native generators, collision and actor setup; current results and device-testing limits are recorded in [VALIDATION.md](VALIDATION.md).
 
 ## Develop and build
 
@@ -137,5 +148,7 @@ The pinned compiler runs in Node/WebAssembly and is a development dependency. Th
 ## Source and assets
 
 `src/` contains the game, renderer and browser adapters; `tests/` contains regression checks; `scripts/native-port/` contains the original procedural source and compatibility layer. `public/assets/` contains converted models, textures, audio and the compiled generator. Runtime asset paths resolve through `src/assets-manifest.js` against the hosting base path.
+
+The gallery's four GLBs are converted from the pinned PC project's `ArtSource/Gallery` FBXs; `HarbourDial.png` and `LaneRegistry.png` retain their original bytes. [scripts/export-gallery.py](scripts/export-gallery.py) reproduces the conversion with Blender and the original source tree inventory. [public/assets/gallery/source.json](public/assets/gallery/source.json) records source identities, converted model hashes and bounds. The converter preserves the authored geometry and material slots, with gallery surface colours taken from `MotelGallery.cpp`.
 
 Converted runtime assets are included, so the original handoff is not required to build or play. Re-running asset conversion requires the creator’s handoff plus Blender, FFmpeg and Pillow; `LAST_VACANCY_SOURCE` can point conversion helpers at that directory. Existing assets retain their ownership and license terms. This repository grants no additional rights to third-party models or recordings. See [public/CREDITS.txt](public/CREDITS.txt) and [public/THIRD_PARTY_NOTICES.txt](public/THIRD_PARTY_NOTICES.txt).

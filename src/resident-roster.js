@@ -5,6 +5,10 @@ const casts = {
   Inbetween: [4, 0, 15], Vertigo: [5, 0, 15], TerminalZero: [6, 0, 15]
 };
 
+// MotelResidents::Get maps each legacy uniform to its authored body build.
+const uniformStyles=[0,1,2,3,4,5,6,7,1,5,2,4,2,3,7,3,4,2,0,3,6,5,1,7,2,4,7,2,1,0,6,2,3,5,6,4,7,6,3,3,1,6,5,6];
+export function residentStyle(id){return id>=180?(uniformStyles[id-180]??0):id%8;}
+
 export function localBody(venue, slot) {
   const district = casts[venue][0];
   return slot < 10 ? 32 + 10 * district + slot : 128 + 5 * district + slot - 10;

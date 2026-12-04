@@ -1,28 +1,42 @@
-# Browser build validation — 0.29.0
+# Browser build validation — 0.29.1
 
-## PC v39 integration, December 4, 2026
+## PC v39 gallery follow-up, December 4, 2026
 
-Reference: `jyuruki/Last-Vacancy-PC@d46861c557ef88723b915b6ad84b325d40f01f7f` (tag `v0.39.0`). Target: the separate `jyuruki/Last-Vacancy` browser/mobile/WebXR repository.
+Reference: `jyuruki/Last-Vacancy-PC@d46861c557ef88723b915b6ad84b325d40f01f7f` (tag `v0.39.0`). Target: the separate `jyuruki/Last-Vacancy` browser/mobile/WebXR repository. This follows published browser 0.29.0, merged in PR #10 as `d2a7525aeea3b6e2a6c2ae1c51ed80ea254fd7a8`.
 
-### Release checks
+### Automated release checks
 
-- Full regression suite: **256 passed, 0 failed, 0 skipped**.
-- Production builds: successful at the hosted root and `/Last-Vacancy/` GitHub Pages base.
-- All **2,330** library GLBs in **79** categories are present. Tests decompress every member, validate its GLB container and compare its exact Git blob hash with the pinned PC source. The prior two missing-catalog failures are resolved.
-- All **131** original PC bestiary records, including eight bosses and their clothing/appendages, match the shipped packages exactly. The **44** additional procedural uniform captures have their own recorded hashes/provenance.
-- Full main-session integration executes the actual startup callbacks, generator, collision and actors for all **seven** new venue captures, verifies clear spawns, checks disposal between runs, and launches legacy generator versions with recorded facility seeds.
-- Practice integration covers screen and immersive mode state, normal/enraged boss selection, active loadout retention, prevented-hit accounting, no career rewards, exhibit installation/disposal, and the tracking/session-loss pause guard. This is headless simulation; it is not a real headset session.
-- Existing metro checks cover boarding, walking through all **eight** coaches, terminal crossovers and alighting, including room-scale movement cases.
-- Final recovery checks reproduce and correct a train-rendering startup failure without `Array.prototype.at` and blocked v39 department-store stairways at seed `989863237`. Regression coverage checks stair passages and upper floors across all four map sizes while retaining legacy layouts.
-- Boss contact checks reproduce and correct Brakeman damage from an untraveled charge path, low-wave jump detection on raised/lowered stair treads, and the Fallen's blocked-dive two-centimetre fallback. The expected behavior is checked against pinned PC `MotelEncounter.cpp`.
-- Source-audit fixes have regressions for boss wrist/pelvis contacts, mutation ornaments leaving core damage regions unchanged, asymmetric tree root pivots, relic distance checks against giant bosses, Reserves ammunition grants, chase-speed physics and explicit active/spare optic preferences.
-- A bounded seven-venue scenery audit resolves **939** compact-map placement requests against the complete source catalog without a missing match.
+- Full regression suite: **278 passed, 0 failed, 0 skipped**.
+- Production builds succeed at the root and `/Last-Vacancy/` GitHub Pages base paths.
+- All **2,330** library GLBs in **79** categories remain present and byte-identical to their pinned PC Git blobs. All **131** original bestiary records match the shipped packages; **44** procedural uniform captures have separate provenance.
+- Six gallery tests cover source room dimensions, all stations and specimens, real `VRRig.moveRoomScale` movement through both connecting doors, standing capsule clearance, target traces/occlusion/swinging, exhibit replacement and resource ownership, original GLB parsing and placement, case collision and late asynchronous cleanup.
+- Auto-fire tests use real gallery geometry and plates. They exercise an ordinary shot hitting a plate, ammunition and swing feedback, walls, nearest-target ordering, converted allies, reload/melee/burst/cooldown gates, disabled/background input and unchanged survival targeting.
+- Actual main-session callbacks launch all seven survival venues, preserve legacy layout versions and facility seeds, and switch between the gallery and Proving Hall. Checks include eleven specimens, loadout retention, no career rewards, exhibit lifecycle and tracking/session-loss pause guards.
+- Optic integration tests use real `attachSight` and `WeaponScope` objects. Magnified → Reflex → Magnified releases the old lens, attaches the replacement to the current optic, retains both weapon preferences and preserves an active reload.
+- Profile checks cover old saves, explicit level-100 prestige, exact 3,999,600 XP consumption with overflow, unchanged collection/mastery/history/layouts/settings, no automatic prestige, persistence and failed-write rollback. Salvaging a displayed finish clears its gallery links atomically.
+- Creature checks cover legacy uniform hit volumes, core-only anatomical bounds, source float/scuttle/segment animation, stable bind poses, appendage culling bounds, active boss clocks during generic stun, valid mirror-swap destinations and practice patrol containment.
+- The published 0.29.0 regressions remain passing: eight-coach metro traversal, older-headset train construction, stacked shop stairs, traveled charge-path damage, low waves on stair treads, Fallen fallback, relic target centres, Reserves ammunition and chase-speed physics. The seven-venue source-scenery audit still resolves **939** placement requests with no missing catalog matches.
 
-### Browser and hardware limits
+### Rendered browser checks
 
-The current review browser displays the 0.29.0 lobby and successfully navigates the range and all eight boss selections, including switching weapon and enraged-phase choices. The completed model-library menu lists all 79 collections and successfully switches between recovered Waterfront models and all twelve Wonder relic models. It reports WebGL unavailable and shows the supported fallback when asked to enter a run. Consequently, **rendered gameplay, physical iPhone/Safari behavior and physical Quest 3 performance are not verified by this release check**. The automated scene, collision and controller tests do not establish sustained frame rate, thermals or memory limits.
+Chromium with WebGL2 and software rendering launched the actual game, rather than a static menu-only fallback. The check used test-only access to the live game state for reproducible positions and venue selection; pointer-lock acquisition was suppressed in the harness to avoid synthetic headless mouse movement. No test hooks are shipped in production.
 
-No original Unreal executable was run or rebuilt. Complete native rendering/physics parity and matching Windows seed output are not certified. GitHub Pages publication must be confirmed by the deployed workflow; a local build alone does not establish a live version.
+- The Headquarters menu opens the three-room gallery with original artwork, all **24** weapon stations, **3** lane plates and **11** specimen actors.
+- Curator lighting and stand selections persist. The gallery map has the correct title and room labels.
+- Default screen auto-fire hits a hanging plate and consumes ammunition; protected practice stays at full health.
+- The boss menu launches the enraged Conductor with the selected Railstorm; Return to firing range retains that weapon.
+- Career disables prestige below level 100. At the threshold, cancellation preserves XP, while explicit confirmation increments prestige once and retains excess XP.
+- All seven Compact survival venues start and render with no load failure. This is startup coverage, not an extended playthrough of every seed or encounter.
+- A landscape touch-emulated browser lists all **79** model collections, loads and rotates a recovered Waterfront model, installs it on the Gallery exhibit stand, and displays the touch controls. Disabling screen auto-fire persists in the browser save. This is Chromium touch emulation, not an iPhone/Safari hardware test.
+- **Zero JavaScript errors** occurred during these checks.
+
+Separate interaction checks exercise the real selection and prompt functions against every gallery station: **33/33** controls are reachable by the touch contextual button and **33/33** by the headset controller A prompt. A browser check with the actual `UI`, `ProfileStore` and `VRPanel` confirms that the four Curator selectors, locked awards, Clear and Walk actions, and Cases/Career return paths work. These are simulated controller/menu checks, not a physical headset session.
+
+### Hardware and publication limits
+
+Physical iPhone/Safari and Quest 3 performance, thermals, sustained frame rate, memory use and controller feel remain unmeasured. Software rendering and touch emulation cannot establish those properties. No Unreal executable was rebuilt or run; exact Unreal rendering/physics, native networking, Windows seed identity and Windows save interchange are outside verified parity.
+
+Publication is recorded by the follow-up pull request and its GitHub Pages Actions run. A local build alone does not establish that browser 0.29.1 is live. The deployed game is `https://jyuruki.github.io/Last-Vacancy/`.
 
 ### Historical checks
 

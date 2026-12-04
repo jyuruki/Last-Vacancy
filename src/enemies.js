@@ -4,7 +4,7 @@ import { authoredHitRig, authoredRayHit } from './authored-hit-regions.js';
 import { tickDuel } from './duel-director.js';
 import { poseDuel, restoreDuelPose } from './duel-pose.js';
 import { orientWidow } from './duel-travel.js';
-import { ResidentRoster } from './resident-roster.js';
+import { ResidentRoster, residentStyle } from './resident-roster.js';
 import { createZombie } from './models.js';
 import { StalkerCrawl } from './stalker-crawl.js';
 import { NativeZiplineRide, canBoardZipline, ziplineConnected } from './zipline.js';
@@ -177,10 +177,11 @@ export class EnemyDirector {
     this.visibleSpawn = false;
     const ordinal = options.ordinal ?? this.ordinal;
     const wave = options.wave ?? Math.max(1, this.wave);
-    const style = (this.serial * 7 + this.seed) % 9;
+    let style = (this.serial * 7 + this.seed) % 9;
     const species = type === 'boss' ? (options.practice ? THREE.MathUtils.clamp(Math.floor(options.species || 1), 1, 8) : this._bossSpecies(options.species ?? this.scheduledBoss ?? 1)) : 0;
-    const traits = new Set(options.mutations || this._rollMutations(wave, type, ordinal));
-    const residentId = type === 'normal' && traits.size === 0 ? this.residents.draw(this.world.venue, !options.practice) : 0;
+    const traits = new Set(options.mutations || (options.practice?[]:this._rollMutations(wave, type, ordinal)));
+    const residentId = type === 'normal' && traits.size === 0 ? options.residentId??this.residents.draw(this.world.venue, !options.practice) : 0;
+    if(options.residentId!=null&&residentId)style=residentStyle(residentId);
     const rig = createZombie(type, (this.seed + this.serial * 137) >>> 0, { bossId: species, venue: this.world.venue, residentId, mutations: [...traits] });
     const group = rig.group || rig;
     const scale = type === 'boss' ? BOSS_ATTACKS[species].scale : 1;
@@ -210,6 +211,7 @@ export class EnemyDirector {
       castCount: 0, nextBossAction: this.time + (options.practice ? 1.3 : 3.5), bossAction: null, exposedUntil: 0,
       lastProgress: this.time, progressPoint: p.clone(), blockedSince: 0,
       practice: !!options.practice, stationary: !!options.stationary,
+      patrolBounds:options.practice?options.patrolBounds?.clone():null,nextPatrol:0,patrolGoal:p.clone(),
       lastContext: { weaponId: '' },
     };
     enemy.stridePhase = enemy.phase;
@@ -393,7 +395,7 @@ export class EnemyDirector {
     const steps = Math.max(1, Math.ceil(Math.hypot(velocity.x, velocity.z) * dt / .14));
     for (let i = 0; i < steps; i++) {
       const x = e.position.x + velocity.x * dt / steps, z = e.position.z + velocity.z * dt / steps;
-      if (this.world.canMove?.(x, z, e.position.y, e.radius) ?? true) { e.position.x = x; e.position.z = z; }
+      if (this._insidePatrol(e,x,z)&&(this.world.canMove?.(x, z, e.position.y, e.radius) ?? true)) { e.position.x = x; e.position.z = z; }
       else { velocity.x = velocity.z = 0; break; }
     }
     const floor = this.world.groundY?.(e.position.x, e.position.z, e.position.y), y = e.position.y + velocity.y * dt;
@@ -615,9 +617,18 @@ export class EnemyDirector {
   _tickEnemy(e, dt, player) {
     const previousSpeed = Math.hypot(e.velocity.x, e.velocity.z);
     e.velocity.set(0, 0, 0);
-    if (e.stationary || this.time < e.stunUntil) return;
+    if (e.stationary) return;
+    // Generic stagger prevents a new cast; only sustained weak-point
+    // pressure interrupts one already underway, as in TickBossAttack.
+    if(e.type==='boss'&&e.bossAction){this._tickBoss(e,dt,player);return;}
+    if(this.time < e.stunUntil) return;
+    if(e.practice&&e.type==='boss'&&!e.castCount&&this.time-e.born<1.3)return;
     if (this.time < e.convertedUntil) { this._tickAlly(e, dt); return; }
     if (e.allyTargetId !== null) { e.allyTargetId = null; e.nextPlan = 0; e.attackAge = -1; }
+    const bounds=e.patrolBounds,p=player.position;
+    if(bounds&&(p.x<=bounds.min.x||p.x>=bounds.max.x||p.z<=bounds.min.z||p.z>=bounds.max.z)){
+      this._tickPatrol(e,dt,previousSpeed,player.chaseScale??1);return;
+    }
     if (e.type === 'boss' && this._tickBoss(e, dt, player)) return;
     const mirror = this._followMirror(e, player);
     if (mirror?.delivered) return;
@@ -709,6 +720,7 @@ export class EnemyDirector {
   _move(e, dx, dz, dt) {
     const oldY = e.position.y;
     const attempt = (x, z) => {
+      if(!this._insidePatrol(e,x,z))return false;
       const y = this.world.groundY?.(x, z, oldY) ?? oldY;
       if (!Number.isFinite(y) || Math.abs(y - oldY) > Math.max(.6, Math.hypot(dx, dz) * 1.7)) return false;
       if (!(this.world.canMove?.(x, z, y, e.radius) ?? true)) return false;
@@ -720,6 +732,33 @@ export class EnemyDirector {
     // Slide around a local obstacle; never bypass collision or jump to a player.
     const sign = e.id % 2 ? 1 : -1;
     if (!attempt(e.position.x - dz * sign, e.position.z + dx * sign)) attempt(e.position.x + dz * sign, e.position.z - dx * sign);
+  }
+
+  _insidePatrol(e,x,z){
+    const b=e.patrolBounds,r=e.radius;
+    return !b||(x-r>=b.min.x&&x+r<=b.max.x&&z-r>=b.min.z&&z+r<=b.max.z);
+  }
+
+  _tickPatrol(e,dt,previousSpeed,chaseScale){
+    e.attackAge=-1;e.path=[];e.nextPlan=0;
+    if(this.time<e.frozenUntil)return;
+    const b=e.patrolBounds;
+    if(this.time>=e.nextPatrol||dist2(e.position,e.patrolGoal)<.75**2){
+      const marginX=Math.min(1.25,(b.max.x-b.min.x)/2),marginZ=Math.min(1.25,(b.max.z-b.min.z)/2);
+      e.patrolGoal.set(THREE.MathUtils.lerp(b.min.x+marginX,b.max.x-marginX,this.random()),e.position.y,
+        THREE.MathUtils.lerp(b.min.z+marginZ,b.max.z-marginZ,this.random()));
+      e.nextPatrol=this.time+4+3*this.random();
+    }
+    const direction=e.patrolGoal.clone().sub(e.position).setY(0),distance=direction.length();
+    if(distance<.01)return;
+    direction.divideScalar(distance);
+    const factor=(this.time<e.chillUntil?.64:1)*(this.time<e.boostUntil?1.22:e.packBoost);
+    const speed=Math.min(Math.min(6.175,e.speed*factor)*.72*chaseScale,previousSpeed+(5.2+2.4*e.gait)*1.3*chaseScale*dt);
+    const step=Math.min(distance,speed*dt),before=e.position.clone();
+    this._move(e,direction.x*step,direction.z*step,dt);
+    e.velocity.copy(e.position).sub(before).divideScalar(Math.max(.001,dt));e.walked+=e.velocity.length()*dt;
+    const target=Math.atan2(direction.x,direction.z),delta=Math.atan2(Math.sin(target-e.group.rotation.y),Math.cos(target-e.group.rotation.y));
+    e.group.rotation.y+=THREE.MathUtils.clamp(delta,-210*Math.PI/180*dt,210*Math.PI/180*dt);
   }
 
   _ziplineGoal(e, goal) {
@@ -978,7 +1017,7 @@ export class EnemyDirector {
   _animate(e, dt) {
     const limbs = e.rig.limbs || {}, now = this.time;
     restoreDuelPose(e);
-    e.rig.animateAppendages?.(now+e.phase);
+    e.rig.resetPose?.();
     if(e.type==='boss' && e.hitFit){
       const maximum=BOSS_ATTACKS[e.species].scale;
       if(now>=e.nextRoofCheck){
@@ -1009,6 +1048,8 @@ export class EnemyDirector {
       if (e.attackCount % 2) rightArm = .65 * windup - 1.75 * slash;
       else leftArm = .65 * windup - 1.75 * slash;
     }
+    const creatureFrame={time:now+e.phase,motion:moving,step:stride,breath:breath*50,swing:slash,casting:!!e.bossAction};
+    e.rig.animateAppendages?.(creatureFrame.time,creatureFrame);
     if (e.crawl) {
       e.crawl.pose(e,dt,this.world,breath*50,slash,windup,flinch);
       return;
@@ -1025,6 +1066,7 @@ export class EnemyDirector {
     if (e.rig.head) { e.rig.head.rotation.x = breath * -1.5 - flinch * .25; e.rig.head.rotation.z = .025 * Math.sin(now * 1.4 + e.phase) + flinch * e.hitSide * .14; }
     e.group.rotation.z = moving * Math.sin(stride) * .012;
     if (this.time < e.frozenUntil) { if (limbs.leftArm) limbs.leftArm.rotation.x = -.7; if (limbs.rightArm) limbs.rightArm.rotation.x = -.5; }
+    e.rig.animateCreature?.(creatureFrame);
     if(e.bossAction){
       const elapsed=now-e.bossAction.started;
       poseDuel(e,elapsed);
@@ -1140,6 +1182,7 @@ export class EnemyDirector {
     }
   }
   _disposeEffect(f) { this.scene.remove(f.object); f.object.geometry.dispose(); f.object.material.dispose(); }
+  remove(enemy){const index=this.enemies.indexOf(enemy);if(index>=0)this._removeEnemy(index);}
   _removeEnemy(index) {
     const e = this.enemies[index];
     if (!e) return;

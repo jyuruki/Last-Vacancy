@@ -70,6 +70,24 @@ test('streamed scenery instances share a model and revert to captured fixtures o
   art.dispose();assert.equal(disposed,1);assert.equal(world.group.children.length,0);original.dispose();original.geometry.dispose();original.material.dispose();
 });
 
+test('leaning trees retain their authored trunk contact while furniture is seated by its bounds',async()=>{
+  for(const group of ['Trees','RidgeTrees','ValleyTrees','Offices']){
+    const lot={room:0,group,match:'',size:[1200,1200,1200],yaw:90,position:[500,700,110],key:31};
+    const row={group,name:'Offset crown',label:'Offset crown',metres:[2,2,4],rigged:false};
+    const world={group:new THREE.Group(),nativeData:{scenery:[lot]}};
+    const art=new SurvivalArt(world,{catalog:{[group]:[row]},loadModel:async()=>{
+      const geometry=new THREE.BoxGeometry(2,4,2).translate(2,3,-1);
+      const material=new THREE.MeshBasicMaterial(),root=new THREE.Mesh(geometry,material);
+      root.userData.dispose=()=>{geometry.dispose();material.dispose();};return root;
+    }});
+    const viewer=new THREE.Vector3(5,1.1,7);art.update(viewer,0);await Promise.resolve();art.update(viewer,.1);
+    const transform=new THREE.Matrix4();world.group.children[0].getMatrixAt(0,transform);
+    const contact=new THREE.Vector3(...(group==='Offices'?[2,1,-1]:[0,0,0])).applyMatrix4(transform);
+    assert.ok(contact.distanceTo(viewer)<.000001,group+' original base meets the terrain');
+    art.dispose();assert.equal(world.group.children.length,0);
+  }
+});
+
 test('leaning source trees keep their authored roots at the terrain pad',async()=>{
   for(const group of ['Trees','RidgeTrees','ValleyTrees','Offices']){
     const lot={room:0,group,match:'',size:[200,200,600],yaw:90,position:[400,500,300],key:83};

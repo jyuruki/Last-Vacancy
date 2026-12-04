@@ -19,6 +19,9 @@ import { loadAssets, prepareWeaponArt, createGun, createKnife } from './models.j
 import { EnemyDirector } from './enemies.js';
 import { DUELISTS, duelHint } from './boss-duels.js';
 import { ProvingHall } from './proving-hall.js';
+import { GalleryWorld } from './gallery-world.js';
+import { showLibrary } from './model-library.js';
+import { showCurator } from './gallery-menu.js';
 import { installRangeExhibit } from './range-exhibit.js';
 import { FoldingArches } from './folding-arches.js';
 import { PanoramaLift } from './panorama-lift.js';
@@ -115,7 +118,7 @@ input.attachTouch();document.body.classList.toggle('touch-mode',input.touch);
 let vrPanel=null;
 const vr=graphicsReady?new VRRig({renderer,scene,onAction:handleVRAction,onStart:enterImmersion,onEnd:leaveImmersion,onPause:pause}):null;
 let immersiveAvailable=false;
-ui=new UI({profile,onStart:config=>start(config),onPractice:id=>startPractice(id),onBossPractice:(bossId,enraged,id)=>startPractice(id,bossId,enraged),onExhibit:exhibitInRange,onResume:resume,onEndRun:()=>endRun('retired'),onPreview:selectLobbyVenue,onPreparePreview:prepareWeaponArt,onRequestPreview:config=>{previewEnabled=true;return preview(config);},onSettings:settings=>applySettings(settings),onSound:key=>{sound.unlock();sound.play(key);},
+ui=new UI({profile,onStart:config=>start(config),onPractice:id=>startPractice(id),onHeadquarters:startHeadquarters,onGalleryChange:refreshGalleryDisplays,onBossPractice:(bossId,enraged,id)=>startPractice(id,bossId,enraged),onExhibit:exhibitInRange,onResume:resume,onEndRun:()=>endRun('retired'),onPreview:selectLobbyVenue,onPreparePreview:prepareWeaponArt,onRequestPreview:config=>{previewEnabled=true;return preview(config);},onSettings:settings=>applySettings(settings),onSound:key=>{sound.unlock();sound.play(key);},
  onVR:toggleVR,inVR:()=>!!vr?.active,hasVR:()=>immersiveAvailable,onMap:showMap,onInspect:()=>{resume();inspectWeapon();}});
 async function refreshVRSupport(){
  try{immersiveAvailable=!!(await vr?.supported());}catch{immersiveAvailable=false;}
@@ -249,20 +252,24 @@ async function start(config,practice=false,practiceGun='Pistol'){
  await yieldLoadingFrame();
  await loadAssets((progress,label)=>ui.loading(.02+progress*.55,label));
  loadStage='generation';
- ui.loading(.60,drill?'Opening the Proving Hall':'Building the original procedural map');
- const nativeData=drill||config.worldVersion===1?null:await generateNativeWorldAsync({venue,size,seed,worldVersion:config.worldVersion??4,facilitySeed:config.facilitySeed});
+ ui.loading(.60,drill?'Opening the Proving Hall':practice?'Opening the Ordnance Gallery':'Building the original procedural map');
+ const nativeData=practice||config.worldVersion===1?null:await generateNativeWorldAsync({venue,size,seed,worldVersion:config.worldVersion??4,facilitySeed:config.facilitySeed});
  loadStage='map-artwork';
  if(nativeData){loadDetails.facilitySeed=nativeData.facilitySeed;loadDetails.nativeSeed=nativeData.nativeSeed;await loadNativeAssetsForVenue(venue,nativeData);}
- await prepareBestiary(drill?'':venue);
+ if(practice&&!drill)await Promise.all([prepareBestiary('Motel'),prepareBestiary('Ferry')]);
+ else await prepareBestiary(drill?'':venue);
  loadStage='scene';
  ui.loading(.82,'Building the scene and collision');await yieldLoadingFrame();
- world=drill?new ProvingHall(scene,{venue,seed}):config.worldVersion===1?new LegacyWorld(scene,{venue,size,seed}):new NativeWorld(scene,{venue,size,seed,nativeData});
+ world=drill?new ProvingHall(scene,{venue,seed}):practice?new GalleryWorld(scene,{venue,seed,range:!config.headquarters,modelFactory:{gun:createGun,knife:createKnife},profile:profile.data}):config.worldVersion===1?new LegacyWorld(scene,{venue,size,seed}):new NativeWorld(scene,{venue,size,seed,nativeData});
+ if(world.gallery){ui.loading(.86,'Hanging the original gallery artwork');await world.loadGalleryArt();}
  lastFootstep=-1;hitUntil=0;hudTick=0;saveAt=0;noticeUntil=0;$('#travel-screen').style.opacity='0';
  const position=world.spawn.clone(),mutationSeed=1+Math.floor(Math.random()*2147483645);
  game={state:'playing',practice,venue,size,seed,mutationSeed,position,velocity:new THREE.Vector3(),yaw:world.spawnYaw||0,pitch:0,vertical:0,grounded:true,health:100,points:500,perks:new Set(),weapons:[makeWeapon(practiceGun),null],slot:0,power:false,curse:'',quest:0,questSouls:0,questComplete:false,questTarget:null,time:0,waveWait:practice?Infinity:1,record:newRecord({id:uid(),venue,size,seed}),rng:randomFor(`loot:${venue}:${size}:${seed}`),nextShot:0,reloadUntil:0,reloadStart:0,knifeUntil:0,nextKnife:0,recoil:0,aimBlend:0,bob:0,lastHurt:-10,invulnUntil:0,instaUntil:0,doubleUntil:0,infiniteUntil:0,slowUntil:0,burstLeft:0,nextBurst:0,shotId:0,harvest:0,inspectUntil:0,interaction:null,finishRequested:false,nextGrowl:6,nextCheckpoint:25};
  game.drill=drill;
- if(world.layout.version===4&&venue==='Inbetween')world.folds=new FoldingArches(world);
- if(world.layout.version===4&&venue==='Vertigo')game.lift=new PanoramaLift(scene,world);
+ game.gallery=!!world.gallery;
+ if(game.gallery)refreshGalleryDisplays();
+ if(!practice&&world.layout.version===4&&venue==='Inbetween')world.folds=new FoldingArches(world);
+ if(!practice&&world.layout.version===4&&venue==='Vertigo')game.lift=new PanoramaLift(scene,world);
  if(rangeKit){game.weapons=rangeKit.weapons;game.slot=rangeKit.slot;}
  game.waveWait=practice?Infinity:1;game.questState=new NativeQuest(world.nativeSeed??seed,venue);game.hasQuest=world.interactables.filter(i=>i.type==='quest').length===3;game.record.nativeSeed=world.nativeSeed;game.record.facilitySeed=world.nativeData?.facilitySeed;game.record.mutationSeed=mutationSeed;game.record.worldVersion=world.layout.version;game.machineSlot=-1;game.weaponInMachine=false;game.machineDisplays=new Map();
  game.buffs={};game.chaseScale=profile.data.settings.chaseSpeed/1.3;
@@ -271,7 +278,7 @@ async function start(config,practice=false,practiceGun='Pistol'){
  game.record.runMode=standardRoute?'standard':profile.data.settings.waveDrafts?'draft':'procedural';
  game.drafts=!practice&&game.record.runMode==='draft';
  if(profile.data.settings.sights[practiceGun])game.weapons[game.slot].sight=profile.data.settings.sights[practiceGun];
- if(world.layout.version>=4 && (venue==='Nature'||world.metroPlan)){
+ if(!practice&&world.layout.version>=4 && (venue==='Nature'||world.metroPlan)){
   game.survey=new MapSurvey(world);
   game.survey.observe(game.position,world.roomAt(game.position));
  }
@@ -306,25 +313,63 @@ async function start(config,practice=false,practiceGun='Pistol'){
 function startPractice(id='Pistol',bossId=0,enraged=false){
  return start({venue:profile.data.settings.venue||'TerminalZero',size:0,seed:bossId?'PROVING-HALL':'FIRING-RANGE',bossId,enraged},true,WEAPON_BY_ID[id]?id:'Pistol');
 }
+function startHeadquarters(){
+ if(game?.gallery&&game.state!=='ended'){
+  game.position.set(-2,0,-1.8);game.yaw=world.headquartersYaw??0;game.pitch=0;game.velocity.set(0,0,0);
+  if(vr?.active)vr.place(game.position,game.yaw);
+  refreshGalleryDisplays();resume();return;
+ }
+ return start({venue:profile.data.settings.venue||'TerminalZero',size:0,seed:'ORDNANCE-GALLERY',headquarters:true},true);
+}
+function refreshGalleryDisplays(){
+ if(!world?.gallery)return;
+ const p=profile.data;
+ world.refreshDisplays({theme:p.settings.hq,stands:p.gallery.stands,items:p.gallery.items.map(id=>p.items.find(item=>item.id===id)),career:p,cases:p.cases});
+}
 async function exhibitInRange(metadata,model,{requestedImmersive=!!vr?.active}={}){
  let installed=false;
  try{
   if(!game?.practice||game.drill||game.state==='ended')await startPractice();
   if(!game?.practice||game.drill||!world||game.state==='ended')return;
-  const next=installRangeExhibit(scene,world,game,model,metadata.label);
+  const next=world.setExhibit?world.setExhibit(model,metadata.label):installRangeExhibit(scene,world,game,model,metadata.label);
   installed=true;
   game.rangeExhibit?.dispose();game.rangeExhibit=next;
+  if(world.gallery){
+   game.position.set(12.6,0,-6.5);game.velocity.set(0,0,0);game.vertical=0;game.grounded=true;
+   game.yaw=-Math.atan2(.6,4.5);game.pitch=Math.atan2(1.62-SURVIVOR.eye,Math.hypot(.6,4.5));
+   if(vr?.active)vr.place(game.position,game.yaw);
+  }
   const interrupted=requestedImmersive&&(!vr?.active||!vr.tracked||vr.session?.visibilityState==='hidden'||vr.session?.visibilityState==='visible-blurred');
   if(interrupted){if(active())pause();}
   else if(!active())resume();
   notice(metadata.label+' · RANGE EXHIBIT',4);
  }finally{if(!installed)model.userData.dispose?.();}
 }
-function spawnPracticeTargets(){if(!game?.practice)return;const room=world.roomAt(game.position);if(!room)return;const forward=new THREE.Vector3(-Math.sin(game.yaw),0,-Math.cos(game.yaw)),right=new THREE.Vector3(Math.cos(game.yaw),0,-Math.sin(game.yaw));for(let i=0;i<3;i++){let pos=game.position.clone().addScaledVector(forward,4.2+(i%2)*1.2).addScaledVector(right,(i-1)*2);if(!world.canMove(pos.x,pos.z,pos.y,.35)){pos=room.center.clone();pos.x+=(i-1)*1.3;pos.y=game.position.y;}game.director.spawn(['normal','stalker','carrier'][i],pos,{practice:true,stationary:true,wave:1});}}
+function spawnPracticeTargets(){
+ if(!game?.practice)return;
+ if(world.gallery){game.gallerySeats=world.specimens.map(specimen=>({...specimen,enemy:null,replaceAt:0}));serviceGalleryTargets();return;}
+ const room=world.roomAt(game.position);if(!room)return;
+ const forward=new THREE.Vector3(-Math.sin(game.yaw),0,-Math.cos(game.yaw)),right=new THREE.Vector3(Math.cos(game.yaw),0,-Math.sin(game.yaw));
+ for(let i=0;i<3;i++){
+  let pos=game.position.clone().addScaledVector(forward,4.2+(i%2)*1.2).addScaledVector(right,(i-1)*2);
+  if(!world.canMove(pos.x,pos.z,pos.y,.35)){pos=room.center.clone();pos.x+=(i-1)*1.3;pos.y=game.position.y;}
+  game.director.spawn(['normal','stalker','carrier'][i],pos,{practice:true,stationary:true,wave:1});
+ }
+}
+function serviceGalleryTargets(){
+ for(const seat of game.gallerySeats||[]){
+  if(seat.enemy?.alive||game.time<seat.replaceAt||seat.position.distanceTo(game.position)<.9)continue;
+  if(!world.canMove(seat.position.x,seat.position.z,seat.position.y,.28,1.74))continue;
+  if(game.director.enemies.some(enemy=>enemy!==seat.enemy&&enemy.alive&&enemy.position.distanceTo(seat.position)<.65))continue;
+  if(seat.enemy)game.director.remove(seat.enemy);
+  seat.enemy=game.director.spawn('normal',seat.position,{practice:true,stationary:seat.stationary,residentId:seat.residentId,wave:seat.wave,patrolBounds:seat.patrolBounds});
+  if(seat.enemy)seat.enemy.practiceSeat=seat.index;
+ }
+}
 function active(){return game?.state==='playing';}
-function pause(){if(!active())return;game.state='paused';updateInteractionPrompt(null);input.setActive(false);sound.pause();checkpoint();ui.pause({wave:game.record.wave,kills:game.record.kills,venue:game.venue,seed:game.seed,seconds:game.time,practice:game.practice,drill:game.drill,weaponId:game.weapons[game.slot].id});}
+function pause(){if(!active())return;game.state='paused';updateInteractionPrompt(null);input.setActive(false);sound.pause();checkpoint();ui.pause({wave:game.record.wave,kills:game.record.kills,venue:game.venue,location:game.gallery?'Ordnance Gallery':game.drill?'The Proving Hall':undefined,seed:game.seed,seconds:game.time,practice:game.practice,gallery:game.gallery,drill:game.drill,weaponId:game.weapons[game.slot].id});}
 function pauseForModal(){if(!game||game.state==='ended')return;game.state='paused';updateInteractionPrompt(null);input.setActive(false);}
-function resume(){if(!game||game.state==='ended')return;resetFrameTime();game.state='playing';ui.hide();sound.resume();input.setActive(true);if(!input.touch&&!vr?.active)renderer.domElement.requestPointerLock?.()?.catch?.(()=>notice('CLICK THE GAME TO CAPTURE YOUR MOUSE',3));}
+function resume(){if(!game||game.state==='ended')return;refreshGalleryDisplays();resetFrameTime();game.state='playing';ui.hide();sound.resume();input.setActive(true);if(!input.touch&&!vr?.active)renderer.domElement.requestPointerLock?.()?.catch?.(()=>notice('CLICK THE GAME TO CAPTURE YOUR MOUSE',3));}
 function endRun(reason='death'){
  if(!game||game.state==='ended'||game.finishRequested)return;
  game.finishRequested=true;game.state='ended';updateInteractionPrompt(null);input.setActive(false);$('#hud').classList.add('hidden');$('#touch-controls').classList.add('hidden');game.record.reason=reason;game.record.seconds=Math.floor(game.time);sound.resume();
@@ -338,12 +383,12 @@ function applySettings(settings){
  if(game){
   game.chaseScale=profile.data.settings.chaseSpeed/1.3;
   if(settings.sights){
-   let refresh=false;
-   for(const [slot,gun] of game.weapons.entries()){
-    const sight=gun&&profile.data.settings.sights[gun.id];
-    if(sight&&gun.sight!==sight){gun.sight=sight;refresh ||= slot===game.slot;}
+   for(const gun of game.weapons){
+    const choice=gun&&profile.data.settings.sights[gun.id];
+    if(!choice||choice===gun.sight)continue;
+    gun.sight=choice;
+    if(gun===current()&&gunModel&&game.state!=='ended'){weaponScope?.dispose();weaponScope=null;attachSight(gunModel,gun.id,choice);game.sightPose=sightPose(gun.id,choice,gunModel.userData.sightHeight);}
    }
-   if(refresh&&game.state!=='ended')setGun();
   }
  }
  Object.assign(sound.settings,profile.data.settings);sound.setVolume(profile.data.settings.sound);
@@ -393,6 +438,8 @@ function shoot(burst=false){
    const dealt=game.director.damage(hit.enemy,damage,{...context,headshot:hit.headshot,region:hit.region,point:hit.point});
    if(dealt.hit){didHit=true;damage*=gun.evolution==='Kinetic'&&gun.tier?(.88+.05*gun.tier):spec.retainedDamage;applyWonder(gun,spec,hit,end,context);}
   }
+  const plate=world.hitTarget?.(origin,dir,wallDistance+.025);
+  if(plate&&hits.length<maxBodies){world.strikeTarget(plate,game.time);didHit=true;sound.play('ImpactHard',.3);}
   if(!hits.length&&spec.kind!=='bullet')applyWonder(gun,spec,null,end,context);
   if(pellet===0||spec.pellets<3){
    const from=origin.clone();
@@ -453,6 +500,11 @@ function resolveKnife(){
  if(!readWeaponRay())return;
  const hit=game.director.meleeRaycast(combatRay.origin,combatRay.direction,SURVIVOR.knifeReach,SURVIVOR.knifeRadius);
  if(hit){const result=game.director.damage(hit.enemy,SURVIVOR.knifeDamage,{weaponId:'Knife',kind:'melee',headshot:hit.headshot,region:hit.region,point:hit.point,instaKill:game.time<game.instaUntil});if(result.hit){game.points+=(hit.enemy.alive?10:40)*(game.time<game.doubleUntil?2:1);hitUntil=game.time+.15;sound.play('KnifeFlesh',.65);}}
+ else {
+  const distance=world.raycastDistance(combatRay.origin,combatRay.direction,SURVIVOR.knifeReach);
+  const plate=world.hitTarget?.(combatRay.origin,combatRay.direction,distance+.025);
+  if(plate){world.strikeTarget(plate,game.time);hitUntil=game.time+.15;sound.play('ImpactHard',.3);}
+ }
 
 }
 function jump(){if(active()&&game.health>0&&!game.transit?.riding&&game.grounded){game.vertical=SURVIVOR.jump*(game.chaseScale??1);game.grounded=false;}}
@@ -478,6 +530,7 @@ function onKill(enemy,context={}){
   game.drill.defeated=true;game.drill.finishedAt=game.time;
   notice(enemy.name.toUpperCase()+' DEFEATED',4);return;
  }
+ if(game.gallery){game.practiceKills=(game.practiceKills||0)+1;const seat=game.gallerySeats?.[enemy.practiceSeat];if(seat)seat.replaceAt=game.time+2.4;return;}
  if(game.practice){const runId=game.record.id;setTimeout(()=>{if(active()&&game.practice&&game.record.id===runId)game.director.spawn(enemy.type,enemy.position,{practice:true,stationary:true});},1800);return;}
  game.relics.creditedKill(game,enemy);
  recordKill(game.record,enemy,context);game.points+=(90+(enemy.stunUntil>game.time?45*(game.buffs?.Bounty||0):0))*(game.time<game.doubleUntil?2:1);
@@ -562,6 +615,25 @@ function needsPower(i){return i.type==='pack'||i.type==='perk'&&i.perkId!=='Revi
 function interact(expected){
  if(!active()||game.health<=0||game.transit)return;
  const i=findInteraction();if(!i||expected&&expected!==i)return;
+ if(i.type==='gallery-weapon'){
+  const index=game.weapons.findIndex(gun=>gun?.id===i.weaponId);
+  if(index>=0)switchWeapon(index);else giveWeapon(i.weaponId);
+  current().reserve=9999;current().mag=stats().magazine;notice(WEAPON_BY_ID[i.weaponId].name.toUpperCase()+' · RANGE LOADOUT',2.5);return;
+ }
+ if(i.type==='gallery-console'){
+  pause();const back=()=>ui.pause(ui.pauseSummary);
+  if(i.action==='Cases')ui.collection('cases');
+  else if(i.action==='Ledger')ui.career();
+  else if(i.action==='Loadout')ui.settings(back);
+  else if(i.action==='Customize')showCurator(ui,0,back);
+  else if(i.action==='BossPractice')ui.bossPractice(current().id,false,back);
+  else if(i.action==='ModelLibrary')showLibrary(ui,undefined,0,back);
+  else if(/^Exhibit[0-2]$/.test(i.action)){
+   const slot=Number(i.action.slice(-1)),item=profile.data.items.find(item=>item.id===profile.data.gallery.items[slot]);
+   if(item)ui.inspectItem(item,back);else showCurator(ui,slot,back);
+  }
+  return;
+ }
  if(i.type==='practice-console'){pause();ui.bossPractice(current().id,game.drill?.enraged,()=>ui.pause(ui.pauseSummary));return;}
  if(game.expeditions?.handles(i)){game.expeditions.interact(i,game,game.time);return;}
  if(i.type==='zipline'){if(!canBoardZipline(world,i,game)){notice(ziplinePrompt(world,i),2.5);return;}game.transit=new NativeZiplineRide(scene,world,i,game,game.time);sound.play(game.transit.departureSound,game.transit.departureVolume,game.transit.departurePitch);return;}
@@ -603,7 +675,7 @@ function questInteract(i){
  if(result.sound)sound.play(result.sound==='Upgrade'?'PackJingle':result.sound,.6);
  if(result.complete){game.questComplete=true;game.record.questComplete=true;for(const panel of panels)panel.complete=true;if(result.queueBoss)game.director.queueAtlasDuel();checkpoint();}
 }
-function showMap(){if(!game||game.state==='ended')return;pauseForModal();ui.modal({title:VENUES[game.venue].name,kicker:`${SIZE_NAMES[game.size].toUpperCase()} / SEED ${esc(game.seed)}`,body:'<div class="map-modal"><canvas id="full-map" width="900" height="650" aria-label="Generated map"></canvas></div><div class="map-legend"><span>● You</span><span>Green: open room</span><span>Gold: locked route</span><span>⚡ Power · P Upgrade · ? Mystery box</span></div><p class="small">Exploration and purchases last for this run. Transit connects stops you have reached.</p>',buttons:[{label:'Back to game',primary:true,onClick:resume}],onClose:resume});drawMap($('#full-map'),true);}
+function showMap(){if(!game||game.state==='ended')return;pauseForModal();ui.modal({title:game.gallery?'Ordnance Gallery':game.drill?'The Proving Hall':VENUES[game.venue].name,kicker:game.practice?'PRACTICE / NO CAREER REWARDS':`${SIZE_NAMES[game.size].toUpperCase()} / SEED ${esc(game.seed)}`,body:'<div class="map-modal"><canvas id="full-map" width="900" height="650" aria-label="Map"></canvas></div><div class="map-legend"><span>● You</span><span>Green: open room</span>'+(game.practice?'':'<span>Gold: locked route</span><span>⚡ Power · P Upgrade · ? Mystery box</span>')+'</div>'+(game.gallery?'<p class="small">Headquarters and weapon stations open into the Ballistics Annex and Pursuit Court.</p>':game.practice?'':'<p class="small">Exploration and purchases last for this run. Transit connects stops you have reached.</p>'),buttons:[{label:'Back to game',primary:true,onClick:resume}],onClose:resume});drawMap($('#full-map'),true);}
 
 function disposeEffect(effect){if(effect?.art){effect.art.dispose();return;}if(!effect?.group)return;scene.remove(effect.group);effect.group.traverse(o=>{if(o.isMesh||o.isLine){o.geometry?.dispose();const materials=Array.isArray(o.material)?o.material:[o.material];materials.forEach(m=>m?.dispose());}});}
 function beam(from,to,color,life=.12,width=.025){if(effects.length>75)return;const delta=to.clone().sub(from),length=delta.length();if(length<.01)return;const g=new THREE.Mesh(new THREE.CylinderGeometry(width*.4,width,length,5),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.75,depthWrite:false}));g.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());g.position.copy(from).lerp(to,.5);scene.add(g);effects.push({group:g,born:game.time,life,kind:'beam'});}
@@ -703,6 +775,7 @@ function tick(dt){
  if(autoOptions.enabled&&readWeaponRay()&&autoFireTarget(game,combatRay.origin,combatRay.direction,autoOptions))trigger();
  if(game.waveWait>0&&Number.isFinite(game.waveWait)){game.waveWait-=dt;if(game.waveWait<=0)game.director.startWave(game.director.wave+1);}
  game.director.update(dt,game.time,game);if(!active())return;
+ if(game.gallery)serviceGalleryTargets();
  if(world.folds)for(const enemy of game.director.enemies)if(enemy.alive&&enemy.type!=='boss'&&!enemy.entering)world.folds.move(enemy,game,game.director.enemies,game.time);
  if(game.drill?.defeated&&!game.drill.reviewed&&game.time>=game.drill.finishedAt+1.4){game.drill.reviewed=true;pause();return;}
  game.expeditions?.update(dt,game.time,game);
@@ -771,12 +844,12 @@ function updateHud(){
  const g=current(),s=stats(),time=game.time;
  hudText('#wave-label',game.practice?'PRACTICE':'ROUND');
  hudText('#wave',game.practice?'∞':String(game.record.wave).padStart(2,'0'));
- hudText('#remaining',game.drill?`${game.drill.hits} hits · ${Math.round(game.drill.damage)} damage prevented`:game.practice?'No progression earned':game.waveWait>0?`Next round in ${Math.ceil(game.waveWait)}`:`${game.director.remaining} remaining`);
+ hudText('#remaining',game.drill?`${game.drill.hits} hits · ${Math.round(game.drill.damage)} damage prevented`:game.gallery?`${world.targets.reduce((sum,target)=>sum+target.hits,0)} plate hits · ${game.practiceKills||0} specimens`:game.practice?'No progression earned':game.waveWait>0?`Next round in ${Math.ceil(game.waveWait)}`:`${game.director.remaining} remaining`);
  const room=world.roomAt(game.position);
- hudText('#location',game.metro?.description(game.position)||room?.address||VENUES[game.venue].name);
- hudText('#objective',game.drill?(game.drill.defeated?'Drill complete':'Evade both moves and defeat the boss'):game.hasQuest?game.questState.objective({power:game.power}):game.power?'Survive the night':'Find the main breaker');
- hudText('#points',game.drill?(game.drill.enraged?'ENRAGED START':'NORMAL START'):`${Math.floor(game.points).toLocaleString()} POINTS`);
- hudText('#health',game.drill?'INVULNERABLE':`${Math.ceil(game.health)} HEALTH`);
+ hudText('#location',game.metro?.description(game.position)||room?.address||(game.practice?room?.name:null)||VENUES[game.venue].name);
+ hudText('#objective',game.drill?(game.drill.defeated?'Drill complete':'Evade both moves and defeat the boss'):game.gallery?'Choose a weapon, test the lanes or visit Headquarters':game.hasQuest?game.questState.objective({power:game.power}):game.power?'Survive the night':'Find the main breaker');
+ hudText('#points',game.drill?(game.drill.enraged?'ENRAGED START':'NORMAL START'):game.gallery?'PROTECTED PRACTICE':`${Math.floor(game.points).toLocaleString()} POINTS`);
+ hudText('#health',game.practice?'INVULNERABLE':`${Math.ceil(game.health)} HEALTH`);
  $('#health-bar').style.width=`${clamp(game.health/maxHealth(game.perks,game.curse)*100,0,100)}%`;
  $('#health-bar').style.background=game.health<35?'#d56855':'#d5ddbf';
  hudText('#weapon-name',g.tier?s.upgradedName:s.name);
@@ -812,7 +885,7 @@ function updateHud(){
 function drawMap(canvas,full=false){if(!canvas||!world||!game)return;const c=canvas.getContext('2d'),W=canvas.width,H=canvas.height;c.clearRect(0,0,W,H);c.fillStyle=full?'#07110d':'#07110dc0';c.fillRect(0,0,W,H);
  const here=world.roomAt(game.position),floor=here?.level??0;let rooms=world.rooms.filter(r=>r.opened);
  // A skyscraper map shows the current floor. Elevator links identify vertical travel.
- if(game.venue==='Vertigo')rooms=rooms.filter(r=>r.level===floor);
+ if(!game.practice&&game.venue==='Vertigo')rooms=rooms.filter(r=>r.level===floor);
  const survey=game.survey, chart=survey?.current;
  if(chart)rooms=rooms.filter(room=>survey.charts.get(survey.chartKey(room))===chart);
  let minX,maxX,minZ,maxZ;if(full&&chart){minX=chart.minX-4;maxX=chart.maxX+4;minZ=chart.minZ-4;maxZ=chart.maxZ+4;}else if(full&&rooms.length){minX=Math.min(...rooms.map(r=>r.center.x-r.w/2))-4;maxX=Math.max(...rooms.map(r=>r.center.x+r.w/2))+4;minZ=Math.min(...rooms.map(r=>r.center.z-r.d/2))-4;maxZ=Math.max(...rooms.map(r=>r.center.z+r.d/2))+4;}else{minX=game.position.x-23;maxX=game.position.x+23;minZ=game.position.z-23;maxZ=game.position.z+23;}
@@ -820,10 +893,10 @@ function drawMap(canvas,full=false){if(!canvas||!world||!game)return;const c=can
  c.save();
  if(chart)survey.clip(c,px,pz,minX,maxX,minZ,maxZ);
  c.lineWidth=full?3:2;for(const d of world.doors){
-  if(chart&&![world.rooms[d.a],world.rooms[d.b]].some(r=>survey.charts.get(survey.chartKey(r))===chart))continue;if(!world.rooms[d.a].opened&&!world.rooms[d.b].opened)continue;if(game.venue==='Vertigo'&&world.rooms[d.a].level!==floor&&world.rooms[d.b].level!==floor)continue;c.strokeStyle=d.opened?'#59796a':'#c1985c';c.beginPath();c.moveTo(px(d.A.x),pz(d.A.z));for(const p of d.path||[d.B])c.lineTo(px(p.x),pz(p.z));c.stroke();}
+  if(chart&&![world.rooms[d.a],world.rooms[d.b]].some(r=>survey.charts.get(survey.chartKey(r))===chart))continue;if(!world.rooms[d.a].opened&&!world.rooms[d.b].opened)continue;if(!game.practice&&game.venue==='Vertigo'&&world.rooms[d.a].level!==floor&&world.rooms[d.b].level!==floor)continue;c.strokeStyle=d.opened?'#59796a':'#c1985c';c.beginPath();c.moveTo(px(d.A.x),pz(d.A.z));for(const p of d.path||[d.B])c.lineTo(px(p.x),pz(p.z));c.stroke();}
  for(const r of rooms){c.fillStyle=r.opened?'#2a463b':'#17231d';c.strokeStyle=r.opened?'#658b77':'#414c3e';c.fillRect(px(r.center.x-r.w/2),pz(r.center.z-r.d/2),r.w*scale,r.d*scale);c.strokeRect(px(r.center.x-r.w/2),pz(r.center.z-r.d/2),r.w*scale,r.d*scale);if(full&&r.opened&&r.w*scale>55){c.font='11px Arial';c.fillStyle='#a9bdad';c.textAlign='center';const short=r.name.length>20?r.name.slice(0,19)+'…':r.name;c.fillText(short,px(r.center.x),pz(r.center.z)+3);}}
- const symbols={power:'ϟ',pack:'P',box:'?',perk:'+',quest:'◇',transit:'↔',trap:'!'};for(const item of world.interactables){if(!symbols[item.type]||chart&&!survey.contains(world.rooms[item.roomId],item.pos)||!world.rooms[item.roomId].opened||game.venue==='Vertigo'&&world.rooms[item.roomId].level!==floor)continue;c.font=`bold ${full?16:17}px Arial`;c.fillStyle=item.complete?'#668979':item.type==='power'?'#e9c76b':item.type==='pack'?'#bea0ef':'#a2c5b5';c.textAlign='center';c.fillText(symbols[item.type],px(item.pos.x),pz(item.pos.z)+5);}
- c.restore();c.save();c.translate(px(game.position.x),pz(game.position.z));c.rotate(-game.yaw);if(vr?.active&&!full)c.scale(2,2);c.fillStyle='#f6d294';c.beginPath();c.moveTo(0,-7);c.lineTo(-5,5);c.lineTo(0,2);c.lineTo(5,5);c.closePath();c.fill();c.restore();if(full&&game.venue==='Vertigo'){c.font='15px Arial';c.textAlign='left';c.fillStyle='#d7c8a5';c.fillText(`FLOOR ${floor+1} · stairs and lifts connect floors`,18,24);}
+ const symbols={power:'ϟ',pack:'P',box:'?',perk:'+',quest:'◇',transit:'↔',trap:'!'};for(const item of world.interactables){if(!symbols[item.type]||chart&&!survey.contains(world.rooms[item.roomId],item.pos)||!world.rooms[item.roomId].opened||!game.practice&&game.venue==='Vertigo'&&world.rooms[item.roomId].level!==floor)continue;c.font=`bold ${full?16:17}px Arial`;c.fillStyle=item.complete?'#668979':item.type==='power'?'#e9c76b':item.type==='pack'?'#bea0ef':'#a2c5b5';c.textAlign='center';c.fillText(symbols[item.type],px(item.pos.x),pz(item.pos.z)+5);}
+ c.restore();c.save();c.translate(px(game.position.x),pz(game.position.z));c.rotate(-game.yaw);if(vr?.active&&!full)c.scale(2,2);c.fillStyle='#f6d294';c.beginPath();c.moveTo(0,-7);c.lineTo(-5,5);c.lineTo(0,2);c.lineTo(5,5);c.closePath();c.fill();c.restore();if(full&&!game.practice&&game.venue==='Vertigo'){c.font='15px Arial';c.textAlign='left';c.fillStyle='#d7c8a5';c.fillText(`FLOOR ${floor+1} · stairs and lifts connect floors`,18,24);}
 }
 function resetFrameTime(){last=performance.now();frameCount=0;fpsTime=0;}
 function frame(now,xrFrame){
@@ -876,4 +949,4 @@ function boot(){try{
 boot();
 
 // Read-only diagnostics are useful for support; no currency, kill or unlock cheats.
-globalThis.lastVacancyStatus=()=>({version:'0.29.0',immersive:!!vr?.active,headTracked:!!vr?.tracked,loaded,state:game?.state||'menu',venue:world?.venue,seed:world?.seed,rooms:world?.rooms.length,nativeSeed:world?.nativeSeed,geometry:world?.geometryOrigin,nativeShapes:world?.renderedNativeShapes,opened:world?.rooms.filter(r=>r.opened).length,wave:game?.record.wave,enemies:game?.director.activeCount,drill:game?.drill?{...game.drill,boss:game.director.boss?.name,health:game.director.boss?.health,maxHealth:game.director.boss?.maxHealth,cast:game.director.boss?.bossAction?.kind}:null,remaining:game?.director.remaining,health:game?.health,position:game?.position.toArray(),renderCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,lastLoadFailure});
+globalThis.lastVacancyStatus=()=>({version:'0.29.1',immersive:!!vr?.active,headTracked:!!vr?.tracked,loaded,state:game?.state||'menu',venue:world?.venue,seed:world?.seed,rooms:world?.rooms.length,nativeSeed:world?.nativeSeed,geometry:world?.geometryOrigin,nativeShapes:world?.renderedNativeShapes,opened:world?.rooms.filter(r=>r.opened).length,wave:game?.record.wave,enemies:game?.director.activeCount,gallery:!!game?.gallery,practice:!!game?.practice,drill:game?.drill?{...game.drill,boss:game.director.boss?.name,health:game.director.boss?.health,maxHealth:game.director.boss?.maxHealth,cast:game.director.boss?.bossAction?.kind}:null,remaining:game?.director.remaining,health:game?.health,position:game?.position.toArray(),renderCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,lastLoadFailure});

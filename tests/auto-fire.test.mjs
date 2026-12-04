@@ -8,11 +8,12 @@ import { autoFireIntent, autoFireTarget } from '../src/auto-fire.js';
 import { EnemyDirector } from '../src/enemies.js';
 import { makeWeapon, weaponStats } from '../src/rules.js';
 import { advanceReload, SURVIVOR } from '../src/player-native.js';
+import { GalleryWorld } from '../src/gallery-world.js';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-function fixture(t, weapon = 'Pistol') {
+function fixture(t, weapon = 'Pistol', worldOverride) {
   const room = { id: 0, name: 'Test room', center: v(), w: 300, d: 300, level: 0, opened: true };
-  const world = { seed: 1327, venue: 'TerminalZero', rooms: [room], doors: [],
+  const world = worldOverride || { seed: 1327, venue: 'TerminalZero', rooms: [room], doors: [],
     roomAt: () => room, canMove: () => true, groundY: () => 0,
     path: (a, b) => [b.clone()], raycastDistance: (o, d, max) => max };
   const director = new EnemyDirector(new THREE.Scene(), world, {});
@@ -250,6 +251,45 @@ test('target acquisition never scans the world for empty aim and bounds occlusio
   assert.equal(ranges.length, count, 'movement needs no acquisition when sprint is not requested or manual fire already blocks it');
   controls.select();
   assert.equal(ranges.length, count + 1, 'sprint intent needs only one bounded occlusion query');
+});
+
+function galleryFixture(t) {
+  const world = new GalleryWorld(new THREE.Scene());t.after(() => world.dispose());
+  const f = fixture(t, 'Pistol', world);
+  f.camera.position.set(3,1.45,-5.45);f.camera.lookAt(12,1.45,-5.45);f.camera.updateMatrixWorld(true);
+  f.direction.set(1,0,0);f.game.position.set(3,0,-5.45);f.game.yaw=-Math.PI/2;
+  f.game.gallery=true;f.game.practice=true;
+  return f;
+}
+
+test('gallery auto-fire hits a visible lane plate through the ordinary shot path and keeps all trigger gates', t => {
+  const f = galleryFixture(t), gun = f.game.weapons[0];
+  assert.equal(f.target()?.target, f.world.targets[0]);
+  const ammo=gun.mag, fire=shooting(f);fire.step();
+  assert.equal(gun.mag,ammo-1);assert.equal(f.world.targets[0].hits,1);assert.equal(f.world.targets[0].hitAt,f.game.time);
+  assert.equal(f.target(),null,'shot cooldown remains authoritative');
+  assert.ok(autoFireIntent(f.game,f.camera.position,f.direction,f.options),'plate intent stays steady during cooldown');
+  f.game.nextShot=0;f.game.burstLeft=1;assert.equal(f.target(),null);f.game.burstLeft=0;
+  f.game.reloadUntil=2;assert.equal(f.target(),null);f.game.reloadUntil=0;
+  f.game.knifeUntil=2;assert.equal(f.target(),null);f.game.knifeUntil=0;
+  f.game.weaponInMachine=true;assert.equal(f.target(),null);f.game.weaponInMachine=false;
+  gun.mag=gun.reserve=0;assert.equal(f.target(),null);gun.mag=ammo;
+  for(const options of [{enabled:false},{inputActive:false},{hidden:true}]){
+    assert.equal(autoFireTarget(f.game,f.camera.position,f.direction,{...f.options,...options}),null);
+  }
+  f.game.gallery=false;assert.equal(f.target(),null,'survival does not acquire decorative geometry');
+});
+
+test('gallery acquisition chooses the nearest plate or hostile and respects actual walls and converted allies', t => {
+  const f = galleryFixture(t), near=f.spawn(v(6,0,-5.45));
+  assert.equal(f.target()?.enemy,near,'a living specimen in front wins over the plate');
+  near.convertedUntil=20;assert.equal(f.target(),null,'a converted ally in front blocks the plate');
+  f.director.remove(near);
+  const far=f.spawn(v(15,0,-5.45));
+  assert.equal(f.target()?.target,f.world.targets[0],'the plate wins over a specimen behind it');
+  far.convertedUntil=20;assert.equal(f.target()?.target,f.world.targets[0],'an ally behind the plate does not block it');
+  f.camera.position.x=-12;assert.equal(f.target(),null,'the gallery exterior wall blocks the same ray');
+  f.camera.position.x=3;f.direction.set(0,0,1);assert.equal(f.target(),null,'empty crosshair remains idle');
 });
 
 test('post-movement acquisition rechecks visibility instead of firing from stale movement intent', t => {
