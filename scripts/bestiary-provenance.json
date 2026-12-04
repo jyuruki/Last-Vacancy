@@ -1,0 +1,345 @@
+{
+  "format": 1,
+  "source": {
+    "repository": "jyuruki/Last-Vacancy-PC",
+    "commit": "d46861c557ef88723b915b6ad84b325d40f01f7f",
+    "version": "0.39.0",
+    "path": "work/MotelNight/Content/Motel/Bestiary.lvb",
+    "gitBlobSha1": "5096a8289be431d386d13abf3712a4291792eef8",
+    "bytes": 4961390,
+    "bodyCount": 131
+  },
+  "hashMethod": "SHA-256 of each complete uncompressed body record, including its ID, frames, geometry and paint, before the browser coordinate conversion.",
+  "originalBodies": {
+    "1": "5e5e9c2c7fbec3fef12835b250374df13a3cb804292c64068569d8b2a73bf9a5",
+    "2": "01f690ffe877d6aac0815843993610897db6f41f77d4ed0694f555041288e49b",
+    "3": "c2b09c85be259fb9faa297f9173d67cdf03605d72af105e89af3301593f528c7",
+    "4": "fbb912540e8f455602c02546b47028b581d7d7015b756710ed6153cc8ed73911",
+    "5": "b552e0641b5bbf988092b52dff43f0d04c26a245bb581ada8b50069c5d19a2e7",
+    "6": "cec0d7bc5a6fc2fe5ae16e5e972d8d0b78c9706f43dad2a8f7d797e1a6341e02",
+    "7": "9cab7a0364922c46dd02319d4ad4dcb8d41a673a2388b416d5e91a8ab049c7c2",
+    "8": "2bfeade2b80c178931038e885edcbf189f907efe79469c65e69495f741c79958",
+    "9": "a867154164e9f11fa1271a0615f70b1fedb7eecf1b80e233f48f73d47f382b50",
+    "10": "916caf73ed943a5177c50d7654c96230078687cb20f1049120429344a305dcea",
+    "11": "946eba4fc2f2bceb1f1c4de1604606312d304626d678f1d4dd650aee449ea271",
+    "12": "140f1d4f6546e507d832e243acf190f8ee2ccaf41e37d1bc59f8878924b37437",
+    "13": "ddddf16bdc3afcf8c7de7160049d0b69bfc97dab9da2a52a622b054935c6f931",
+    "14": "1a4afda118cdb555804a78cc56c7446448ba17ff1e8f719f8bbc6cc6c8afcabb",
+    "15": "d76135d4c1c7fccd5bd17fd5bdc782d442f5743663ecdbc6c280d407fa78cf57",
+    "16": "e2786d35e65314dc7733f28a0f36001196f58ba1ea5aeb2c39e262b569d3baac",
+    "17": "8a75c05c97fa9dd6acea7b144e41ddd61cb5404c63e1d747334eedd295705d4d",
+    "18": "9ecac2bcab4b908abf3c87f8320a3e77b1a72004845a38a5634c7655f4817790",
+    "32": "bc9726aa7f99e75e69fc99afb3ebe563b14a3d422418f4a9afa9210b624774a9",
+    "33": "5234816fe4524c9ecbe784f7a4483ed76da92b1cb780f91d25f648b6704c0e8c",
+    "34": "83e88499c83ffda038f7773a3dc9ede487846e98127e198437f9b78ffbf1323e",
+    "35": "b9400468d16cd0df801386a526a35317ab0a0d76adba19099edf8a7bda1558f7",
+    "36": "d4116a9450773afdf027f433e10c7e3552491ec1baf8ec457379144407f21a7f",
+    "37": "f12336067c9e8f3d5d6298bd8414f6c0eadfadde0331b8e70411cb41b3635878",
+    "38": "e75b35ad720e16b940fc5f0bb43456b85f25c4c46420d5845fbe293b63fd3a56",
+    "39": "e076b62663841c4ed4684d305de1f5f5d52aad78921cd8745030ff80fc5f2661",
+    "40": "1e7da2edd1ed7a8b25137e848a284f1ac265d339dfd6b65880b64220084bbb6e",
+    "41": "dd7aa4c689678b778edb4541075208b28bc5cbc67796c1f03bc509ff22a90dbb",
+    "42": "36e1f2c9b4a403c2dc6ed1465c806484909c5465737e0baf3d6713cc49451723",
+    "43": "4e2d80087d159b79c78fe43212752f05f22ec2a3415953b53526b4c5271f9c39",
+    "44": "332908d445beebca20ff751fe96b643c0f823d6372561d30663aa283bd03da1c",
+    "45": "b23a89270d39f40f5d7971d007184ba3ce48a408fd05675ec1ee3a09254d7817",
+    "46": "68d9ce00d235ffa46ad422512aab8ee88e0509dba86317817ee44f1e3ed066cc",
+    "47": "2c83c93e0152ee5924c5a4fdfbe6814584f80b225380bced5503e2a562d0eb1c",
+    "48": "b580ed8f7377f95ffc9699aec77f5bf2a4df80f4c350473addb1020dfa3f6627",
+    "49": "a73dd5a9cbf269a78d48315662af2fcc28d37e6400a9b7e8fb32234cea2707a8",
+    "50": "dbcb121caba1176cb4773aa70adcf84dea318d84f5609e027882ce6744d8e4d1",
+    "51": "960259321f56a15f10de20c2656ed42382dc50d17a7ec16db9ab8b0ae709444a",
+    "52": "9aebe6df5daf7bd614ba60018b7027392b6a72b6a70a2b55d3fb21ac1629c7e5",
+    "53": "d31855df7c14d6bf0adb1116e62804b226d088a3db25e1260dd6954d63891401",
+    "54": "901d2624ee8520142d77b9b1b6a5789a4748fc07b6ab3044df69729e286d9a20",
+    "55": "74a45920634200883299248738bd0ba6fcce27b7aeeb858d3210f9fd338c0015",
+    "56": "a910ca6f001a3561c76bb06a519454de6aee2ceb6af65fcbd44fb602d83c1dac",
+    "57": "e374bae379433c375729db0a594ef94d15ed077577158c62d4e0c5666c45cfb9",
+    "58": "cc27f24b4e4c33693dbba48120a6ade060d282e16b269796bc3a36806c173a56",
+    "59": "23f89bfefee99f8253b6a7555dbbf25234d853c5ce08b54552f2cc5851fa1258",
+    "60": "f9b8fc67688f266f5a2180bcd8d340e6821085e0695ea2d578c40f3dcdedf0ca",
+    "61": "d41429b1601fa6f97b5dc5589f89f1fd57806a8603e3a39eb10a6ac90abe51e6",
+    "62": "1baf830c6c03467152251722406bade16e808558e13fbbe20863ecafba6d9de5",
+    "63": "f88dfe9eb5855ac359ebf0593e43301808a23978c0c64c568eee19aa504b992b",
+    "64": "0e7a04c4bb5e4fc45ca3efeb63e058927f95606fd7cf5c938253b5e978ffc39d",
+    "65": "e419304b7caf8aa745f2984aa4135cf594921dfa0034cc4f1d29c79ddcaedcf0",
+    "66": "42fcab41f8417c7f43ca1a829d1ee63999c995c70c2ccfc3d0f748d69bfbb0d9",
+    "67": "87eba09a221ac7b78fd65a0dd5d260196d66d4e6f0e6e60b92172de3c2cee1bd",
+    "68": "2e11f2f65af03e035828e50d14aea1e0e8b8dfa58e0a94db72f1582a366b0d01",
+    "69": "58209b7778f46c28f7db8d9d2381724bba301ffb8e4171db078e33521113f6c8",
+    "70": "c128573df6c17f6017f26be8f3817125eeda70e7329a121c8ef16646a4b18cdd",
+    "71": "00903e7ac3001522853d9d6c7c0b1b629108b92ea0873393b0f74c324e62b609",
+    "72": "9b58cc709f69d8d7787cc4f0a879ebf751b5d291b6a443fc55ff3e9cb5449a89",
+    "73": "2dc52eabf8e26db59358d37c49d8ec6ccb63c0eb986b61484092044cdf80b61e",
+    "74": "a1cf540901b60dc5ecb9199f8800e811c23eaf2d5153616fb9088389516ed243",
+    "75": "7ec696af308e9e998214794ebc0e20395b1cc6966e4e69d0c47693c78901b6c3",
+    "76": "b974a872a77842e0ce72d28a0f82ac35326e5d6e618bc3da99dd0292e8b3a0be",
+    "77": "fc69189554208030c000f0be182b6ef19978e797e7336e1788c4ee8d208cc430",
+    "78": "930536de332fcb3fb27777b2e4534b0ce84cc9cfcb6447987dd15de7261cf142",
+    "79": "23fc3b502023fd1c571a49bc9e3b06446dd67dd124e2d8745379ff70e1844262",
+    "80": "ab9fc4dff7d6dca25cbd87f4b663f662f104d13b26852160ba441e428ad174b7",
+    "81": "b087afe48f0bf0996d447a6a27fe96b800169ead3cbe6722476d686eb0f9fe61",
+    "82": "e09a45a81511aa7766b8f236ce440c0cbe0ca5743c385edc19c42aed2ca84134",
+    "83": "7d7918ed25dbba673117653c72d9391f38d504686ab36b9918f33a7f7fce87a6",
+    "84": "8f81d350d563726000eec4e16bcd1e65ad3592e4c658ced637bc44408d08a1be",
+    "85": "468d9af35e8564dc80257acb2067ec96d16541392d28ce176a9af953a83b3fdd",
+    "86": "1e0e42e9d5237207cb5ddc9019114386742be120c233395adf5f2f9ac4ed85ea",
+    "87": "6085226c5470adedd4f723e17afd21bbdcfd2cf892b9be3e65a1fba4afee7311",
+    "88": "f408b2cbb0cd554815b668251cbf8e94616aaede3ef871f0d21366247baad95c",
+    "89": "fb0a094c6c44ed535da458e22d8ecd8b02f9b39fb003857e840f097d81316264",
+    "90": "d6f7f2785ae7ef3a27b85c7bb45c3570dd4427612e83996ed43e7385d12360bd",
+    "91": "a0ce6f4e5a0c9e6703d120b3515c11b5ee581b34e0e03530b6b8c1b990c09a72",
+    "92": "5cc1b79e7a2d8076c0a44c9273ab7fdeed05ce54ea399760729bc2f2301253f1",
+    "93": "24dd5b901433e98b7472c8b1951aa0fbe56c9062513a6aeb2cd0bf3bbd6a6800",
+    "94": "2e865e2e7af02190f779e37957654ae034d347572b9196650768bdc479b72ea7",
+    "95": "71a2753c5f6e6144491808fbae748d12eaa8e033640dcf84e75ef4fa91e31938",
+    "96": "9121546935f0a20ed3b359953d49f0650a39cea05a9e768c0e6fc6ff572487c6",
+    "97": "5d0a1ab9630ebd9b215396173156765b6b63b976a253feeaa58c1a8bbe36033b",
+    "98": "77d898685f39a3db9d5004320be59f897fef9088caa6db1d110648605e7d61ab",
+    "99": "6a8a67d948bf901ee91b5c2cfb045a72bf8c04e0dc9b4716ffaad12d6f3013f8",
+    "100": "5e287f0598bf9f0205ca40e4813e558c8c29bcc089d86de8505709e9477b540f",
+    "101": "37c54cea5a7cc495ed071178813f7da175ada4dd9794944fe577ec4b27e4255f",
+    "120": "871ac7bdf7fbe507936e1983d868d14a5e78b4f7f3dacec72bcf261d9cdbbb7e",
+    "121": "9f77c0b9f5fb1f49d4ab62a5ef5de5f4c07b23bfb7b1d98b34ab9b9f6f3b2cb9",
+    "122": "a1e9cd04a2a67619db32fc07dd640ced5a32223c43da882e3e62e9a0dee2abbd",
+    "123": "457d74ffdbf2d9796026ebdf14b443aebfbd4944e683e6a105c5793f60e51a32",
+    "124": "296d3ef827e3bfc0b1b97a364b29e6c60641ceb67b11cea54d2a30e891441020",
+    "125": "5c2f602bc9ff820a74af588dc0923316b8bfe8741949991337e3790755124f96",
+    "126": "132bd2cfc80a7d9f870612905cbf4b28bea1e3987eeb192100c87236b804e2f6",
+    "127": "1a1d94c41a4c41f51b8944749fed13f7041c98e95e1246cc76af1bec65211758",
+    "128": "e1830f5a83ce98a6bcadf4119fc3c6e60472361d3e9558c7f56b81be843c541a",
+    "129": "b8c6e9b17f4e85725f4fe601a05429030eb0fb5f5cf8724aa3bec6be55f1002c",
+    "130": "561eb0975f4b23c9c2d0f613912584a5bdfdf3dd00646411b3b47e5856aba8bc",
+    "131": "8d1cd891a69d3bf4f56f491d7d8b0607530b59dd76ece18b58245b65f2736a53",
+    "132": "44dd612f3ff631302684eb2bc8d1c24719e6603d39f77b7a9280c147577e9f04",
+    "133": "75126c5c4c2d80eaae2ac80fceb19733656ef543a71c6ec63e223e86e0a6ffa9",
+    "134": "6418739699e04c7eacd74ce29426a67003e18f8960fe4e8fe931589ef9c6f872",
+    "135": "83f93b014a6f8db3a78abd274a7e3333a7f21861b0439d2c9aeeae14eaed10dd",
+    "136": "eb5579cc26988b6133463c2e94288559d96a6409987cfdc34fe23285b4cd9275",
+    "137": "ad0eeb6979d547ae78f514e4e6e1a21ac0e017a9774f1480f8e262b1770825c1",
+    "138": "a3450735ab50d19d014266b9498180df75676cdd88f02e9b40f20a90b4e0a1f9",
+    "139": "917b97c02ee9588dd2eebb3e447965214adc9270ca01894fd04ac9e76fd2573c",
+    "140": "4765eb1cf1492785f827d39e29c60eec05bee503225694cec28f0a88116c7a88",
+    "141": "c5d6f7d97b4759eeec60d4af75a02bdf5a670febdc6f5240a458c5f18b231042",
+    "142": "0ae1c697607fe59b774a347b9016a7fc4f4eff2e6c4926e59de6e868a322b4a2",
+    "143": "59887718fc121a5f0cbd9037868bd482ed580a4e80811e227b78b86129db4403",
+    "144": "e1addd7eb40277c30fc8e75f24857c3777811fd28a3f5279ff2aa979fbe287e7",
+    "145": "be8e79cfebe891b622a0cfdb73e0cbb5fa6b5815a0baf5a4867a5fce7b91de5f",
+    "146": "9dc67a48d14983444dffcc1a54720f165327a1f78802aba8fba96dd4ea397e68",
+    "147": "baafe261c88bf9c6f4aa901cba94d1bc8115c643afea4dba8144b12aef3593e7",
+    "148": "d2e0bb650456fcdcca0355f2eadbcb340a2ae2ce4bbc478d9818665ca249c2fe",
+    "149": "ac307e536a35857b6ebd9a69050725bb544579e51c057046cd9a1fa361cc6470",
+    "150": "f1a5e8bc8c94c1d973bd7fb5ac44cba1042e000e961fd3a7e76f41a1bda585ac",
+    "151": "7bc36fb0bc2b01f442ad4fd9947c639dad34e71a380ce8de1db0a8b6cb5fb536",
+    "152": "1e14d2f6b7f80003921144adde4c2bf4354f183ea286e87f27d7b3de46647299",
+    "153": "50576fca5d99c0ce154d05dbdd397edfa6bdd2c889a5f2bb9e9812cddef4ae85",
+    "154": "87fa5c0b9937ae35012c1facbdf2cda4d70019596af65812dd2c5b571d874189",
+    "155": "43dc4c9359ae23fd7bcb027d1f85c6df23b80956ba2ca168749dfd03ed9d4f5f",
+    "156": "d95340f60df3af965431f99d0913cdb4c5c33f36683558998045dcbb453bf042",
+    "157": "63589d46c8a973c5b41efbf79f9b9d3f99c511ee9b25c3915197eeab9931b641",
+    "158": "3075982c449af5288f6c21fe5441275cd0bcbe073c9f4d93221811073056bd45",
+    "159": "9787f6519fa206a7e4b303b73aa7cbfcd7b2cf72b921b6d02d2e4f4b01286456",
+    "160": "828e6354f35bda5db12ba48a565940a6faeefbababec8a0a9771486f634a1080",
+    "161": "35f4827cb66e2295755d0fb42eb6df17da1bfb243df023b9975c286756e486f0",
+    "162": "6e740f3bf526e32877184219b74c5f22caa2322deb08e21aa0911ee837f5db5a"
+  },
+  "capturedUniforms": {
+    "method": "Browser capture of the PC procedural resident uniforms. These 44 records are additions; they are not byte-identical extractions from Bestiary.lvb. Hashes preserve the recovered capture for regression checks.",
+    "sourceFiles": [
+      {
+        "path": "work/MotelNight/Source/MotelNight/MotelZombie.cpp",
+        "gitBlobSha1": "82a1f48d10b92e0d7027dd369c6a23f8d10e4781"
+      },
+      {
+        "path": "work/MotelNight/Source/MotelNight/MotelZombieWardrobe.inl",
+        "gitBlobSha1": "d4e0517d6464f50467a7040e94e33b2ccf4f3ee1"
+      },
+      {
+        "path": "work/MotelNight/Source/MotelNight/MotelResidents.cpp",
+        "gitBlobSha1": "85cc04e8db3ae6b382d0afb4db9cee1edf695bfa"
+      },
+      {
+        "path": "work/MotelNight/Source/MotelNight/MotelResidentUniforms.inl",
+        "gitBlobSha1": "7c5ec2b166ac3686c4d356b8c4dcae7c0e41762a"
+      }
+    ],
+    "bodies": {
+      "180": {
+        "role": "Bell Captain",
+        "sha256": "2971742575033596d765495b798ff49542ce38d56a0374dc505f4172a9cec709"
+      },
+      "181": {
+        "role": "Motor Mechanic",
+        "sha256": "a7f2e85c415fdb9144665f770e6a8ddffb8df5423a15963d05888eae038331b7"
+      },
+      "182": {
+        "role": "Housekeeper",
+        "sha256": "8771200af31c025b919d7b341490ab07c025fdf2689d5fad8167d25e9fea001e"
+      },
+      "183": {
+        "role": "Highway Traveler",
+        "sha256": "4fca77b90c5f6225ff39baaa77992c35f4690c619b1e94be81121d8ae286a42a"
+      },
+      "184": {
+        "role": "Diner Cook",
+        "sha256": "3b53c4dd43e042c982002835d2c86283f62ee648e1fc3ebbde4f57c46ac17466"
+      },
+      "185": {
+        "role": "Pool Drifter",
+        "sha256": "053042a840dbd698b462fac84f0dc492152b744bbb7dc81e03207ff5f57d1359"
+      },
+      "186": {
+        "role": "Road Crew",
+        "sha256": "c0e738cb866403fedf03baf54d3e41668d72dce9fd7bbe7a32a60a25fbaa5ce4"
+      },
+      "187": {
+        "role": "Night Watch",
+        "sha256": "c401dd3e0caa463bf6bc481158e7093f15d9cfc9019b260d30254b6cf799632a"
+      },
+      "188": {
+        "role": "Neon Sign Painter",
+        "sha256": "6079d62e75c72415b16b7e1ee394849e2b775a2a1dfd40ffa38163a5f426ecf9"
+      },
+      "189": {
+        "role": "Off-Duty Lifeguard",
+        "sha256": "6f9b7fddc39e95fc4826a733bb6004901848c8a775aef606d7082a60582d485e"
+      },
+      "190": {
+        "role": "Laundry Presser",
+        "sha256": "8e73a1e3f18925f7672ccdac4adc43d646d5e66d9327cafefa1cc68fb35ebcc4"
+      },
+      "191": {
+        "role": "Long-Haul Driver",
+        "sha256": "632486996cb6b621e4e82b39e1adcbd1e3f7058a4d2bc584ed7f3aa405ca27d0"
+      },
+      "192": {
+        "role": "Wedding Guest",
+        "sha256": "ae87b829a832ad661b2560e23bf88b93c35b36e5976bb1b8d4792d6388d71227"
+      },
+      "193": {
+        "role": "Roadside Photographer",
+        "sha256": "830ba748ef0f5dc6151e6c3d9dec7e0111c3e0107b7cfd9e8f28de09f3ec15b7"
+      },
+      "194": {
+        "role": "Ferry Captain",
+        "sha256": "763e83fddc57281b87c173b86fb6b8a49274b8d77ff1b1d1314d082e1475a82d"
+      },
+      "195": {
+        "role": "Deckhand",
+        "sha256": "c8a9691f75885151b59e949456847092ce57f23df0f1aea35d1bd678d70e6d02"
+      },
+      "196": {
+        "role": "Chief Engineer",
+        "sha256": "6225915d6c2cf79b165909febe6dff4e46a6fc6f7ce81470dfe30bfe3fb2ae04"
+      },
+      "197": {
+        "role": "Galley Steward",
+        "sha256": "f2edf940415353957fb279c4ccd525737ad0a3f5ec9e0ebc942735f4025057aa"
+      },
+      "198": {
+        "role": "Ticket Purser",
+        "sha256": "de099c4967c4e86c9b6a2b5afc4b71ba7d7e54cb40b59cdb5da057b810ef2b5c"
+      },
+      "199": {
+        "role": "Harbor Pilot",
+        "sha256": "cad4548d8da4318022388305726bcf55e3d8d5cbd9797a53ca968b34bd1b6ab2"
+      },
+      "200": {
+        "role": "Dock Rigger",
+        "sha256": "711a86effbd3aca4eb2517e24b7522abd6a02cd308865c6c90076b3f31349f9c"
+      },
+      "201": {
+        "role": "Storm Lookout",
+        "sha256": "2474ae519d277e5fb4c77abd21480eda36e88a5b5fea6b72a01a690633b024f4"
+      },
+      "202": {
+        "role": "Engine Oiler",
+        "sha256": "dff84f214399c8b9dc723bec7a684e733c3a29c87bd36eca9aa41905d3e13c6a"
+      },
+      "203": {
+        "role": "Radio Operator",
+        "sha256": "ba14a4d127439d624c1f2648807936933110f0ec6d6366b3e02d33cf4466c595"
+      },
+      "204": {
+        "role": "Evacuee",
+        "sha256": "65eee3beb09914a09c394d9ca781c19ad3889888c720204606e2fa83b1ad28b3"
+      },
+      "205": {
+        "role": "Salvage Diver",
+        "sha256": "8ad5a5f939ea0ead6be50e9ec903d21bebaa5d2eb0685c69449c49979eed301d"
+      },
+      "206": {
+        "role": "Plaza Security",
+        "sha256": "2568d50b12b4347ed84c11d8532d41e86f642d452654011240dca3bad4161930"
+      },
+      "207": {
+        "role": "Flower Stall Vendor",
+        "sha256": "d1b7a07d290b89c94788f9be01044eed1352f2681353f74f1dd00bea384df360"
+      },
+      "208": {
+        "role": "Coffee Barista",
+        "sha256": "0f22df3f4ddd9d5296f47f7b31700d52239c49b5c193af4b76e174c2a187dace"
+      },
+      "209": {
+        "role": "Cinema Usher",
+        "sha256": "07ad46a2f3ba620de8ca752f36bdb3e6db515fe518b5a846d7167b536eaf24e0"
+      },
+      "210": {
+        "role": "Cycle Courier",
+        "sha256": "26ffe7d4b165d131dab784e78cca12c9df141848c1ac0e6c2e58c5bab2086373"
+      },
+      "211": {
+        "role": "Store Associate",
+        "sha256": "2877e2634b9fe9c1cdbdd803a1ee798f10a4f08fe2f537d0e40ebc8404940b2b"
+      },
+      "212": {
+        "role": "Window Dresser",
+        "sha256": "6fc6a91417a0153293d30116bb9995ff5e640facf4d3972fbc3fe5f2bf2e9ff7"
+      },
+      "213": {
+        "role": "Plaza Skater",
+        "sha256": "7c92bf762369c07df82617b77458c8216144ee156dab268311cba1a3692f2be0"
+      },
+      "214": {
+        "role": "Groundskeeper",
+        "sha256": "5977b9fcf5eae39efa504a9eb14daae03d6ad92a80308668dba4598fb2212725"
+      },
+      "215": {
+        "role": "Food Court Cook",
+        "sha256": "388f2c3c03687400bcc35302d0da4471e46961bb401df1d7154c20e10f584fdd"
+      },
+      "216": {
+        "role": "Park Ranger",
+        "sha256": "52da62be4ccbe847e15ef555254436bf1eb0c7bb93e1a8c60858361e13423fed"
+      },
+      "217": {
+        "role": "Trail Crew",
+        "sha256": "73e0b35001bb0113c65d4463dcc3cb16ea6b9034c3a78ff192a1561d35c8748d"
+      },
+      "218": {
+        "role": "Mountaineer",
+        "sha256": "0ebdb1a65c5dbc32bbe0e2794aec5c0c7f4fb4c7a379381454a74bfd7ec7c917"
+      },
+      "219": {
+        "role": "Fly Fisher",
+        "sha256": "add2a99eb0dc67e43b2b88c6990128830333c151ecf75f5311ffcb41f0d8dcbe"
+      },
+      "220": {
+        "role": "Fire Lookout",
+        "sha256": "54506043be62700fd16f2df9997ed6db2eac672e659e49dd74237b35c50a7f2a"
+      },
+      "221": {
+        "role": "Backcountry Medic",
+        "sha256": "95dfbd06504cde73616d81af48d12608d61ff3b6dbef908cd71ae45240637ed3"
+      },
+      "222": {
+        "role": "Day Hiker",
+        "sha256": "0aa4a1fd317e0dea16c183ccbf99587b25f03eb87b1a7a9a090ce0bcb035262e"
+      },
+      "223": {
+        "role": "Forest Surveyor",
+        "sha256": "d1eb3e6ed8622ed3720cd2eb0f56cf3fe2d3c509bc2010b6cafb6311de8263ad"
+      }
+    }
+  }
+}

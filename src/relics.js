@@ -131,11 +131,14 @@ export class SurvivalRelics {
     const radius=id==='StormReliquary'?9:id==='SunkenBell'?4.1:6.2;
     const here=game.position.clone(); here.y+=game.crouching?.52:.88;
     const target=new Vector3();
-    const nearby=director.enemies.filter(enemy=>{
-      if (!enemy.alive || enemy.practice || enemy.wakeUntil>now || enemy.convertedUntil>now || (enemy.type==='boss' && id!=='SignalBloom')) return false;
-      target.copy(enemy.position); target.y+=.88*(enemy.scale||1);
-      return here.distanceToSquared(target)<=radius*radius && clearSight(this.world,here,target);
-    }).sort((a,b)=>a.position.distanceToSquared(game.position)-b.position.distanceToSquared(game.position));
+    const nearby=director.enemies.flatMap(enemy=>{
+      if (!enemy.alive || enemy.practice || enemy.wakeUntil>now || enemy.convertedUntil>now || (enemy.type==='boss' && id!=='SignalBloom')) return [];
+      // PC relics query actor/capsule centres. A boss's enlarged artwork does
+      // not move its capsule or change the distance to its physical position.
+      target.copy(enemy.position); target.y+=.87;
+      const distance=here.distanceToSquared(target);
+      return distance<=radius*radius && clearSight(this.world,here,target) ? [{enemy,distance}] : [];
+    }).sort((a,b)=>a.distance-b.distance).map(({enemy})=>enemy);
     if (id==='SignalBloom') { game.points+=8*Math.min(6,nearby.length); return; }
     if (!nearby.length) return;
     const first=nearby[0];

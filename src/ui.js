@@ -206,7 +206,7 @@ export class UI {
     const opticGun=body.querySelector('#sight-weapon'),opticType=body.querySelector('#sight-type');
     const showOptic=()=>{opticType.value=this.profile.data.settings.sights[opticGun.value]||'Random';};
     opticGun.onchange=showOptic;showOptic();
-    opticType.onchange=this.run(()=>{const sights={...this.profile.data.settings.sights};if(opticType.value==='Random')delete sights[opticGun.value];else sights[opticGun.value]=opticType.value;this.profile.settings({sights});});
+    opticType.onchange=this.run(()=>{const sights={...this.profile.data.settings.sights};if(opticType.value==='Random')delete sights[opticGun.value];else sights[opticGun.value]=opticType.value;if(this.onSettings)this.onSettings({sights});else this.profile.settings({sights});});
     this.bind('#setting-autoFire',button=>{const patch={autoFire:this.profile.data.settings.autoFire===false};if(this.onSettings)this.onSettings(patch);else this.profile.settings(patch);const enabled=this.profile.data.settings.autoFire!==false;button.setAttribute('aria-checked',String(enabled));button.textContent=enabled?'On':'Off';});
     body.querySelector('#setting-quality').addEventListener('change',this.run(e=>{const patch={quality:e.target.value};if(this.onSettings)this.onSettings(patch);else this.profile.settings(patch);}));
     this.bind('#export-save',()=>{const url=URL.createObjectURL(new Blob([this.profile.export()],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=`last-vacancy-save-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);this.toast('Browser save exported.');});

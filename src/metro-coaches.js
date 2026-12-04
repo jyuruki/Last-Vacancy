@@ -113,7 +113,7 @@ export class CoachFleet {
     repeated('shell',this.finish,centers); repeated('glass',this.window,centers);
     const stripe=repeated('stripe',this.stripes[0],centers);
     repeated('gangway',this.finish,ways.map(x=>[x,0,0]));
-    repeated('cab',this.finish,[[cars[0]-6.4,0,0],[cars.at(-1)+6.4,0,0]]);
+    repeated('cab',this.finish,[[cars[0]-6.4,0,0],[cars[cars.length-1]+6.4,0,0]]);
     for (const side of [-1,1]) {
       for (const leaf of [-1,1]) {
         const locations=cars.flatMap(x=>[-1,1].map(end=>[x+end*RAIL.doorCenter+leaf*.6,0,side*1.45]));

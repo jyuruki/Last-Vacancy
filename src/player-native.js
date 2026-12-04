@@ -26,10 +26,10 @@ export function advanceReload(state,now,gun,capacity){
   return false;
 }
 
-export function refillNativeAmmo(guns,getStats){
+export function refillNativeAmmo(guns,getStats,reserveStacks=0){
   for(const gun of guns.filter(Boolean)){
     const capacity=getStats(gun).magazine;
     gun.mag=capacity;
-    gun.reserve=Math.max(gun.reserve,capacity*(gun.id==='Pistol'?8:5));
+    gun.reserve=Math.max(gun.reserve,capacity*(gun.id==='Pistol'?8:5)+10*reserveStacks);
   }
 }

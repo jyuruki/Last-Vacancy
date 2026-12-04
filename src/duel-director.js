@@ -40,7 +40,17 @@ function moveCaster(d,e,a,t,dt,player){
   if(a.kind===1){
     const ease=x=>1-(1-progress(x,1.25,1.95))**1.55;
     const step=a.from.distanceTo(a.to)*(ease(t)-ease(a.previous));
-    if(step)d._move(e,a.forward.x*step,a.forward.z*step,dt);
+    const previous=e.position.clone(),steps=Math.max(1,Math.ceil(Math.abs(step)/.12));
+    // Sweep the real charge in short straight steps. A blocked nose must not
+    // slide outside its warning lane or hit from the planned end of the lane.
+    for(let i=0;i<steps&&step;i++){
+      const x=e.position.x+a.forward.x*step/steps,z=e.position.z+a.forward.z*step/steps;
+      const floor=d.world.groundY?.(x,z,e.position.y)??e.position.y;
+      if(!Number.isFinite(floor)||Math.abs(floor-e.position.y)>.6||!d.world.canMove(x,z,floor,e.radius))break;
+      e.position.set(x,floor,z);
+    }
+    e.velocity.copy(e.position).sub(previous).divideScalar(Math.max(dt,.001));
+    e.walked+=e.position.distanceTo(previous);
   }
   if(a.kind===4){while(a.marks.length<3&&t>=.6*a.marks.length)a.marks.push(floorPoint(d.world,player.position));}
   if(a.kind===6&&a.previous<1.45&&t>=1.45&&a.marks.length)e.position.copy(a.marks[0]);
@@ -61,6 +71,20 @@ function moveCaster(d,e,a,t,dt,player){
     }
   }
 }
+function touchesZone(d,z,time,player,previous,enemy){
+  if(z.charge){
+    const nearest=new THREE.Line3(previous,enemy.position).closestPointToPoint(player.position,true,new THREE.Vector3());
+    return nearest.distanceToSquared(player.position)<=z.radius*z.radius;
+  }
+  const foot=player.position.clone();
+  // The visible low rings follow nearby stair treads. Measure the jump from
+  // that same floor, while keeping a different storey outside the footprint.
+  if(z.low&&Math.abs(foot.y-z.a.y)<1.75){
+    const floor=d.world.groundY?.(foot.x,foot.z,foot.y);
+    if(Number.isFinite(floor)&&Math.abs(floor-z.a.y)<.9)foot.y=z.a.y+foot.y-floor;
+  }
+  return insideFootprint(activeFootprint(z,time),foot);
+}
 export function tickDuel(d,e,dt,player){
   let a=e.bossAction;
   if(!a){
@@ -68,6 +92,7 @@ export function tickDuel(d,e,dt,player){
     a=startCast(d,e,player);
   }
   const move=DUEL_ATTACKS[a.kind],time=Math.min(move.windup+move.release,d.time-a.started);
+  const previous=e.position.clone();
   moveCaster(d,e,a,time,dt,player);
   if(!e.bossAction)return true;
   const zones=duelZones(a,time);paintDuel(a,zones,time,d.world,e.position);
@@ -87,7 +112,7 @@ export function tickDuel(d,e,dt,player){
       const sample=i===steps?zones:duelZones(a,t);
       for(let j=0;j<sample.length;j++){
         const z=sample[j];
-        if(t<z.start||t>z.end||a.hits.has(j)||!insideFootprint(activeFootprint(z,t),player.position)||!d._lineClear(e.position,player.position))continue;
+        if(t<z.start||t>z.end||a.hits.has(j)||!touchesZone(d,z,t,player,previous,e)||!d._lineClear(e.position,player.position))continue;
         a.hits.add(j);a.lastHit=t;
         if(z.slow)player.slowUntil=Math.max(player.slowUntil||0,d.time+1.85);
         if(z.pull){

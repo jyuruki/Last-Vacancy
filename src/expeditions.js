@@ -159,7 +159,7 @@ export class NativeExpeditions {
       const roll = (Number(item.stock) >>> 0) % 3;
       if (roll) {
         if (this.hooks.refillAmmo) this.hooks.refillAmmo(game);
-        else { refillNativeAmmo(game.weapons, gun => weaponStats(gun, game.perks, game.curse)); game.reloadUntil = 0; }
+        else { refillNativeAmmo(game.weapons, gun => weaponStats(gun, game.perks, game.curse), game.buffs?.Reserves || 0); game.reloadUntil = 0; }
       }
       game.points += roll === 0 ? 1800 : roll === 1 ? 450 : 850;
       message = roll === 0 ? 'Payroll recovered: 1800 points' : roll === 1 ? 'Ammunition cache and 450 points' : 'Emergency reserves and 850 points';

@@ -139,3 +139,17 @@ test('rendered consist uses eight car bodies and only opens the platform doors, 
   assert.equal(scene.children.length,0);
   assert.equal(world.canMove,nativeMove); assert.equal(world.groundY,nativeFloor);
 });
+
+test('train rendering starts in a headset browser without Array.prototype.at',()=>{
+  const original=Array.prototype.at;
+  let service;
+  try{
+    Array.prototype.at=undefined;
+    const scene=new THREE.Scene();
+    ({service}=setup({scene}));
+    assert.ok(service.fleet.models.some(model=>model.group.visible));
+  }finally{
+    Array.prototype.at=original;
+    service?.dispose();
+  }
+});

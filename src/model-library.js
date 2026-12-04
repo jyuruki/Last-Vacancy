@@ -83,11 +83,12 @@ async function showLibrary(ui,groupName,rowNumber=0,back=()=>ui.range()){
   ui.bind('#library-random',()=>{const all=Object.values(catalog).flat(),row=all[Math.floor(Math.random()*all.length)];return showLibrary(ui,row.group,catalog[row.group].indexOf(row),back);});
   ui.bind('#library-exhibit',async button=>{
     if(button.disabled)return;
+    const requestedImmersive=!!ui.inVR?.();
     button.disabled=true;button.textContent='Preparing exhibit…';
     try{
       const object=await loadLibraryModel(model,{signal:ui.previewAbort?.signal});
       if(!button.isConnected){object.userData.dispose();return;}
-      await ui.onExhibit(model,object);
+      await ui.onExhibit(model,object,{requestedImmersive});
     }catch(error){if(error.name!=='AbortError')throw error;}
     finally{if(button.isConnected){button.disabled=false;button.textContent='Exhibit in range';}}
   });

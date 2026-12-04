@@ -114,6 +114,9 @@ function makeTemplate(id,overlays){
   geometry.setAttribute('color',new THREE.BufferAttribute(col,3));
   geometry.setAttribute('skinIndex',new THREE.BufferAttribute(skin,4));
   geometry.setAttribute('skinWeight',new THREE.BufferAttribute(weights,4,true));
+  // MotelBestiary fits damage contacts to the unadorned body. Mutation
+  // overlays share these bones but must not enlarge the hittable anatomy.
+  geometry.userData.authoredCoreBounds=layers[0].slice(0,15).map(part=>new THREE.Box3().setFromArray(part.positions));
   geometry.computeVertexNormals();geometry.addGroup(0,idx.length,0);
   const material=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.82,side:THREE.DoubleSide});
   return {group,geometry,material,bones:bones.map(b=>b.name),sprites};

@@ -22,8 +22,8 @@ function walk(physics,points,label) {
     }
   }
 }
-function collision(seed) {
-  const data=upgradeMetroCapture(seedOptions(seed));
+function collision(seed,version=3) {
+  const data=upgradeMetroCapture(seedOptions(seed),version);
   const rooms=data.rooms.map(r=>({...r,center:nativePosition(r.center),opened:true}));
   const world={rooms,doors:data.passages.map(()=>({opened:true})),colliders:[]};
   return {data,world,physics:new NativeCollision(data,world)};
@@ -71,6 +71,20 @@ test('every generated passage has collision support on all four map sizes',()=>{
   for(const seed of [989863237,994057541,0x3b800321,0x3bffffff]) {
     const {physics}=collision(seed);
     for(const passage of physics.passages)walk(physics,passage.path,seed+' passage '+passage.id);
+  }
+});
+test('v39 store stairs and side exits keep full capsule clearance on all four map sizes',()=>{
+  for(const seed of [989863237,994057541,0x3b800321,0x3bffffff]) {
+    const {data,world,physics}=collision(seed,4);
+    for(const passage of physics.passages)walk(physics,passage.path,'v39 '+seed+' passage '+passage.id);
+    for(const station of data.metroPlan.stations)for(const shop of station.shops){
+      assert.ok(Number.isInteger(shop.sideRoom),'shop has an independent side exit');
+      const start=world.rooms[station.plazaRoom].center;
+      const top=world.rooms[shop.floors[shop.floors.length-1]].center.clone().add(new THREE.Vector3(0,0,4));
+      const path=physics.path(start,top);
+      assert.ok(path.length,shop.name+' reachable upper floor');
+      walk(physics,[start,...path],shop.name+' upper floor');
+    }
   }
 });
 test('rendered Terminal Zero uses native facilities with accessible mounts while v2 stays replayable',async()=>{

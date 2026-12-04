@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { prepareBestiary,clearBestiary } from '../src/bestiary.js';
 import { ProvingHall } from '../src/proving-hall.js';
 import { EnemyDirector } from '../src/enemies.js';
+import { createZombie } from '../src/models.js';
+import { authoredHitRig } from '../src/authored-hit-regions.js';
 
 test('the authored boss anatomy, moving appendages and crawling hit regions stay aligned',async t=>{
   const originalFetch=globalThis.fetch;
@@ -42,4 +44,24 @@ test('the authored boss anatomy, moving appendages and crawling hit regions stay
   assert.ok(target.y<1);
   const hit=director.raycast(target.clone().add(new THREE.Vector3(0,0,2)),new THREE.Vector3(0,0,-1),4,true)[0];
   assert.equal(hit?.enemy,e);assert.equal(hit.headshot,true);
+});
+
+test('mutation ornaments leave core boss hit regions unchanged and wrists keep the PC capsule shape',async t=>{
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async path=>new Response(await readFile(new URL('../public/'+String(path).replace(/^\.\//,''),import.meta.url)));
+  t.after(()=>{globalThis.fetch=originalFetch;clearBestiary();});
+  await prepareBestiary('');
+  for(let id=1;id<=8;id++){
+    const plain=createZombie('boss',id,{bossId:id});
+    const adorned=createZombie('boss',id,{bossId:id,mutations:['Armored','Adaptive','Volatile']});
+    try{
+      const base=authoredHitRig(plain,id),overlay=authoredHitRig(adorned,id);
+      assert.deepEqual(overlay.regions.filter(r=>r.i<15),base.regions.filter(r=>r.i<15));
+      for(const i of [5,8]){
+        const wrist=base.regions.find(r=>r.i===i);
+        assert.ok(wrist.radius>0);assert.ok(wrist.height>=wrist.radius);assert.equal(wrist.half,undefined);
+      }
+      assert.equal(base.regions.find(r=>r.i===0).offset.y,.02);
+    }finally{plain.group.userData.dispose();adorned.group.userData.dispose();}
+  }
 });

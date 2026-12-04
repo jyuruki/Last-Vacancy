@@ -44,6 +44,6 @@ test('survival Widow validates a real wall and roof, then chooses a facade or a 
     hall.raycastDistance=(_o,_d,max)=>max;
     const ground=widowRoute(hall,e,action);assert.equal(ground.mode,1);assert.ok(widowCenter(ground,3.8).y>ground.landing.y+.3);
     const dive={...action,from:action.from.clone(),to:action.to.clone()};assert.equal(fallenDive(hall,e,dive),3.6);
-    hall.canMove=()=>false;assert.equal(fallenDive(hall,e,dive),0);assert.ok(dive.to.distanceTo(dive.from)<2.01);
+    hall.canMove=()=>false;assert.equal(fallenDive(hall,e,dive),0);assert.ok(Math.abs(dive.to.distanceTo(dive.from)-.02)<1e-9);
   }finally{hall.dispose();}
 });

@@ -46,6 +46,9 @@ export class SurvivalArt {
       root.updateMatrixWorld(true);
       const bounds=new THREE.Box3().setFromObject(root);
       entry.model=root;entry.extent=bounds.getSize(new THREE.Vector3());entry.base=bounds.getCenter(new THREE.Vector3());entry.base.y=bounds.min.y;
+      // These source models are authored around their trunk/root origin.
+      // Centring a leaning crown would move the trunk away from its ground pad.
+      if(['Trees','RidgeTrees','ValleyTrees'].includes(row.group))entry.base.set(0,0,0);
       entry.parts=[];
       root.traverse(o=>{
         if(!o.isMesh)return;

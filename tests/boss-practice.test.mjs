@@ -53,3 +53,39 @@ test('the hall keeps the player inside the chamber and bullets stop at its walls
   assert.equal(hall.roomAt(hall.spawn).address,'The Proving Hall');
   assert.ok(hall.interactables.some(i=>i.type==='practice-console'));hall.dispose();
 });
+
+test('low boss waves follow nearby stair treads without reaching another storey',()=>{
+  for(const [tread,jump,expected] of [[.65,0,1],[.65,.38,0],[-.65,0,1],[-.65,.38,0],[1.2,0,0]]){
+    const hall=new ProvingHall(new THREE.Scene(),{venue:'Motel',seed:1});
+    hall.groundY=x=>x>=-.01?tread:0;
+    hall.canMove=(x,z,y,r=.28,h=1)=>Math.abs(x)+r<12&&Math.abs(z)+r<11.5&&y+h<6.1;
+    const hits=[],d=new EnemyDirector(hall.scene,hall,{onPlayerHit:n=>hits.push(n)});
+    const p={position:new THREE.Vector3(0,tread+jump,0),velocity:new THREE.Vector3(),health:100};
+    try{
+      const e=d.spawn('boss',new THREE.Vector3(-4.7,0,0),{practice:true,species:2,wave:18});
+      d.update(.02,1.3,p);assert.equal(e.bossAction.kind,2);
+      d.update(.02,1.3+1.96,p);
+      assert.equal(hits.length,expected,`tread ${tread}, jump ${jump}`);
+    }finally{d.dispose();hall.dispose();}
+  }
+});
+
+test('the Brakeman hits along his actual swept charge and stops at an obstacle inside the warning lane',()=>{
+  for(const blocked of [false,true]){
+    const hall=new ProvingHall(new THREE.Scene(),{venue:'Motel',seed:1}),canMove=hall.canMove.bind(hall);
+    // A low obstacle blocks the body, while the survivor stays visible above it.
+    hall.canMove=(x,z,y,r=.25,h)=>canMove(x,z,y,r,h)&&!(blocked&&r>.2&&Math.abs(x+2)<r+.02&&Math.abs(z)<1);
+    const hits=[],d=new EnemyDirector(hall.scene,hall,{onPlayerHit:n=>hits.push(n)});
+    const p={position:new THREE.Vector3(),velocity:new THREE.Vector3(),health:100};
+    try{
+      const e=d.spawn('boss',new THREE.Vector3(-4,0,0),{practice:true,species:1,wave:18});
+      d.update(.02,1.3,p);assert.equal(e.bossAction.kind,1);
+      for(let t=1.34;t<3.3;t+=.04)d.update(.04,t,p);
+      assert.equal(hits.length,blocked?0:1);
+      assert.ok(e.walked>0,'the running pose follows actual charge travel');
+      assert.equal(e.position.z,0,'a blocked charge stays in its warned lane');
+      if(blocked)assert.ok(e.position.x<-2.8);
+      else assert.ok(Math.abs(e.position.x)<.01);
+    }finally{d.dispose();hall.dispose();}
+  }
+});

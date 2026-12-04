@@ -51,7 +51,10 @@ function shop(g,s,plaza,local,dx,sign,department,serial) {
     const bottom=point(x+lane,base-3.4,z-stairRun/2),top=point(x+lane,base,z+stairRun/2);
     if (old && department && g.trades) {
       const flights=[-1,1].map(side=>{
-        const cx=x+side*(hx-2.1), run=stairRun*(f%2?1:-1)*side;
+        // Keep each stack parallel from floor to floor. Reversing a flight
+        // directly above the last one wedges the survivor under its underside
+        // before reaching the landing.
+        const cx=x+side*(hx-2.1), run=stairRun*side;
         return [point(cx,base-3.4,z-run/2),point(cx,base,z+run/2)];
       });
       g.floorWithStairwells(room,f%2?3:8,flights.map(([a,b])=>[a.x-flightHalf,a.x+flightHalf,Math.min(a.z,b.z),Math.max(a.z,b.z)]));

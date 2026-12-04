@@ -1,14 +1,14 @@
 # Last Vacancy — Browser Port
 
-A single-player browser adaptation of the creator’s **Last Vacancy 0.24.0** Unreal project. The game runs with Three.js, Vite and the original procedural map builders compiled to WebAssembly. It includes the supplied weapon models, adapted textures and recorded audio; playing does not require Unreal or a Windows streaming host.
+A single-player browser adaptation of the creator’s **Last Vacancy PC v0.39.0**, with its own **0.29.0** release number. Last Vacancy is a procedurally generated zombie survival game. The browser game uses Three.js, Vite, the original procedural map builders compiled to WebAssembly, and browser ports of the later PC gameplay and map additions. Playing does not require Unreal or a Windows streaming host.
+
+The reference is [`jyuruki/Last-Vacancy-PC@d46861c`](https://github.com/jyuruki/Last-Vacancy-PC/tree/d46861c557ef88723b915b6ad84b325d40f01f7f). This repository remains the separate phone, desktop-browser and WebXR edition. Its touch controls, screen auto-fire, trigger-only VR firing, headset interfaces, iPhone Home Screen support and existing browser saves are retained.
 
 This repository contains the editable browser source and runtime assets. See [PORT_COVERAGE.md](PORT_COVERAGE.md) for the boundaries of the port and [public/CREDITS.txt](public/CREDITS.txt) for asset attribution.
 
 ## Play
 
-**[Open Last Vacancy](https://last-vacancy-mobile.insub.chatgpt.site)** on a phone, computer, or WebXR headset.
-
-The game is also published on **[GitHub Pages](https://jyuruki.github.io/Last-Vacancy/)**. The workflow’s `github-pages` environment reports the deployed version.
+**[Open Last Vacancy on GitHub Pages](https://jyuruki.github.io/Last-Vacancy/)** on a phone, computer, or WebXR headset. The workflow’s `github-pages` environment reports the deployed version from this repository.
 
 Choose a location, map size and seed, then select **Check in**. Touch controls appear on touch devices. Landscape orientation gives the view and controls more room. The first interaction enables browser audio.
 
@@ -69,15 +69,26 @@ Standard gamepads use the sticks for movement/look, triggers for aim/fire, A for
 - Cosmetic progression, mastery, cases, inventory, item inspection, favorites, equipment, scrap recycling, career history and save backup/import.
 - A firing range that awards no progression, a collection dashboard, keyboard/mouse controls, touch controls and standard gamepad input.
 
+### PC v39 additions in browser 0.29.0
+
+- **Complete model library:** all **2,330 original GLB models in 79 collections**, with rotation controls and a temporary exhibit stand in the firing range. Packages load on demand; the full collection is not downloaded when a run starts.
+- **Articulated enemies and eight boss duels:** original boss bodies, clothing and appendages, signature attacks, attack cues, weak points and enraged phases. The Proving Hall lets you practice every boss from full or half health, counts prevented hits/damage and preserves your practice loadout.
+- **Terminal Zero metro:** named lines, shared stations, street districts, scheduled passenger trains, recorded departure chimes, eight connected coaches, boarding and walking between coaches while moving.
+- **Map additions:** folding arches in The Inbetween, the glass lift in Vertigo, open Timberline exploration and crossings, expanded furnishing and scenery roles, and local ordinary-zombie casts for all seven venues.
+- **Twelve survival relics:** the complete shuffled deck, kill/boss drops, collectible displays and timed effects. Permanent profile progression stays cosmetic.
+- **Run options and records:** named saved layouts, standard/procedural routes, optional wave-buff drafts, chase-speed controls, optic preferences and per-venue best rounds. Earlier browser layout versions replay with their recorded generator and facility seed.
+
+Model-library and creature provenance is recorded under `scripts/` and checked by the regression suite. See [PORT_HANDOFF.md](PORT_HANDOFF.md) for the continuation checkpoint and [VALIDATION.md](VALIDATION.md) for the release evidence.
+
 Permanent progression is cosmetic. Account XP, mastery, inventory rarity, finish, pattern, wear and knife shape do not improve combat statistics. Each survival run begins with the same equipment and buys its own perks and upgrades. Cases are earned through play; there are no paid cases or keys.
 
 ## Current parity and testing limits
 
-The original C++ map builders run in WebAssembly, while Three.js and JavaScript provide rendering, movement, combat, menus and saving. **This is not the Unreal Engine running in a browser, and complete 1:1 equivalence is not certified.** Browser materials, lighting, effects, collision tolerances and some ambient animation differ. Matching the same numeric seed against the Windows executable is not yet certified. The detailed feature matrix and adaptation notes are in [PORT_COVERAGE.md](PORT_COVERAGE.md).
+The original C++ map builders run in WebAssembly; later metro and scenery additions are adapted in JavaScript, alongside rendering, movement, combat, menus and saving. **Complete Unreal/browser 1:1 equivalence is not certified.** Browser materials, lighting, effects, collision tolerances and some ambient animation differ. Matching the same numeric seed against the Windows executable is not yet certified. The detailed feature matrix and adaptation notes are in [PORT_COVERAGE.md](PORT_COVERAGE.md).
 
 Physical iPhone/Safari testing remains outstanding. A desktop viewport set to phone dimensions does not establish real-device performance, multitouch behavior or memory limits. Start with **Compact** and **Auto** graphics on a phone. Dense Nature maps retain their source geometry and can require substantially more memory than indoor locations; larger Nature sizes have not been qualified for iPhone.
 
-Automated tests exercise the browser rules, original generator fixtures, collision, world geometry, enemies, input and cosmetic saves. They do not run the original Unreal executable or replace a rendered playthrough on a real device. The previous review browser had WebGL disabled, so its UI checks could not verify a complete 3D survival run.
+Automated tests exercise the browser rules, original generator fixtures, collision, world geometry, enemies, input and cosmetic saves. They do not run the original Unreal executable or replace a rendered playthrough on a real device. The review browser has WebGL disabled, so its UI checks cannot verify a complete rendered 3D survival run. Headless integration checks execute the actual mode-start code, native generators, collision and actor setup, but do not measure graphics or headset performance.
 
 ## Develop and build
 

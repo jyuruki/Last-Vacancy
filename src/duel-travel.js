@@ -123,7 +123,7 @@ export function fallenDive(world,enemy,action) {
       if(valid){action.to.copy(seat).y-=height;return lift;}
     }
   }
-  action.to.copy(from).addScaledVector(forward,2);return 0;
+  action.to.copy(from).addScaledVector(forward,.02);return 0;
 }
 
 // Orient the animated body around the spider's abdomen. The movement capsule

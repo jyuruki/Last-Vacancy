@@ -92,3 +92,12 @@ test('Jade pays for walking distance and skips transit, teleports and stationary
   for(let i=13;i<=24;i++){game.position.x+=1;tick(i*.25);}assert.equal(game.points,35);
   game.metro=null;game.velocity.x=0;game.position.x+=1;tick(7);assert.equal(game.points,35);
 });
+
+test('Signal Bloom measures a giant boss from its capsule rather than its enlarged artwork',()=>{
+  const {game,activate,tick}=fixture();
+  game.director.enemies=[{type:'boss',alive:true,position:new Vector3(6.1,0,0),scale:4}];
+  activate('SignalBloom');tick(1);
+  assert.equal(game.points,8);
+  game.director.enemies[0].position.y=1.4;tick(6);
+  assert.equal(game.points,8,'the real vertical distance still excludes a boss outside the radius');
+});

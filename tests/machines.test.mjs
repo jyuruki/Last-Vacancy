@@ -113,3 +113,29 @@ test('power and failed acquisition keep machine payment and custody consistent',
   assert.equal(player.machineSlot, -1);
   assert.equal(player.weaponInMachine, false);
 });
+
+test('Reserves grants extra rounds on acquisition, duplicate refills and both Pack return paths', () => {
+  const player = game(), machines = new NativeMachines();
+  player.buffs = { Reserves: 2 };
+  const magazine = WEAPONS.find(gun => gun.id === 'Carbine').magazine;
+  machines.giveWeapon('Carbine', player);
+  assert.equal(player.weapons[1].reserve, magazine * 5 + 20);
+  machines.giveWeapon('Carbine', player);
+  assert.equal(player.weapons[1].reserve, magazine * 8 + 26);
+  player.slot = 0;
+  machines.giveWeapon('Carbine', player);
+  assert.equal(player.weapons[1].reserve, magazine * 10 + 32);
+  player.weapons[1].reserve = 9998;
+  machines.giveWeapon('Carbine', player);assert.equal(player.weapons[1].reserve, 9999);
+  for (const automatic of [false, true]) {
+    const owner = game(), station = new NativeMachines();
+    owner.buffs = { Reserves: 2 };owner.weapons[0].reserve = 5;
+    owner.weapons[1] = makeWeapon('Carbine');
+    station.interact(pack, owner, { evolution: 'Electrical' });
+    if (automatic) owner.slot = 1;
+    owner.time = automatic ? 26.001 : 12.5;station.update(owner);
+    if (!automatic) station.interact(pack, owner);
+    assert.equal(owner.weapons[0].reserve, 83, automatic ? 'automatic spare return' : 'manual active return');
+    assert.equal(owner.weapons[0].mag, 24);
+  }
+});

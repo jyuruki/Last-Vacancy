@@ -69,3 +69,21 @@ test('streamed scenery instances share a model and revert to captured fixtures o
   assert.equal(world.group.children[0].visible,false);original.getMatrixAt(0,observed);assert.ok(observed.equals(matrix));
   art.dispose();assert.equal(disposed,1);assert.equal(world.group.children.length,0);original.dispose();original.geometry.dispose();original.material.dispose();
 });
+
+test('leaning source trees keep their authored roots at the terrain pad',async()=>{
+  for(const group of ['Trees','RidgeTrees','ValleyTrees','Offices']){
+    const lot={room:0,group,match:'',size:[200,200,600],yaw:90,position:[400,500,300],key:83};
+    const model={group,name:'Asymmetric',label:'Asymmetric',metres:[2,2,6],rigged:false};
+    const world={group:new THREE.Group(),nativeData:{scenery:[lot]}};
+    const art=new SurvivalArt(world,{catalog:{[group]:[model]},loadModel:async()=>{
+      // A canopy can be offset from the trunk's origin in two directions.
+      const root=new THREE.Mesh(new THREE.BoxGeometry(2,6,2).translate(2,3,1),new THREE.MeshBasicMaterial());
+      root.userData.dispose=()=>{root.geometry.dispose();root.material.dispose();};return root;
+    }});
+    art.update(new THREE.Vector3(4,3,5),0);await Promise.resolve();art.update(new THREE.Vector3(4,3,5),.3);
+    const transform=new THREE.Matrix4();world.group.children[0].getMatrixAt(0,transform);
+    const origin=new THREE.Vector3().applyMatrix4(transform);
+    assert.deepEqual(origin.toArray(),group==='Offices'?[2,3,4]:[4,3,5],group);
+    art.dispose();
+  }
+});

@@ -15,19 +15,22 @@ function fitTemplate(rig,species){
     const p=bone.position.clone().add(rest.get(bone.parent)||vec());rest.set(bone,p);return p;
   });
   const crown=Math.max(1.55,...bounds.map((b,i)=>b.isEmpty()?0:origins[i].y+b.max.y+.06));
+  // Keep ornaments in the visual clearance above, but use only the source
+  // body's vertices for its fifteen core damage regions (MotelBestiary.cpp).
+  geometry.userData.authoredCoreBounds?.forEach((bound,i)=>{bounds[i]=bound;});
   const regions=[];
   const volume=(i,region,offset,half)=>regions.push({i,region,offset,half});
   const capsule=(i,region,offset,radius,height)=>regions.push({i,region,offset,radius,height});
   for(let i=0;i<15;i++){
     if(bounds[i].isEmpty())continue;
     const bound=bounds[i],size=bound.getSize(vec()).multiplyScalar(.5),c=bound.getCenter(vec());
-    if(i===0)volume(i,'torso',vec(),vec(clamp(.79*size.x,.14,.29),.10,clamp(.76*size.z,.11,.28)));
+    if(i===0)volume(i,'torso',vec(0,.02,0),vec(clamp(.79*size.x,.14,.29),.10,clamp(.76*size.z,.11,.28)));
     else if(i===1){
       const h=clamp(bones[2].position.y,.32,.70),half=vec(clamp(.77*size.x,.14,.36),h*.27,clamp(.72*size.z,.11,.30));
       for(const f of [.25,.74])volume(i,'torso',vec(0,h*f,0),half);
     }else{
       const head=i===2,region=head?'head':bones[i].name.replace(/Elbow|Hand/,'Arm').replace(/Knee|Foot/,'Leg');
-      if([5,8,11,14].includes(i)){
+      if([11,14].includes(i)){
         volume(i,region,c,vec(clamp(size.x,.04,.12),clamp(size.y,.04,.10),clamp(size.z,.04,.21)));
       }else{
         const radius=clamp(.76*Math.min(size.z,size.x),.04,head?.21:.15);
