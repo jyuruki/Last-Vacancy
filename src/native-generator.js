@@ -1,3 +1,4 @@
+import { upgradeMetroCapture } from './metro-layout.js';
 import { WASI, File, OpenFile, ConsoleStdout } from '@bjorn3/browser_wasi_shim';
 import { assetUrl } from './assets-manifest.js';
 import { hashSeed } from './world-data.js';
@@ -143,7 +144,7 @@ export async function loadNativeRuntime(bytes){
   return pending;
 }
 
-export function generateNativeWorld({venue='Motel',size=1,seed,facilitySeed}){
+export function generateNativeWorld({venue='Motel',size=1,seed,facilitySeed,worldVersion}){
   if(!generatorModule)throw new Error('The native map generator is not ready.');
   if(!NATIVE_VENUES.includes(venue))throw new Error(`Native generation is unavailable for ${venue}.`);
   const nativeSeed=nativeSeedFor(venue,size,seed),chunks=[],errors=[],decode=new TextDecoder(),errorDecode=new TextDecoder();
@@ -160,5 +161,6 @@ export function generateNativeWorld({venue='Motel',size=1,seed,facilitySeed}){
   if(status!==0)throw new Error(`Native map generation failed: ${errors.join('').trim()||`exit ${status}`}`);
   const data=decodeNativeMeshes(JSON.parse(chunks.join('')+decode.decode()));
   if(!data.rooms?.length||!Array.isArray(data.shapes))throw new Error('The native generator returned incomplete map geometry.');
-  return {...data,venue,size,requestedSeed:String(seed),nativeSeed};
+  const capture={...data,venue,size,requestedSeed:String(seed),nativeSeed};
+  return worldVersion===3&&venue==='TerminalZero'?upgradeMetroCapture(capture):capture;
 }

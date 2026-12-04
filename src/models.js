@@ -341,7 +341,7 @@ export function createZombie(variant='normal',seed=1,options={}) {
   group.add(mesh);
   group.userData.dispose=()=>{skeleton.dispose();materials.forEach(material=>material.dispose());};
   const appendages=(authored?.sprites||[]).map(([name,motion])=>[part(name),motion]);
-  return {group,mesh,authored:!!authored,animateAppendages:appendages.length?time=>animateAppendages(appendages,time):null,head:part('Head'),torso:part('Torso'),hips:part('Hips'),
+  return {group,mesh,authored:!!authored,sprites:authored?.sprites||[],animateAppendages:appendages.length?time=>animateAppendages(appendages,time):null,head:part('Head'),torso:part('Torso'),hips:part('Hips'),
     limbs:{leftArm:part('leftArm'),rightArm:part('rightArm'),leftLeg:part('leftLeg'),rightLeg:part('rightLeg')},
     elbows:{left:part('leftElbow'),right:part('rightElbow')},knees:{left:part('leftKnee'),right:part('rightKnee')}};
 }

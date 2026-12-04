@@ -386,7 +386,8 @@ export class VRPanel {
     const n = this.hudNodes;
     const round = copy(n['wave-label']) + ' ' + copy(n.wave);
     const practice = copy(n['wave-label']) === 'PRACTICE';
-    const remaining = practice ? '' : copy(n.remaining).replace('remaining','left');
+    const drill = practice && copy(n.health) === 'INVULNERABLE';
+    const remaining = !practice || drill ? copy(n.remaining).replace('remaining','left') : '';
     const interaction = n.interaction && !n.interaction.classList.contains('hidden')
       ? [...n.interaction.childNodes].filter(child => child.nodeName !== 'KBD').map(copy).join(' ') : '';
     const perks = [...(n.perks?.children || [])].map(el => el.title);
@@ -401,11 +402,11 @@ export class VRPanel {
     return {
       health: copy(n.health).replace('HEALTH','HP'), healthRatio: Math.min(1,Math.max(0,(parseFloat(n['health-bar']?.style.width)||0)/100)),
       points: copy(n.points).replace('POINTS','PTS'), ammo: copy(n.ammo),
-      wave: practice ? 'PRACTICE' : [round,remaining].filter(Boolean).join(' · '),
+      wave: drill ? remaining : practice ? 'PRACTICE' : [round,remaining].filter(Boolean).join(' · '),
       weapon: copy(n['weapon-name']), feedback, location: copy(n.location),
       equipment: copy(n['build-tag']), perks: perks.join(' · '), perkCount: perks.length,
       notice: this.lastToast || (notice.toUpperCase() === round.toUpperCase() ? '' : notice),
-      interaction: clean(interaction), objective: practice ? '' : copy(n.objective)
+      interaction: clean(interaction), objective: practice && !drill ? '' : copy(n.objective)
     };
   }
 

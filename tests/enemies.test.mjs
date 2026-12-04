@@ -225,28 +225,24 @@ test('an attack has a windup and moving out of its fixed strike aim avoids it', 
   assert.equal(hits, 0);
 });
 
-test('boss attacks are telegraphed, never damage their source, and headshots interrupt', t => {
-  let hits = 0;
-  const { director: d, player: p } = fixture({ venue: 'Vertigo' }, { onPlayerHit: () => hits++ });
-  t.after(() => d.dispose());
-  const e = d.spawn('boss', v(), { wave: 11 });
-  const original = e.health;
-  e.wakeUntil = 0; e.nextBossAction = 0; p.position.set(2, 0, 0);
-  d.update(.02, .02, p);
-  assert.equal(e.bossAction.phase, 'windup');
-  assert.equal(hits, 0);
-  d.update(.02, 1.3, p);
-  assert.equal(hits, 0);
-  d.update(.02, 1.6, p);
-  assert.equal(hits, 1);
-  assert.equal(e.health, original);
-  d.update(.02, 2.3, p);
-  e.nextBossAction = 0;
-  d.update(.02, 2.4, p);
-  assert.equal(e.bossAction.phase, 'windup');
-  d.damage(e, 10, { headshot: true, weaponId: 'Pistol' });
-  assert.equal(e.bossAction, null);
-  assert.ok(e.exposedUntil > d.time);
+test('the v38 bell strike is telegraphed and sustained head pressure interrupts the second cast', t => {
+  let hits=0;
+  const {director:d,player:p}=fixture({venue:'Nature'},{onPlayerHit:()=>hits++});
+  t.after(()=>d.dispose());
+  const e=d.spawn('boss',v(),{wave:11,species:3});
+  const original=e.health;
+  e.wakeUntil=0;e.nextBossAction=0;p.position.set(2,0,0);
+  d.update(.02,.02,p);
+  assert.equal(e.bossAction.phase,'windup');
+  assert.equal(e.bossAction.kind,3);
+  steps(d,p,.02,1.44);assert.equal(hits,0);
+  steps(d,p,1.44,1.66);assert.equal(hits,1);assert.equal(e.health,original);
+  steps(d,p,1.66,3.08);assert.equal(e.bossAction,null);
+  e.nextBossAction=0;d.update(.02,3.10,p);
+  assert.equal(e.bossAction.kind,11);
+  d.damage(e,10,{headshot:true,weaponId:'Pistol'});assert.ok(e.bossAction);
+  d.damage(e,original*.10,{headshot:true,weaponId:'Pistol'});
+  assert.equal(e.bossAction,null);assert.ok(e.exposedUntil>d.time);
 });
 
 test('geometric head hits stop at opaque world geometry', t => {
@@ -295,7 +291,7 @@ test('scheduled and quest boss waves spend a one-enemy duel budget', t => {
   d.update(.02, .02, p);
   assert.equal(d.activeCount, 1);
   assert.equal(d.pending, 0);
-  assert.equal(d.boss.species, 2, 'Terminal Zero uses its native Cantor-derived Conductor');
+  assert.equal(d.boss.species, 8, 'Terminal Zero uses the Conductor and its rail attacks');
   d.damage(d.boss, 10000, { weaponId: 'Pistol' });
   d.update(.02, .04, p);
   assert.equal(completed, 1);
@@ -356,20 +352,15 @@ test('stalker/carrier simultaneous caps and pressure recovery match the source',
   assert.equal(d._variant(stalkerOrdinal), 'normal');
 });
 
-test('a missed expanding chord exposes its caster and jumping clears the source height check', t => {
-  let hits = 0;
-  const { director: d, player: p } = fixture({}, { onPlayerHit: () => hits++ });
-  t.after(() => d.dispose());
-  const enemy = d.spawn('boss', v(), { wave: 11 });
-  enemy.wakeUntil = 0; enemy.nextBossAction = 0; p.position.set(0, 0, 2);
-  d.update(.02, .02, p);
-  assert.equal(enemy.bossAction.kind, 'shock');
-  p.position.y = .65;
-  steps(d, p, .02, 2.6);
-  assert.equal(hits, 0);
-  assert.equal(enemy.bossAction, null);
-  assert.ok(enemy.exposedUntil > d.time);
-  assert.equal(BOSS_ATTACKS[enemy.species].damage, 25);
+test('both expanding Cantor waves can be jumped and a clean dodge exposes the boss', t => {
+  let hits=0;
+  const {director:d,player:p}=fixture({venue:'Nature',canMove:()=>true},{onPlayerHit:()=>hits++});
+  t.after(()=>d.dispose());
+  const e=d.spawn('boss',v(),{wave:11,species:2});e.wakeUntil=0;e.nextBossAction=0;
+  p.position.set(0,0,2);d.update(.02,.02,p);assert.equal(e.bossAction.kind,2);
+  p.position.y=.65;steps(d,p,.02,4.28);
+  assert.equal(hits,0);assert.equal(e.bossAction,null);
+  assert.ok(e.exposedUntil>d.time);assert.equal(BOSS_ATTACKS[e.species].damage,19);
 });
 
 test('mirror followers use a clear landing, respect the player exclusion radius, and expire after eight seconds', t => {
