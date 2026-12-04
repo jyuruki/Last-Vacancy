@@ -13,6 +13,8 @@ import { VENUES, SIZE_NAMES, randomFor } from './world-data.js';
 import { WEAPONS, WEAPON_BY_ID, PERKS, EVOLUTIONS } from './data.js';
 import { loadAssets, prepareWeaponArt, createGun, createKnife } from './models.js';
 import { EnemyDirector } from './enemies.js';
+import { DUELISTS } from './boss-duels.js';
+import { ProvingHall } from './proving-hall.js';
 import { ProfileStore, uid } from './profile.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
@@ -104,7 +106,7 @@ input.attachTouch();document.body.classList.toggle('touch-mode',input.touch);
 let vrPanel=null;
 const vr=graphicsReady?new VRRig({renderer,scene,onAction:handleVRAction,onStart:enterImmersion,onEnd:leaveImmersion,onPause:pause}):null;
 let immersiveAvailable=false;
-ui=new UI({profile,onStart:config=>start(config),onPractice:id=>startPractice(id),onResume:resume,onEndRun:()=>endRun('retired'),onPreview:selectLobbyVenue,onPreparePreview:prepareWeaponArt,onRequestPreview:config=>{previewEnabled=true;return preview(config);},onSettings:settings=>applySettings(settings),onSound:key=>{sound.unlock();sound.play(key);},
+ui=new UI({profile,onStart:config=>start(config),onPractice:id=>startPractice(id),onBossPractice:(bossId,enraged,id)=>startPractice(id,bossId,enraged),onResume:resume,onEndRun:()=>endRun('retired'),onPreview:selectLobbyVenue,onPreparePreview:prepareWeaponArt,onRequestPreview:config=>{previewEnabled=true;return preview(config);},onSettings:settings=>applySettings(settings),onSound:key=>{sound.unlock();sound.play(key);},
  onVR:toggleVR,inVR:()=>!!vr?.active,hasVR:()=>immersiveAvailable,onMap:showMap,onInspect:()=>{resume();inspectWeapon();}});
 async function refreshVRSupport(){
  try{immersiveAvailable=!!(await vr?.supported());}catch{immersiveAvailable=false;}
@@ -223,6 +225,8 @@ async function start(config,practice=false,practiceGun='Pistol'){
  if(!graphicsReady){ui.modal({title:'3D graphics are unavailable',kicker:'WEBGL REQUIRED',body:'<p>This browser has disabled 3D graphics. Open the game in Safari or Chrome with WebGL available, then reload.</p><p>Your collection and save backup tools remain available here.</p>',buttons:[{label:'Back to lobby',primary:true,onClick:()=>ui.home()}]});return;}
  if(!loaded)return;starting=true;
  const startedImmersive=!!vr?.active;
+ const drill=practice&&DUELISTS[config.bossId-1]?{id:config.bossId,enraged:!!config.enraged,hits:0,damage:0,defeated:false}:null;
+ const rangeKit=practice&&game?.practice&&game.state!=='ended'&&current()?.id===practiceGun?{weapons:game.weapons.map(g=>g&&{...g}),slot:game.slot}:null;
  let loadStage='artwork',loadDetails={};
  try{
  // A browser may suspend audio until another gesture. World loading can proceed independently.
@@ -236,26 +240,31 @@ async function start(config,practice=false,practiceGun='Pistol'){
  await yieldLoadingFrame();
  await loadAssets((progress,label)=>ui.loading(.02+progress*.55,label));
  loadStage='generation';
- ui.loading(.60,'Building the original procedural map');
- const nativeData=config.worldVersion===1?null:await generateNativeWorldAsync({venue,size,seed,facilitySeed:config.facilitySeed});
+ ui.loading(.60,drill?'Opening the Proving Hall':'Building the original procedural map');
+ const nativeData=drill||config.worldVersion===1?null:await generateNativeWorldAsync({venue,size,seed,facilitySeed:config.facilitySeed});
  loadStage='map-artwork';
  if(nativeData){loadDetails.facilitySeed=nativeData.facilitySeed;loadDetails.nativeSeed=nativeData.nativeSeed;await loadNativeAssetsForVenue(venue,nativeData);}
  loadStage='scene';
  ui.loading(.82,'Building the scene and collision');await yieldLoadingFrame();
- world=config.worldVersion===1?new LegacyWorld(scene,{venue,size,seed}):new NativeWorld(scene,{venue,size,seed,nativeData});
+ world=drill?new ProvingHall(scene,{venue,seed}):config.worldVersion===1?new LegacyWorld(scene,{venue,size,seed}):new NativeWorld(scene,{venue,size,seed,nativeData});
  lastFootstep=-1;hitUntil=0;hudTick=0;saveAt=0;noticeUntil=0;$('#travel-screen').style.opacity='0';
  const position=world.spawn.clone(),mutationSeed=1+Math.floor(Math.random()*2147483645);
  game={state:'playing',practice,venue,size,seed,mutationSeed,position,velocity:new THREE.Vector3(),yaw:world.spawnYaw||0,pitch:0,vertical:0,grounded:true,health:100,points:500,perks:new Set(),weapons:[makeWeapon(practiceGun),null],slot:0,power:false,curse:'',quest:0,questSouls:0,questComplete:false,questTarget:null,time:0,waveWait:practice?Infinity:1,record:newRecord({id:uid(),venue,size,seed}),rng:randomFor(`loot:${venue}:${size}:${seed}`),nextShot:0,reloadUntil:0,reloadStart:0,knifeUntil:0,nextKnife:0,recoil:0,aimBlend:0,bob:0,lastHurt:-10,invulnUntil:0,instaUntil:0,doubleUntil:0,infiniteUntil:0,slowUntil:0,burstLeft:0,nextBurst:0,shotId:0,harvest:0,inspectUntil:0,interaction:null,finishRequested:false,nextGrowl:6,nextCheckpoint:25};
+ game.drill=drill;
+ if(rangeKit){game.weapons=rangeKit.weapons;game.slot=rangeKit.slot;}
  game.waveWait=practice?Infinity:1;game.questState=new NativeQuest(world.nativeSeed??seed,venue);game.hasQuest=world.interactables.filter(i=>i.type==='quest').length===3;game.record.nativeSeed=world.nativeSeed;game.record.facilitySeed=world.nativeData?.facilitySeed;game.record.mutationSeed=mutationSeed;game.record.worldVersion=world.layout.version;game.machineSlot=-1;game.weaponInMachine=false;game.machineDisplays=new Map();
  game.machines=new NativeMachines({venue,random:game.rng,spend,giveWeapon,onEvent:machineEvent});
- if(practice){game.points=99999;game.power=true;world.setPower?.(true);game.weapons[0].reserve=9999;game.health=100;}
+ if(practice){game.points=99999;game.power=true;world.setPower?.(true);for(const gun of game.weapons)if(gun){gun.reserve=9999;gun.mag=weaponStats(gun,game.perks,game.curse).magazine;}game.health=100;}
  game.director=new EnemyDirector(scene,world,{onPlayerHit:(amount,ctx)=>hurt(amount,ctx),onKill:(enemy,ctx)=>onKill(enemy,ctx),onWaveStart:n=>{game.record.wave=n;notice(`ROUND ${String(n).padStart(2,'0')}`,3.6);sound.play('Wave',.6);world.shiftMirrors?.(n);checkpoint();},onWaveEnd:n=>{game.record.completedWaves=n;game.waveWait=5;notice(`ROUND ${n} CLEARED · NEXT ROUND IN 5`,4);checkpoint();},onEvent:event=>enemyEvent(event),onDrop:drop=>spawnDrop(drop),mutationSeed,practice});
  game.expeditions=new NativeExpeditions(world,{scene,notice,sound:id=>sound.play(id,.65),claimWeapon:giveWeapon,onEvent:(kind,id)=>{(game.record.events??=[]).push({kind,id,at:game.time});if(kind==='QuestComplete')game.record.questComplete=true;}});
  if(vr?.active)vr.place(position,game.yaw);
  setGun();ui.loaded();ui.hide();$('#hud').classList.remove('hidden');$('#touch-controls').classList.toggle('hidden',!input.touch);input.setActive(true);camera.rotation.set(0,game.yaw,0);camera.position.copy(position).add(new THREE.Vector3(0,SURVIVOR.eye,0));
- safeSave(()=>profile.settings({venue,size}));resize();
+ if(!practice)safeSave(()=>profile.settings({venue,size}));resize();
  sound.play('MenuConfirm',.7);sound.ambience(venue==='Nature'?'ambient':'');
- if(practice){spawnPracticeTargets();notice('FIRING RANGE · NO CAREER REWARDS',5);}else notice(input.touch&&!vr?.active?'DRAG RIGHT TO LOOK · LEFT STICK TO MOVE':'SURVIVE THE NIGHT · FIND THE POWER',4.7);
+ if(drill){
+  game.director.spawn('boss',world.bossSpawn,{practice:true,species:drill.id,enraged:drill.enraged,wave:18});
+  notice('PROVING HALL · '+DUELISTS[drill.id-1][0].toUpperCase()+' · '+(drill.enraged?'ENRAGED':'NORMAL'),4);
+ }else if(practice){spawnPracticeTargets();notice('FIRING RANGE · NO CAREER REWARDS',5);}else notice(input.touch&&!vr?.active?'DRAG RIGHT TO LOOK · LEFT STICK TO MOVE':'SURVIVE THE NIGHT · FIND THE POWER',4.7);
  if(startedImmersive&&(!vr?.active||vr.session?.visibilityState==='hidden'||vr.session?.visibilityState==='visible-blurred'))pause();
  else if(!input.touch&&!vr?.active)renderer.domElement.requestPointerLock?.()?.catch?.(()=>notice('CLICK THE GAME TO CAPTURE YOUR MOUSE',3));
  }catch(error){
@@ -269,10 +278,12 @@ async function start(config,practice=false,practiceGun='Pistol'){
  }
  finally{starting=false;resetFrameTime();}
 }
-function startPractice(id='Pistol'){start({venue:profile.data.settings.venue||'TerminalZero',size:0,seed:'FIRING-RANGE'},true,WEAPON_BY_ID[id]?id:'Pistol');}
+function startPractice(id='Pistol',bossId=0,enraged=false){
+ return start({venue:profile.data.settings.venue||'TerminalZero',size:0,seed:bossId?'PROVING-HALL':'FIRING-RANGE',bossId,enraged},true,WEAPON_BY_ID[id]?id:'Pistol');
+}
 function spawnPracticeTargets(){if(!game?.practice)return;const room=world.roomAt(game.position);if(!room)return;const forward=new THREE.Vector3(-Math.sin(game.yaw),0,-Math.cos(game.yaw)),right=new THREE.Vector3(Math.cos(game.yaw),0,-Math.sin(game.yaw));for(let i=0;i<3;i++){let pos=game.position.clone().addScaledVector(forward,4.2+(i%2)*1.2).addScaledVector(right,(i-1)*2);if(!world.canMove(pos.x,pos.z,pos.y,.35)){pos=room.center.clone();pos.x+=(i-1)*1.3;pos.y=game.position.y;}game.director.spawn(['normal','stalker','carrier'][i],pos,{practice:true,stationary:true,wave:1});}}
 function active(){return game?.state==='playing';}
-function pause(){if(!active())return;game.state='paused';updateInteractionPrompt(null);input.setActive(false);sound.pause();checkpoint();ui.pause({wave:game.record.wave,kills:game.record.kills,venue:game.venue,seed:game.seed,seconds:game.time,practice:game.practice,weaponId:game.weapons[game.slot].id});}
+function pause(){if(!active())return;game.state='paused';updateInteractionPrompt(null);input.setActive(false);sound.pause();checkpoint();ui.pause({wave:game.record.wave,kills:game.record.kills,venue:game.venue,seed:game.seed,seconds:game.time,practice:game.practice,drill:game.drill,weaponId:game.weapons[game.slot].id});}
 function pauseForModal(){if(!game||game.state==='ended')return;game.state='paused';updateInteractionPrompt(null);input.setActive(false);}
 function resume(){if(!game||game.state==='ended')return;resetFrameTime();game.state='playing';ui.hide();sound.resume();input.setActive(true);if(!input.touch&&!vr?.active)renderer.domElement.requestPointerLock?.()?.catch?.(()=>notice('CLICK THE GAME TO CAPTURE YOUR MOUSE',3));}
 function endRun(reason='death'){
@@ -376,6 +387,10 @@ function resolveKnife(){
 function jump(){if(active()&&game.health>0&&!game.transit?.riding&&game.grounded){game.vertical=SURVIVOR.jump;game.grounded=false;}}
 function inspectWeapon(){if(active()&&game.reloadUntil<=game.time)game.inspectUntil=game.time+2.4;}
 function hurt(amount,context){
+ if(active()&&game.drill&&context?.enemy===game.director.boss){
+  game.drill.hits++;game.drill.damage+=amount;game.lastHurt=game.time;game.hurtStrength=.24;
+  sound.play('ZombieStrike_1',.3);return;
+ }
  if(!active()||game.practice||game.health<=0||game.revivingUntil||game.time<game.invulnUntil)return;
  game.health=Math.max(0,game.health-amount);game.lastHurt=game.time;game.hurtStrength=Math.min(.85,.25+amount/100);sound.play('ZombieStrike_1',.45);
  if(game.health>0)return;
@@ -386,6 +401,10 @@ function hurt(amount,context){
 }
 function onKill(enemy,context={}){
  if(!game||game.state==='ended'||context.credited===false)return;
+ if(game.drill){
+  game.drill.defeated=true;game.drill.finishedAt=game.time;
+  notice(enemy.name.toUpperCase()+' DEFEATED',4);return;
+ }
  if(game.practice){const runId=game.record.id;setTimeout(()=>{if(active()&&game.practice&&game.record.id===runId)game.director.spawn(enemy.type,enemy.position,{practice:true,stationary:true});},1800);return;}
  recordKill(game.record,enemy,context);game.points+=90*(game.time<game.doubleUntil?2:1);sound.play('ZombieDeath_1',.16,.85+visualRandom()*.3);
  const relay=world.interactables.find(i=>i.type==='quest'&&i.questIndex===2);
@@ -467,6 +486,7 @@ function needsPower(i){return i.type==='pack'||i.type==='perk'&&i.perkId!=='Revi
 function interact(expected){
  if(!active()||game.health<=0||game.transit)return;
  const i=findInteraction();if(!i||expected&&expected!==i)return;
+ if(i.type==='practice-console'){pause();ui.bossPractice(current().id,game.drill?.enraged,()=>ui.pause(ui.pauseSummary));return;}
  if(game.expeditions?.handles(i)){game.expeditions.interact(i,game,game.time);return;}
  if(i.type==='zipline'){if(!canBoardZipline(world,i,game)){notice(ziplinePrompt(world,i),2.5);return;}game.transit=new NativeZiplineRide(scene,world,i,game,game.time);sound.play(game.transit.departureSound,game.transit.departureVolume,game.transit.departurePitch);return;}
  if(needsPower(i)&&!game.power){notice('RESTORE THE POWER FIRST',2.5);return;}
@@ -583,7 +603,7 @@ function tick(dt){
   if(finished){notice(ride.delivered?ride.label:'Boarding cancelled',2.4);if(ride.delivered)sound.play(ride.arrivalSound,ride.arrivalVolume??.6,ride.arrivalPitch??1);game.transitFade=ride.finishFadeDuration?{born:game.time,from:ride.finishFadeFrom,duration:ride.finishFadeDuration}:null;ride.dispose();game.transit=null;}
  }else if(game.transitFade){const fade=game.transitFade;$('#travel-screen').style.opacity=String(fade.from*Math.max(0,1-(game.time-fade.born)/fade.duration));if(game.time-fade.born>=fade.duration)game.transitFade=null;}
  // Contact with living bodies slows a player but cannot push them through walls.
- if(!game.transit?.locksMovement)for(const e of game.director.enemies){if(!e.alive||game.practice||Math.abs(e.position.y-game.position.y)>1.1)continue;const dx=game.position.x-e.position.x,dz=game.position.z-e.position.z,dist=Math.hypot(dx,dz),min=e.type==='boss'?.66:.5;if(dist<min&&dist>.01){const push=Math.min(.08,min-dist);const nx=game.position.x+dx/dist*push,nz=game.position.z+dz/dist*push;if(world.canMove(nx,nz,game.position.y,.3)){game.position.x=nx;game.position.z=nz;}}}
+ if(!game.transit?.locksMovement)for(const e of game.director.enemies){if(!e.alive||game.practice&&!game.drill||Math.abs(e.position.y-game.position.y)>1.1)continue;const dx=game.position.x-e.position.x,dz=game.position.z-e.position.z,dist=Math.hypot(dx,dz),min=game.drill?1.1:e.type==='boss'?.66:.5;if(dist<min&&dist>.01){const push=Math.min(.08,min-dist);const nx=game.position.x+dx/dist*push,nz=game.position.z+dz/dist*push;if(world.canMove(nx,nz,game.position.y,.3)){game.position.x=nx;game.position.z=nz;}}}
  const moving=Math.hypot(game.velocity.x,game.velocity.z);if(moving>.4&&game.grounded){game.bob+=dt*(sprint?11:8);if(game.time-lastFootstep>(sprint?.28:.43)){lastFootstep=game.time;sound.play(`Step_${1+Math.floor(visualRandom()*3)}`,sprint?.15:.085,.9+visualRandom()*.2);}}
  updatePlayerCamera(state);
  if(game.knifeContactAt&&game.time>=game.knifeContactAt)resolveKnife();
@@ -595,7 +615,9 @@ function tick(dt){
  if(state.fire&&stats().automatic&&!game.burstLeft)shoot();
  if(autoOptions.enabled&&readWeaponRay()&&autoFireTarget(game,combatRay.origin,combatRay.direction,autoOptions))trigger();
  if(game.waveWait>0&&Number.isFinite(game.waveWait)){game.waveWait-=dt;if(game.waveWait<=0)game.director.startWave(game.director.wave+1);}
- game.director.update(dt,game.time,game);if(!active())return;game.expeditions?.update(dt,game.time,game);
+ game.director.update(dt,game.time,game);if(!active())return;
+ if(game.drill?.defeated&&!game.drill.reviewed&&game.time>=game.drill.finishedAt+1.4){game.drill.reviewed=true;pause();return;}
+ game.expeditions?.update(dt,game.time,game);
  if(game.health>0&&game.health<game.maxHealth&&game.time-game.lastHurt>=5)game.health=Math.min(game.maxHealth,game.health+15*dt);
  world.update(dt,game.time,game.position);
  updateEffects(dt);
@@ -659,12 +681,12 @@ function updateHud(){
  const g=current(),s=stats(),time=game.time;
  hudText('#wave-label',game.practice?'PRACTICE':'ROUND');
  hudText('#wave',game.practice?'∞':String(game.record.wave).padStart(2,'0'));
- hudText('#remaining',game.practice?'No progression earned':game.waveWait>0?`Next round in ${Math.ceil(game.waveWait)}`:`${game.director.remaining} remaining`);
+ hudText('#remaining',game.drill?`${game.drill.hits} hits · ${Math.round(game.drill.damage)} damage prevented`:game.practice?'No progression earned':game.waveWait>0?`Next round in ${Math.ceil(game.waveWait)}`:`${game.director.remaining} remaining`);
  const room=world.roomAt(game.position);
  hudText('#location',room?.address||VENUES[game.venue].name);
- hudText('#objective',game.hasQuest?game.questState.objective({power:game.power}):game.power?'Survive the night':'Find the main breaker');
- hudText('#points',`${Math.floor(game.points).toLocaleString()} POINTS`);
- hudText('#health',`${Math.ceil(game.health)} HEALTH`);
+ hudText('#objective',game.drill?(game.drill.defeated?'Drill complete':'Evade both moves and defeat the boss'):game.hasQuest?game.questState.objective({power:game.power}):game.power?'Survive the night':'Find the main breaker');
+ hudText('#points',game.drill?(game.drill.enraged?'ENRAGED START':'NORMAL START'):`${Math.floor(game.points).toLocaleString()} POINTS`);
+ hudText('#health',game.drill?'INVULNERABLE':`${Math.ceil(game.health)} HEALTH`);
  $('#health-bar').style.width=`${clamp(game.health/maxHealth(game.perks,game.curse)*100,0,100)}%`;
  $('#health-bar').style.background=game.health<35?'#d56855':'#d5ddbf';
  hudText('#weapon-name',g.tier?s.upgradedName:s.name);
@@ -690,7 +712,7 @@ function updateHud(){
  const boss=game.director.boss;
  $('#boss-hud').classList.toggle('hidden',!boss);
  if(boss){
-  hudText('#boss-name',boss.name);
+  hudText('#boss-name',boss.name+(boss.health<=boss.maxHealth*.5?' · ENRAGED':''));
   $('#boss-bar').style.width=`${boss.health/boss.maxHealth*100}%`;
  }
  if(!vr?.active||vrPanel?.needsMap(game,world))drawMap($('#minimap'),false);
@@ -757,4 +779,4 @@ function boot(){try{
 boot();
 
 // Read-only diagnostics are useful for support; no currency, kill or unlock cheats.
-globalThis.lastVacancyStatus=()=>({version:'0.28.1',immersive:!!vr?.active,headTracked:!!vr?.tracked,loaded,state:game?.state||'menu',venue:world?.venue,seed:world?.seed,rooms:world?.rooms.length,nativeSeed:world?.nativeSeed,geometry:world?.geometryOrigin,nativeShapes:world?.renderedNativeShapes,opened:world?.rooms.filter(r=>r.opened).length,wave:game?.record.wave,enemies:game?.director.activeCount,remaining:game?.director.remaining,health:game?.health,position:game?.position.toArray(),renderCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,lastLoadFailure});
+globalThis.lastVacancyStatus=()=>({version:'0.28.1',immersive:!!vr?.active,headTracked:!!vr?.tracked,loaded,state:game?.state||'menu',venue:world?.venue,seed:world?.seed,rooms:world?.rooms.length,nativeSeed:world?.nativeSeed,geometry:world?.geometryOrigin,nativeShapes:world?.renderedNativeShapes,opened:world?.rooms.filter(r=>r.opened).length,wave:game?.record.wave,enemies:game?.director.activeCount,drill:game?.drill?{...game.drill,boss:game.director.boss?.name,health:game.director.boss?.health,maxHealth:game.director.boss?.maxHealth,cast:game.director.boss?.bossAction?.kind}:null,remaining:game?.director.remaining,health:game?.health,position:game?.position.toArray(),renderCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,lastLoadFailure});
