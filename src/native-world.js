@@ -89,8 +89,8 @@ export class NativeWorld extends World {
   super(scene,{...options,deferBuild:true});
   this.nativeData=decodeNativeMeshes(options.nativeData||generateNativeWorld(options));
   const data=this.nativeData;this.nativeSeed=data.nativeSeed??data.seed;this.sourceVersion=data.nativeVersion;
-  this.startingRoom=data.startingRoom;this.geometryOrigin='original-cpp';
-  this.layout={version:2,sourceVersion:data.nativeVersion,nativeSeed:this.nativeSeed,signature:data.signature,start:data.startingRoom,rooms:data.rooms,edges:data.passages,order:[]};
+  this.startingRoom=data.startingRoom;this.metroPlan=data.metroPlan;this.geometryOrigin=this.metroPlan?'pc-0.38-metro':'original-cpp';
+  this.layout={version:this.metroPlan?3:2,sourceVersion:data.nativeVersion,nativeSeed:this.nativeSeed,signature:data.signature,start:data.startingRoom,rooms:data.rooms,edges:data.passages,order:[]};
   this._makeMaterials();this._nativeMaterials(data.palette);this._nativeEnvironment();
   const heights=[...new Set(data.rooms.map(r=>Math.round(r.center[2])))].sort((a,b)=>a-b);
   this.rooms=data.rooms.map(raw=>{
@@ -204,13 +204,19 @@ export class NativeWorld extends World {
  }
  _nativeText(raw,parent,origin){
   if(typeof document==='undefined')return;
-  const lines=String(raw.text).split('\n'),canvas=document.createElement('canvas'),context=canvas.getContext('2d');context.font='600 72px Arial,sans-serif';
+  const cache=this.metroPlan&&!parent?(this._metroSigns??=new Map()):null;
+  const key=cache?JSON.stringify([raw.text,raw.height,raw.color]):null;
+  let resources=cache?.get(key);
+  if(!resources){
+   const lines=String(raw.text).split('\n'),canvas=document.createElement('canvas'),context=canvas.getContext('2d');context.font='600 72px Arial,sans-serif';
   const width=Math.min(4096,Math.max(64,...lines.map(line=>context.measureText(line).width+12))),lineHeight=86;canvas.width=Math.ceil(width);canvas.height=lines.length*lineHeight;
   context.font='600 72px Arial,sans-serif';context.textAlign='center';context.textBaseline='middle';context.fillStyle=`rgb(${raw.color.join(',')})`;lines.forEach((line,index)=>context.fillText(line,width/2,lineHeight*(index+.5)));
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;this.textures.add(texture);
   const material=new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,toneMapped:false});this.materials.set(`native-text-${this.materials.size}`,material);
   const height=raw.height/100*lines.length,geometry=new THREE.PlaneGeometry(height*canvas.width/canvas.height,height);this._geometries.add(geometry);
-  const mesh=new THREE.Mesh(geometry,material),room=this.rooms[raw.room];mesh.position.copy(nativePosition(raw.position).sub(origin||(!parent&&room?.center)||ZERO));mesh.quaternion.copy(nativeQuaternion(...(raw.rotation||[0,raw.yaw,0]))).multiply(new THREE.Quaternion().setFromAxisAngle(UP,Math.PI/2));(parent||room?.group||this.group).add(mesh);return mesh;
+   resources={geometry,material};cache?.set(key,resources);
+  }
+  const mesh=new THREE.Mesh(resources.geometry,resources.material),room=this.rooms[raw.room];mesh.position.copy(nativePosition(raw.position).sub(origin||(!parent&&room?.center)||ZERO));mesh.quaternion.copy(nativeQuaternion(...(raw.rotation||[0,raw.yaw,0]))).multiply(new THREE.Quaternion().setFromAxisAngle(UP,Math.PI/2));(parent||room?.group||this.group).add(mesh);return mesh;
  }
  _nativeDoors(){
   const stations=new Map(this.nativeData.stations.filter(s=>s.kind===1).map(s=>[s.edge,s]));

@@ -170,7 +170,23 @@ export class NativeCollision {
     this.triangleScratch = { type: 'triangle', a, b, c, triangle: new THREE.Triangle(a, b, c), min: new THREE.Vector3(), max: new THREE.Vector3() };
     this.rooms = (data.rooms || []).map(room => ({ ...room, center: nativePosition(room.center), half: [room.half[0] / 100, room.half[1] / 100], height: room.height / 100 }));
     this.passages = (data.passages || []).map((passage, id) => ({ ...passage, id, path: passage.path.map(p => nativePosition(p)), width: passage.width / 100, widths: passage.widths.map(w => w / 100), gateDepth: passage.gateDepth / 100, normal: HORIZONTAL[passage.side].clone() }));
+    if (data.metroPlan) {
+      this.passageBins = new Map();
+      this.roomLinks = this.rooms.map(() => []);
+    }
     for (const passage of this.passages) {
+      if (this.passageBins) {
+        const bounds = new THREE.Box3().setFromPoints(passage.path).expandByScalar(passage.width + .13);
+        for (let x = Math.floor(bounds.min.x / 32); x <= Math.floor(bounds.max.x / 32); x++) {
+          for (let z = Math.floor(bounds.min.z / 32); z <= Math.floor(bounds.max.z / 32); z++) {
+            const key = x + ',' + z;
+            if (!this.passageBins.has(key)) this.passageBins.set(key, []);
+            this.passageBins.get(key).push(passage);
+          }
+        }
+        this.roomLinks[passage.a].push(passage);
+        this.roomLinks[passage.b].push(passage);
+      }
       const start = passage.path[0];
       passage.depths = passage.path.map(point => point.clone().sub(start).dot(passage.normal));
     }
@@ -392,7 +408,8 @@ export class NativeCollision {
     return best;
   }
   _passageAt(position) {
-    for (const passage of this.passages) {
+    const passages = this.passageBins ? this.passageBins.get(Math.floor(position.x / 32) + ',' + Math.floor(position.z / 32)) || [] : this.passages;
+    for (const passage of passages) {
       const start = passage.path[0], normal = passage.normal, depths = passage.depths;
       const depth = (position.x - start.x) * normal.x + (position.z - start.z) * normal.z;
       const total = depths[depths.length - 1];
@@ -416,7 +433,7 @@ export class NativeCollision {
     for (const room of this.rooms) {
       const x = Math.max(0, Math.abs(position.x - room.center.x) - room.half[0]), z = Math.max(0, Math.abs(position.z - room.center.z) - room.half[1]);
       const y = Math.max(0, room.center.y - position.y - .25, position.y - room.center.y - room.height - .5);
-      const distance = x * x + z * z + y * y;
+      const distance = x * x + z * z + y * y + (this.data.metroPlan ? .0001 * (position.y-room.center.y)**2 : 0);
       if (distance < best) { best = distance; selected = room.id; }
     }
     return this.world.rooms?.[selected] || null;
@@ -426,7 +443,7 @@ export class NativeCollision {
     const queue = [from], parent = new Map([[from, null]]);
     for (let head = 0; head < queue.length; head++) {
       if (queue[head] === to) break;
-      for (const passage of this.passages) if (this._open(passage)) {
+      for (const passage of this.roomLinks?.[queue[head]] || this.passages) if (this._open(passage)) {
         const next = passage.a === queue[head] ? passage.b : passage.b === queue[head] ? passage.a : -1;
         if (next < 0 || parent.has(next)) continue;
         parent.set(next, { previous: queue[head], passage }); queue.push(next);
@@ -512,6 +529,7 @@ export class NativeCollision {
   _groundRoute(roomId, from, to) {
     const interior = this.interiors.get(roomId), floor = interior?.origin.y ?? this.rooms[roomId]?.center.y ?? 0;
     let a = from.clone(), b = to.clone(); a.y = this._navigationY(a, floor); b.y = this._navigationY(b, floor);
+    if (interior?.unobstructed) return [b];
     if (!interior?.nodes.length) return this._gridRoute(roomId, a, b);
     const start = this._walkableEdge(interior, a), end = this._walkableEdge(interior, b), result = [];
     start.y = this._navigationY(start, floor); end.y = this._navigationY(end, floor);
