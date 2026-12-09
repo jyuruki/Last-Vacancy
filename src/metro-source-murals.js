@@ -27,7 +27,8 @@ function addImage(data,p,roomId,tag,texture,along,across,width,height,base,uv){
 }
 function muralCell(theme){
   // A two-pixel crop at each edge mirrors the PC Unreal import script.
-  const x=theme%2,y=Math.floor(theme/2),epsU=.001,epsV=.0008;
+  // The original PC importer removes exactly 2 pixels from each 887x296 panel.
+  const x=theme%2,y=Math.floor(theme/2),epsU=2/1774,epsV=2/887;
   return [x/2+epsU,y/3+epsV,(x+1)/2-epsU,(y+1)/3-epsV];
 }
 export function addSourceMetroMurals(data,plan){
