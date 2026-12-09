@@ -195,6 +195,11 @@ export class NativeWorld extends World {
   const textureKey=raw.texture?.split('/').pop()?.split('.')[0],sky=typeof document!=='undefined'?nativeSkyMaterial(textureKey,this.venue):null;
   let material=sky;
   if(sky)this._capturedSky=true;
+  if(raw.material==='M_MetroWayside'){
+   // The pinned PC material is unlit, two-sided vertex colour with a 2.8x
+   // daylight gain. Do not shade the tunnel like an ordinary room wall.
+   material=new THREE.MeshBasicMaterial({color:new THREE.Color().setRGB(2.8,2.8,2.8),vertexColors:true,side:THREE.DoubleSide,toneMapped:false});
+  }
   else if(textureKey&&TEXTURES[textureKey]&&typeof document!=='undefined'){
    this._nativeTextureCache??=new Map();let texture=this._nativeTextureCache.get(`mesh:${textureKey}`);
    if(!texture){texture=new THREE.TextureLoader().load(TEXTURES[textureKey]);texture.colorSpace=THREE.SRGBColorSpace;texture.flipY=false;this.textures.add(texture);this._nativeTextureCache.set(`mesh:${textureKey}`,texture);}

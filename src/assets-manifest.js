@@ -5,6 +5,8 @@ export const TEXTURES = resolveAssetPaths({
   "GuestPrint": "/assets/textures/GuestPrint.png",
   "TowerPrint": "/assets/textures/TowerPrint.png",
   "LinePrint": "/assets/textures/LinePrint.png",
+  "MetroMurals": "/assets/textures/MetroMurals.png",
+  "T_KasumiRail": "/assets/textures/T_KasumiRail.png",
   "SundownNight": "/assets/textures/SundownNight.jpg",
   "BlackwaterNight": "/assets/textures/BlackwaterNight.jpg",
   "PalmCourtDusk": "/assets/textures/PalmCourtDusk.jpg",

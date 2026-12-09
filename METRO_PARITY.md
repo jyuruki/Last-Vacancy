@@ -9,6 +9,14 @@ Reference: `jyuruki/Last-Vacancy-PC@d46861c557ef88723b915b6ad84b325d40f01f7f`.
 - Native finish indices are retained for the additional artwork. Geometry is draw-only and does not change the navigation/collision graph.
 - Automated shape-integrity checks cover both axes, all six themes and four map sizes.
 
+## Source railway / texture follow-up (PR #15)
+
+- Fixed the 1.40 m browser-only offset in metro platform placement against the PC `BuildMetro` formula (`Hub - Across*(4950 + Depth*2.23)`) and corrected reversed clock/fish theme names.
+- Ported the PC `MotelMetroWayside.cpp` haunched eight-facet track tunnel silhouette, ribbing, cable conduits and viaduct framing as native-colour procedural meshes. The original legacy tunnel solids remain for collision and scheduled services. Sleepers are intentionally sampled at 3x the PC density for mobile GPU budgets; this is documented LOD, not exact geometry parity.
+- Added the exact original PC `ArtSource/Atlas/MetroMurals.png` (all six themed panels) and `T_KasumiRail.png`. Because of the connected GitHub write size limit, the mural source PNG is stored as nine intact base64 chunks under `scripts/source-art/`; `node scripts/restore-metro-art.mjs` recreates the original PNG without changing a single byte and verifies Git blob SHA `1a1e9520f41748dc92a730aeb7d16518b65ac49c`. The railway poster SHA is `0636e0cb4962f6e964e4f884ec60e9d0889fbd6f`. Npm builds and dev runs restore the image deterministically, without network access.
+- Added source-mural surfaces on both boarding faces and adjusted the browser wayside material to match the PC `M_MetroWayside` unlit vertex-color with daylight gain 2.8. Material graphs and advanced lighting still differ from Unreal.
+- Tests verify exact image bytes, platform coordinates, six theme atlas slices and source railway mesh geometry on four map sizes.
+
 ## Not yet at 1:1 parity
 
 The browser has a portable WebAssembly capture of **older v0.24 C++ map generation**, but `src/metro-layout.js` currently discards that output for Terminal Zero and substitutes `src/metro-plan.js`, `src/metro-city.js`, and `src/metro-stations.js`. The actual PC v39 metro layout is assembled in `MotelMetroLayout.cpp` and related `MotelStationConcourse.cpp`, `MotelStationMarket.cpp`, `MotelAtlasArt.cpp`, `MotelMetroWayside.cpp`, and `MotelStationTrains.cpp`.

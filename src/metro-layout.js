@@ -4,6 +4,8 @@ import { stationHalls, railTunnels } from './metro-stations.js';
 import { city } from './metro-city.js';
 import { detailMetroArchitecture } from './metro-detail.js';
 import { buildSourceMetroArchitecture } from './metro-source-architecture.js';
+import { buildSourceMetroWayside } from './metro-source-wayside.js';
+import { addSourceMetroMurals } from './metro-source-murals.js';
 
 function placeFacilities(g,data,legacy,plan) {
   // The original WASM supplies the prices, interactions and station-local art.
@@ -86,6 +88,11 @@ export function upgradeMetroCapture(legacy,worldVersion=3) {
     meshes:[],interiors:[],stations:[],openEdges:[],roomOpen:[],trailClosures:[],ziplines:[],facilityPads:[]};
   const g=geometry(data),halls=plan.stations.map(s=>stationHalls(g,s));
   city(g,plan,halls,worldVersion);railTunnels(g,plan);
+  // The v39 PC wayside is an 8-facet curved bore with colored rails,
+  // cable ducts, tunnel ribs and viaduct framing. Use the original profile
+  // as draw-only geometry alongside the established collision graph.
+  buildSourceMetroWayside(data,plan);
+  addSourceMetroMurals(data,plan);
   // Permanent rendered architecture is generated alongside the walkable room
   // network; unlike streamed props, these details are never absent on load.
   detailMetroArchitecture(g,plan);
