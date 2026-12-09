@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { upgradeMetroCapture } from '../src/metro-layout.js';
+import { addSurvivalScenery } from '../src/survival-layout.js';
 
 // The route/collision tests cannot catch a structurally empty render. Exercise
 // the actual native shape stream that Three.js instantiates before any models
@@ -36,5 +37,18 @@ test('Terminal Zero builds permanent textured architectural detail for all sizes
     assert.ok(visible.some(s=>s[1]===21),'startup hall has permanent lights');
     assert.ok(visible.some(s=>s[1]===8),'startup hall has permanent tiled detail');
     assert.ok(data.shapes.length<150000,'mobile geometry budget');
+  }
+});
+
+test('every streamed Terminal Zero asset has an immediately rendered proxy',()=>{
+  const data=addSurvivalScenery(capture(994057541));
+  assert.ok(data.scenery.length>50,'station, platform and shop prop placements exist');
+  const proxies=data.shapes.filter(shape=>Number.isInteger(shape[15]));
+  assert.equal(proxies.length,data.scenery.length,'no scenery disappears before an asset arrives');
+  for(const proxy of proxies){
+    const lot=data.scenery[proxy[15]];
+    assert.equal(proxy[12],lot.room,'proxy follows source prop room');
+    assert.equal(proxy[11],false,'proxy remains visual only, never blocks walking');
+    assert.ok(proxy[5]>0&&proxy[6]>0&&proxy[7]>0,'proxy has visible dimensions');
   }
 });
