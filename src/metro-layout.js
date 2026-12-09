@@ -3,6 +3,7 @@ import { geometry, point, cm } from './metro-geometry.js';
 import { stationHalls, railTunnels } from './metro-stations.js';
 import { city } from './metro-city.js';
 import { detailMetroArchitecture } from './metro-detail.js';
+import { buildSourceMetroArchitecture } from './metro-source-architecture.js';
 
 function placeFacilities(g,data,legacy,plan) {
   // The original WASM supplies the prices, interactions and station-local art.
@@ -88,6 +89,9 @@ export function upgradeMetroCapture(legacy,worldVersion=3) {
   // Permanent rendered architecture is generated alongside the walkable room
   // network; unlike streamed props, these details are never absent on load.
   detailMetroArchitecture(g,plan);
+  // Recreate the six native PC v39 hall roof profiles, signature installations,
+  // and platform canopy structures rather than relying on generic silhouettes.
+  buildSourceMetroArchitecture(g,plan);
   for(const group of halls)for(const r of group)for(let side=0;side<4;side++)g.wall(r,side,8,12);
   placeFacilities(g,data,legacy,plan);
   for(const r of g.rooms)addInterior(data,r);
