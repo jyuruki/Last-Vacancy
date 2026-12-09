@@ -2,6 +2,7 @@ import { makeMetroPlan } from './metro-plan.js';
 import { geometry, point, cm } from './metro-geometry.js';
 import { stationHalls, railTunnels } from './metro-stations.js';
 import { city } from './metro-city.js';
+import { detailMetroArchitecture } from './metro-detail.js';
 
 function placeFacilities(g,data,legacy,plan) {
   // The original WASM supplies the prices, interactions and station-local art.
@@ -84,6 +85,9 @@ export function upgradeMetroCapture(legacy,worldVersion=3) {
     meshes:[],interiors:[],stations:[],openEdges:[],roomOpen:[],trailClosures:[],ziplines:[],facilityPads:[]};
   const g=geometry(data),halls=plan.stations.map(s=>stationHalls(g,s));
   city(g,plan,halls,worldVersion);railTunnels(g,plan);
+  // Permanent rendered architecture is generated alongside the walkable room
+  // network; unlike streamed props, these details are never absent on load.
+  detailMetroArchitecture(g,plan);
   for(const group of halls)for(const r of group)for(let side=0;side<4;side++)g.wall(r,side,8,12);
   placeFacilities(g,data,legacy,plan);
   for(const r of g.rooms)addInterior(data,r);
