@@ -172,7 +172,7 @@ export class NativeWorld extends World {
      this.sceneryFallbacks.get(lot).push({mesh,index,matrix:matrix.clone()});
     }
     mesh.setColorAt(index,this.nativePalette[record[1]].color);
-    if (!Number.isInteger(record[15]) && bucket.type===0 && scale.x*scale.y+scale.y*scale.z+scale.z*scale.x>=1.69) {
+    if (!Number.isInteger(record[15]) && record[11]===true && bucket.type===0 && scale.x*scale.y+scale.y*scale.z+scale.z*scale.x>=1.69) {
      const face=blockingFace(matrix.clone().setPosition(position.add(bucket.room?.center||ZERO)),bucket.room);
      if(face)this._occluders.push(face);
     }
