@@ -49,28 +49,6 @@ function platform(g,s,p,hall) {
   for(const track of [-1.72,1.72])for(const gauge of [-.72,.72])box(near.r,23,0,track+gauge,-.85,L*2,.085,.12);
   box(near.r,23,0,0,p.height+.12,L*2,28,.24,true);
 }
-function landmark(g,s,r) {
-  const x=r.x,z=r.z,y=r.height-2.6,band=BANDS[s.lines[0]];
-  const piece=(finish,dx,dy,dz,w,h,d,type=0,roll=0)=>g.box(r,finish,x+dx,y+dy,z+dz,w,h,d,false,type,0,0,roll);
-  // Suspended landmarks clear both the central fighting area and all entries.
-  switch(s.theme) {
-    case 0:
-      piece(4,0,0,0,3.9,3.9,.32,2);piece(9,0,0,-.18,3.5,3.5,.08,2);
-      piece(0,0,.46,-.245,.12,1.04,.05);piece(0,.57,0,-.25,1.2,.12,.05);break;
-    case 1:
-      for(const sign of [-1,1]){piece(35,sign*1.5,.2,0,3.9,.6,2,2);piece(14,sign*3.1,.19,0,1.3,.65,1.7,2);}break;
-    case 2:
-      for(const dx of [-3.1,3.1]){piece(2,dx,.5,0,.22,2.6,.22);piece(3,dx,-.2,0,5.2,.46,5.2,1);}break;
-    case 3:
-      for(const dx of [-4.4,-2.2,0,2.2,4.4])for(const dz of [-1.6,1.6]){piece(4,dx,1.1,dz,.06,1.9,.06);piece(20,dx,.04,dz,.77,1.15,.77,2);}break;
-    case 4:
-      for(const dx of [-2,0,2]){piece(8,dx,0,0,1.5,.34,4,0,32);piece(9,dx,.1,1.2,1.5,.34,3.5,0,-32);}break;
-    case 5:
-      for(let i=0;i<12;i++){const a=i*Math.PI/6;piece(4,3.9*Math.cos(a),.62*Math.sin(a),2.8*Math.sin(a),.46,.46,.46,2);}
-      piece(19,0,0,0,2.0,2.0,2.0,2);break;
-  }
-  g.box(r,band,x,y+1.56,z,.07,2.1,.07);
-}
 export function stationHalls(g,s) {
   const halls=s.halls.map((h,i)=>{
     const r=g.room(s,s.name+' / '+(i?'Public gallery '+i:s.landmark),h.x,0,h.z,h.hx,h.hz,h.height,'hall');
@@ -81,7 +59,7 @@ export function stationHalls(g,s) {
       g.box(r,21,r.x+dx*r.hx,r.height-.2,r.z+dz*r.hz,3.4,.11,.50);
       g.lamp(r,r.x+dx*r.hx,r.height-.44,r.z+dz*r.hz);
     }
-    if(!i)landmark(g,s,r);
+    // PC v39 signature architecture is built after all station halls exist.
     return r;
   });
   for(let i=0;i<halls.length;i++)for(let j=i+1;j<halls.length;j++) {
