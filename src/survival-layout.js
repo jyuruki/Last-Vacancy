@@ -9,7 +9,18 @@ export function stage(data) {
   const lots=data.scenery=[];
   return {
     place(r,group,match,position,size,yaw=0,key=r.districtSeed,extra={}) {
+      const index=lots.length;
       lots.push({room:r.id,group,match,position,size,yaw,key:key>>>0,...extra});
+      // Terminal Zero must not appear unfurnished while the model library is
+      // downloading (or if a model is unavailable on iOS/WebXR). The renderer
+      // removes this proxy only after the corresponding original GLB is ready.
+      if(data.venue==='TerminalZero'&&size.every(v=>Number.isFinite(v)&&v>0)){
+        const [depth,width,height]=size;
+        const finish=group==='Transit'?14:group==='Street'?17:group==='Food'?10:group==='Market'?3:8;
+        data.shapes.push([0,finish,position[0],position[1],position[2]+height*.38,
+          Math.max(14,width*.72),Math.max(14,depth*.72),Math.max(14,height*.76),
+          0,yaw,0,false,r.id,true,'',index]);
+      }
     },
     box(r,finish,p,size,yaw=0,solid=false,pitch=0) {
       data.shapes.push([0,finish,...p,...size,pitch,yaw,0,solid,r.id,true,'']);
