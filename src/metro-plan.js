@@ -3,7 +3,8 @@
 const ROOTS=['Kawase','Aoyagi','Asahibashi','Shirogane','Mizuhara','Shiokawa','Wakaba','Kogane','Sakuragawa','Tsukimi','Futamori','Yanagicho','Hoshino','Takezawa','Sumire','Sengoku','Kiyose','Yunomori','Hibari','Akebono','Hanazono','Kasumi','Sakuraba','Midorizaka'];
 const PREFIX=['','Shin-','Higashi-','Nishi-','Kita-'];
 const LINE_NAMES=['Nami','Akane','Kiku','Sora','Hikari'];
-const THEMES=['Clock hall','Suspended kitefish','Timber parasols','Lantern arcade','Folded peaks','Orbital court'];
+// MotelMetroArchitecture.cpp maps theme 0 to silver fish and theme 1 to the four-faced clock.
+const THEMES=['Suspended kitefish','Clock hall','Timber parasols','Lantern arcade','Folded peaks','Orbital court'];
 const WIDTH=[28.6,24.3,22,31,25.6,25.4], DEPTH=[19.1,24.7,22.9,17.6,19.4,26.2];
 const sequence=n=>Array.from({length:n},(_,i)=>i);
 export class MetroRandom {
@@ -82,8 +83,10 @@ export function makeMetroPlan(data) {
     for(const id of s.lines) {
       const line=lines.find(l=>l.id===id),vertical=line.axis==='z',acrossX=vertical?-1:0,acrossZ=vertical?0:1;
       const districtSeed=draw.pick(0x7fffffff),height=draw.integer(570,703)/100,halfAlong=56.48+draw.integer(490,870)/100;
+      // Exact v39 C++ placement: Hub - Across * (4950 + Depth * 2.23).
+      // The previous browser reconstruction incorrectly subtracted another 1.4 m.
       const y=-line.level*10.3,shift=49.5-y*2.23;
-      const platform={stationId:s.id,name:s.name,x:s.x-acrossX*(shift-1.4),y,z:s.z-acrossZ*(shift-1.4),
+      const platform={stationId:s.id,name:s.name,x:s.x-acrossX*shift,y,z:s.z-acrossZ*shift,
         axis:line.axis,lineId:id,halfAlong,height,districtSeed,stairHalf:draw.integer(270,325)/100};
       line.stops.push(platform);s.platforms.push(platform);
     }
