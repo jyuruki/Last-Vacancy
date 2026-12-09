@@ -4,3 +4,6 @@ dist/
 *.log
 __pycache__/
 *.pyc
+
+# Rebuilt byte-for-byte from the pinned source chunks at npm build time.
+public/assets/textures/MetroMurals.png
