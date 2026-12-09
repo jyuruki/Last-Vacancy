@@ -4,10 +4,10 @@
 
 The port already exists. **Do not restart it, copy the PC repository over the browser project, or reapply PR #10.** Continue from the latest `main` and inspect the current PR/deployment state before changing anything.
 
-- Browser/mobile/WebXR repository: `jyuruki/Last-Vacancy`, release **0.29.1** for the gallery follow-up.
+- Browser/mobile/WebXR repository: `jyuruki/Last-Vacancy`, release **0.30.0** for native Terminal Zero generation.
 - Separate PC source repository: `jyuruki/Last-Vacancy-PC`, pinned to **v0.39.0**, commit `d46861c557ef88723b915b6ad84b325d40f01f7f`. The PC repository was not changed.
 - Published baseline: browser **0.29.0**, PR **#10**, merged as `d2a7525aeea3b6e2a6c2ae1c51ed80ea254fd7a8`; Pages deployment run `47417303575` succeeded.
-- Follow-up branch: **`port/pc-039-gallery`**. Its PR and Actions result are the publication record for 0.29.1. If that PR is merged and the deployment succeeded, the work below is published and must not be applied again.
+- Current continuation branch: **`fix/terminal-zero-v39-generator`**. Its PR and Pages Actions result record publication of 0.30.0. The earlier gallery follow-up and metro art PRs #12, #13 and #15 are already integrated; do not reapply them.
 - Live game: `https://jyuruki.github.io/Last-Vacancy/`.
 
 ## User requirements
@@ -15,6 +15,14 @@ The port already exists. **Do not restart it, copy the PC repository over the br
 Keep the two repositories separate and bring missing PC v39 content into the mobile/VR project. Preserve iPhone Home Screen support, safe areas, touch joystick/aiming, suppressed long-press callouts, screen auto-fire, contextual actions, tracked WebXR controllers, trigger-only VR firing, headset menus/HUD, room-scale collision, startup compatibility fallbacks, browser profiles and older saved-layout replay.
 
 User authorization in the continuation covers implementing the port, committing, opening the PR, merging after successful checks and deploying. Do not ask them to repeat it. Never send unrelated messages or change the PC repository.
+
+## Native Terminal Zero generation: browser 0.30.0
+
+Issue #14 identified the remaining generator mismatch: the browser used the older native capture and then replaced its Terminal Zero topology and geometry with a second JavaScript layout. New runs now use the pinned v39 C++ metro and city sources in `scripts/native-metro/` and the separate `terminal-zero-v39.wasm` command. `src/metro-native.js` derives train metadata from the capture. `src/metro-native-navigation.js` adds navigation regions from source city bounds and stairs; it does not draw replacement geometry. Native station rooms remain the unchanged prefix of the captured room list.
+
+The permanent capture contains source station architecture, passages, platforms, underpasses, street/exit collision, far city geometry, model placements and lights. Source middle/full city detail is requested one block at a time with the same native seed and facility seed. `NativeCityArt` and `NativeLibraryArt` render those exact records and release obsolete detail. All 2,330 library models retain their original bytes and source-selected identity; source textures include the six murals, district ads, shop signs, menus and marks.
+
+New Terminal Zero runs and previews use layout version 5. Saved versions 1–4 still select the unchanged legacy generator; all other venues keep their existing default version. Touch, screen auto-fire, WebXR controls, profiles, progression, gallery, range and PC repository separation remain intact. See [METRO_PARITY.md](METRO_PARITY.md) for source provenance and [VALIDATION.md](VALIDATION.md) for final checks. Do not restart the native port or reintroduce the JavaScript replacement layout for v5.
 
 ## Completed baseline: browser 0.29.0
 
@@ -50,7 +58,7 @@ Gallery plates participate in screen auto-fire, with normal occlusion, ally obst
 
 ## Validation and publishing procedure
 
-Current full suite: **278 passed, 0 failed, 0 skipped**. Root and Pages-base production builds succeed. Rendered software-WebGL checks cover gallery startup/art, Curator persistence, plate auto-fire, Conductor practice and range return, explicit prestige/cancellation, and all seven Compact survival launches with zero JavaScript errors. A landscape touch-emulated browser also loads/rotates a recovered library model, installs it in the Gallery, and persists the auto-fire preference. Separate tests cover all gallery touch/controller prompts, VRPanel selectors, real room-scale doorway movement, profile transactions and asset integrity. See `VALIDATION.md` for scope and hardware limits.
+The historical gallery release suite had **278 passed, 0 failed, 0 skipped**; the current 0.30.0 results are recorded at the top of `VALIDATION.md`. Root and Pages-base production builds succeed. Rendered software-WebGL checks cover gallery startup/art, Curator persistence, plate auto-fire, Conductor practice and range return, explicit prestige/cancellation, and all seven Compact survival launches with zero JavaScript errors. A landscape touch-emulated browser also loads/rotates a recovered library model, installs it in the Gallery, and persists the auto-fire preference. Separate tests cover all gallery touch/controller prompts, VRPanel selectors, real room-scale doorway movement, profile transactions and asset integrity. See `VALIDATION.md` for scope and hardware limits.
 
 The follow-up integrates published `main` instead of overwriting the concurrently completed baseline. Before publication, verify checks against the exact PR head, merge that head, and confirm the Pages deployment and live version. After publication, record the merge SHA and deployment URL in the PR body; this avoids creating another deployment solely to update the handoff. Future chats should read that record before deciding work is pending.
 

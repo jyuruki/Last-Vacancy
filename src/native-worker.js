@@ -1,4 +1,4 @@
-import { loadNativeRuntime, generateNativeWorld } from './native-generator.js';
+import { loadNativeRuntime, generateNativeWorld, generateNativeCityBlock } from './native-generator.js';
 
 let ready = null;
 const transferBuffers = data => {
@@ -13,15 +13,15 @@ const transferBuffers = data => {
 };
 
 self.onmessage = async event => {
-  const { id, options, wasmUrl } = event.data;
+  const { id, options, wasmUrl, blockId, tier } = event.data;
   try {
     if (!ready) ready = (async () => {
       const response = await fetch(wasmUrl);
       if (!response.ok) throw new Error(`Native map generator could not load (${response.status}).`);
-      return loadNativeRuntime(await response.arrayBuffer());
+      return loadNativeRuntime(await response.arrayBuffer(),options);
     })().catch(error => { ready = null; throw error; });
     await ready;
-    const data = generateNativeWorld(options);
+    const data = blockId===undefined?generateNativeWorld(options):generateNativeCityBlock(options,blockId,{tier});
     self.postMessage({ id, data }, transferBuffers(data));
   } catch (error) {
     // Keep the original worker location for loading diagnostics. The message

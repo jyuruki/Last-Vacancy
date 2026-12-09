@@ -21,6 +21,16 @@ const copy = p => p?.clone ? p.clone() : new THREE.Vector3(p.x, p.y, p.z);
 const clamp = THREE.MathUtils.clamp;
 const append = (out, point) => { if (!out.length || out[out.length - 1].distanceToSquared(point) > .0004) out.push(point.clone()); };
 
+function withinNativeFootprint(points,position) {
+  let inside=false;
+  const x=position.x*100,y=position.z*100;
+  for(let i=0,j=points.length-1;i<points.length;j=i++){
+    const a=points[i],b=points[j];
+    if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])inside=!inside;
+  }
+  return inside;
+}
+
 function primitive(type, position, half, quaternion, reference = null) {
   const rotation = new THREE.Matrix4().makeRotationFromQuaternion(quaternion), e = rotation.elements;
   const extent = new THREE.Vector3(Math.abs(e[0]) * half.x + Math.abs(e[4]) * half.y + Math.abs(e[8]) * half.z,
@@ -169,7 +179,11 @@ export class NativeCollision {
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     this.triangleScratch = { type: 'triangle', a, b, c, triangle: new THREE.Triangle(a, b, c), min: new THREE.Vector3(), max: new THREE.Vector3() };
     this.rooms = (data.rooms || []).map(room => ({ ...room, center: nativePosition(room.center), half: [room.half[0] / 100, room.half[1] / 100], height: room.height / 100 }));
-    this.passages = (data.passages || []).map((passage, id) => ({ ...passage, id, path: passage.path.map(p => nativePosition(p)), width: passage.width / 100, widths: passage.widths.map(w => w / 100), gateDepth: passage.gateDepth / 100, normal: HORIZONTAL[passage.side].clone() }));
+    this.passages = (data.passages || []).map((passage, id) => {
+      const path=passage.path.map(p=>nativePosition(p));
+      const normal=passage.navigationOnly?path[path.length-1].clone().sub(path[0]).setY(0).normalize():HORIZONTAL[passage.side].clone();
+      return {...passage,id,path,width:passage.width/100,widths:passage.widths.map(w=>w/100),gateDepth:passage.gateDepth/100,normal};
+    });
     if (data.metroPlan) {
       this.passageBins = new Map();
       this.roomLinks = this.rooms.map(() => []);
@@ -419,7 +433,8 @@ export class NativeCollision {
         if (depth > end && i + 1 < passage.path.length) continue;
         const begin = depths[i - 1], t = clamp((depth - begin) / Math.max(.01, end - begin), 0, 1);
         const center = passage.path[i - 1].clone().lerp(passage.path[i], t), width = THREE.MathUtils.lerp(passage.widths[i - 1] ?? passage.width, passage.widths[i] ?? passage.width, t);
-        const side = passage.side < 2 ? Math.abs(position.z - center.z) : Math.abs(position.x - center.x);
+        const side = passage.navigationOnly?Math.abs((position.x-center.x)*-normal.z+(position.z-center.z)*normal.x):
+          passage.side < 2 ? Math.abs(position.z - center.z) : Math.abs(position.x - center.x);
         if (side <= width + .12 && position.y >= center.y - .45 && position.y <= center.y + 3.15) return { passage, depth, segment: i - 1, t, center };
         break;
       }
@@ -431,6 +446,9 @@ export class NativeCollision {
     if (passage) return this.world.rooms?.[passage.depth < passage.passage.gateDepth ? passage.passage.a : passage.passage.b];
     let best = Infinity, selected = 0;
     for (const room of this.rooms) {
+      // A recessed or angled native shop has a non-rectangular upper floor.
+      // Its enclosing bounds must not claim the street beyond that footprint.
+      if(room.navigationFootprint&&!withinNativeFootprint(room.navigationFootprint,position))continue;
       const x = Math.max(0, Math.abs(position.x - room.center.x) - room.half[0]), z = Math.max(0, Math.abs(position.z - room.center.z) - room.half[1]);
       const y = Math.max(0, room.center.y - position.y - .25, position.y - room.center.y - room.height - .5);
       const distance = x * x + z * z + y * y + (this.data.metroPlan ? .0001 * (position.y-room.center.y)**2 : 0);
@@ -469,10 +487,43 @@ export class NativeCollision {
     }
     return distance + cursor.distanceTo(to);
   }
-  path(from, to) {
+  path(from, to, skipDestinationPassage=false) {
     const target = this.roomAt(to); let current = this.roomAt(from), cursor = from.clone();
     if (!current || !target || target.opened === false) return [];
     const result = [], passageStart = this._passageAt(from);
+    const passageEnd=this._passageAt(to);
+    if(!skipDestinationPassage&&passageEnd?.passage.navigationOnly){
+      const {passage,segment,t}=passageEnd,progress=segment+t,last=passage.path.length-1;
+      if(!this._open(passage))return [];
+      if(passageStart?.passage===passage){
+        const route=this._stairBetween(passage,passageStart.segment+passageStart.t,progress);
+        append(route,to);return route;
+      }
+      // A destination on a native shop or street stair retains its exact
+      // height. Projecting it onto either room floor loses the flight halfway
+      // through a pursuit and repeatedly sends the resident to its landing.
+      const choices=[];
+      for(const [roomId,end] of [[passage.a,0],[passage.b,last]]){
+        const chain=this._roomChain(current.id,roomId);if(!chain)continue;
+        let room=current.id,point=from,cost=0;
+        for(const link of chain){
+          const path=room===link.a?link.path:[...link.path].reverse();
+          for(const next of path){cost+=point.distanceTo(next);point=next;}
+          room=room===link.a?link.b:link.a;
+        }
+        const endpoint=passage.path[end],direction=endpoint.clone().sub(passage.path[end?last-1:1]).setY(0).normalize();
+        const anchor=endpoint.clone().addScaledVector(direction,.65);
+        choices.push({end,anchor,cost:cost+point.distanceTo(anchor)+anchor.distanceTo(to)});
+      }
+      choices.sort((a,b)=>a.cost-b.cost);
+      for(const choice of choices){
+        const route=this.path(from,choice.anchor,true);if(!route.length)continue;
+        append(route,passage.path[choice.end]);
+        for(const point of this._stairBetween(passage,choice.end,progress))append(route,point);
+        append(route,to);return route;
+      }
+      return [];
+    }
     if (passageStart && this._open(passageStart.passage)) {
       const { passage, segment, t } = passageStart;
       const a = this._roomChain(passage.a, target.id), b = this._roomChain(passage.b, target.id);
@@ -498,7 +549,8 @@ export class NativeCollision {
     return result;
   }
   _nativeClear(interior, a, b) {
-    return !interior.masses.some(polygon => massBlocks(a, b, polygon, .43)) && !interior.obstacles.some(box => rectangleBlocks(a, b, box.min, box.max, .42));
+    return !interior.masses.some(polygon => massBlocks(a, b, polygon, interior.navigationMargin??.43)) &&
+      !interior.obstacles.some(box => rectangleBlocks(a, b, box.min, box.max, interior.navigationMargin??.42));
   }
   _walkClear(a, b, radius = .34) {
     const count = Math.max(1, Math.ceil(planar(a, b) / .32)); let previous = this._navigationY(a);
@@ -563,7 +615,9 @@ export class NativeCollision {
   _gridRoute(roomId, from, to) {
     // Legacy front-office rooms have no native interior graph. Their collision
     // shapes supply a bounded fallback; expansion wings use their authored graph.
-    if (this._walkClear(from, to)) return [to.clone()];
+    const interior=this.interiors.get(roomId);
+    const clear=(a,b,radius)=>this._walkClear(a,b,radius)&&(!interior?.nativeCity||this._nativeClear(interior,a,b));
+    if (clear(from, to)) return [to.clone()];
     let grid = this.grids.get(roomId);
     if (!grid) {
       const room = this.rooms[roomId], step = .58;
@@ -573,11 +627,14 @@ export class NativeCollision {
       const cells = new Map();
       for (let z = 0; z < rows; z++) for (let x = 0; x < columns; x++) {
         const px = minX + x * step, pz = minZ + z * step, probe = new THREE.Vector3(px, room.center.y, pz), y = this.hasTerrain ? this._navigationY(probe) : this.groundY(px, pz, room.center.y);
-        if (Number.isFinite(y) && (this.hasTerrain || Math.abs(y - room.center.y) < .4) && !this._blocked(px, pz, y, .4, 1.74, false)) cells.set(z * columns + x, new THREE.Vector3(px, y, pz));
+        if (Number.isFinite(y) && (this.hasTerrain || Math.abs(y - room.center.y) < .4) &&
+          (!room.navigationFootprint||withinNativeFootprint(room.navigationFootprint,probe)) &&
+          (!interior?.nativeCity||this._nativeClear(interior,probe,probe)) &&
+          !this._blocked(px, pz, y, .4, 1.74, false)) cells.set(z * columns + x, new THREE.Vector3(px, y, pz));
       }
       grid = { step, minX, minZ, columns, rows, cells, edges: new Map() }; this.grids.set(roomId, grid);
     }
-    const nearest = p => [...grid.cells].map(([id, position]) => ({ id, position, distance: planar(position, p) })).sort((a, b) => a.distance - b.distance).slice(0, 20).find(candidate => this._walkClear(p, candidate.position));
+    const nearest = p => [...grid.cells].map(([id, position]) => ({ id, position, distance: planar(position, p) })).sort((a, b) => a.distance - b.distance).slice(0, 20).find(candidate => clear(p, candidate.position));
     const start = nearest(from), end = nearest(to); if (!start || !end) return null;
     const open = [start.id], previous = new Map(), cost = new Map([[start.id, 0]]), visited = new Set();
     let found = false;
@@ -591,7 +648,7 @@ export class NativeCollision {
         for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
           if (!dx && !dz || x + dx < 0 || x + dx >= grid.columns || z + dz < 0 || z + dz >= grid.rows) continue;
           const next = (z + dz) * grid.columns + x + dx;
-          if (grid.cells.has(next) && this._walkClear(grid.cells.get(id), grid.cells.get(next), .36)) edges.push(next);
+          if (grid.cells.has(next) && clear(grid.cells.get(id), grid.cells.get(next), .36)) edges.push(next);
         }
         grid.edges.set(id, edges);
       }
@@ -607,7 +664,7 @@ export class NativeCollision {
     hops.unshift(start.position);
     const result = []; let cursor = from;
     for (let first = 0; first < hops.length;) {
-      let last = hops.length - 1; while (last > first && !this._walkClear(cursor, hops[last])) last--;
+      let last = hops.length - 1; while (last > first && !clear(cursor, hops[last])) last--;
       cursor = hops[last]; append(result, cursor); first = last + 1;
     }
     return result;
@@ -659,6 +716,7 @@ export class NativeCollision {
   }
   _interiorRoute(roomId, from, to) {
     const interior = this.interiors.get(roomId);
+    if(interior?.islandUnderpass)return this._underpassRoute(roomId,interior,from,to);
     if (!interior?.stairs.length) return this._groundRoute(roomId, from, to);
     const classify = point => {
       for (let i = 0; i < interior.stairs.length; i++) { const flight = this._stairLocation(interior.stairs[i], point); if (flight) return { flight: i, ...flight }; }
@@ -691,6 +749,58 @@ export class NativeCollision {
       }
     }
     return best;
+  }
+  _underpassRoute(roomId,interior,from,to) {
+    // MotelInteriorRoutes::IslandUnderpass uses both source flights and their
+    // shared lower gallery. Generic upper-platform routing cannot represent
+    // this: both boarding faces are at the same height above the gallery.
+    if(interior.stairs.length!==2)return null;
+    const axis=nativePosition(interior.axis).normalize(),out=nativePosition(interior.out).normalize();
+    const stairs=interior.stairs,first=stairs[0].path[0],second=stairs[1].path[0];
+    const split=second.clone().sub(first).dot(out)/2;
+    const locate=point=>{
+      const side=point.clone().sub(first).dot(out)>split?1:0,stair=stairs[side],foot=stair.path[0];
+      const lateral=point.clone().sub(foot).dot(out),local=point.clone().sub(interior.origin).dot(axis);
+      const below=point.y<interior.origin.y-3.24&&local>=4.20;
+      const lane=Math.abs(lateral)<.88?0:Math.sign(lateral)*1.62;
+      const flight=!below&&Math.abs(lateral)<2.36?this._stairLocation(stair,point.clone().addScaledVector(out,-lane)):null;
+      return {side,below,lane,flight,progress:flight?.progress};
+    };
+    const a=locate(from),b=locate(to),result=[];
+    const flight=(side,begin,end,lane)=>{
+      for(const point of this._stairBetween(stairs[side],begin,end))append(result,point.addScaledVector(out,lane));
+    };
+    const ground=(start,end)=>{
+      const route=this._groundRoute(roomId,start,end);
+      if(!route)return false;
+      for(const point of route)append(result,point);
+      return true;
+    };
+    const gallery=position=>stairs[position.side].path[0].clone().addScaledVector(axis,1.90)
+      .addScaledVector(out,position.flight?position.lane:0);
+    if(a.flight&&b.flight&&a.side===b.side&&a.lane===b.lane){flight(a.side,a.progress,b.progress,b.lane);append(result,to);return result;}
+    if(a.side===b.side&&!a.below&&!b.below){
+      const stair=stairs[a.side],end=stair.path.length-1;
+      const entry=stair.access.clone().addScaledVector(out,a.lane),exit=stair.access.clone().addScaledVector(out,b.lane);
+      if(a.flight){flight(a.side,a.progress,end,a.lane);append(result,entry);}
+      if(!ground(a.flight?entry:from,b.flight?exit:to))return null;
+      if(b.flight)flight(b.side,end,b.progress,b.lane);
+      append(result,to);return result;
+    }
+    if(!a.below){
+      const stair=stairs[a.side],end=stair.path.length-1;
+      if(!a.flight){if(!ground(from,stair.access))return null;append(result,stair.path[end]);}
+      flight(a.side,a.flight?a.progress:end,0,a.flight?a.lane:0);append(result,gallery(a));
+    }
+    if(b.below){append(result,new THREE.Vector3(to.x,interior.origin.y-4.72,to.z));return result;}
+    append(result,gallery(b));
+    const stair=stairs[b.side],end=stair.path.length-1,lane=b.flight?b.lane:0;
+    append(result,stair.path[0].clone().addScaledVector(out,lane));
+    flight(b.side,0,b.flight?b.progress:end,lane);
+    if(b.flight){append(result,to);return result;}
+    append(result,stair.access);
+    if(!ground(stair.access,to))return null;
+    return result;
   }
   invalidate() { this.grids.clear(); this._syncDynamic(); }
 }

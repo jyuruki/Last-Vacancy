@@ -40,6 +40,7 @@ const settingsCode = section('function applySettings(settings)', 'function notic
 // This is a startup/lifecycle check, not a rendered or physical-device playtest.
 async function session(t, immersive = false) {
   await loadNativeRuntime(readFileSync(new URL('../public/assets/native/motel-world.wasm', import.meta.url)));
+  await loadNativeRuntime(readFileSync(new URL('../public/assets/native/terminal-zero-v39.wasm', import.meta.url)),{venue:'TerminalZero',worldVersion:5});
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async url => new Response(readFileSync(new URL('../public/' + String(url).replace(/^\.\//, ''), import.meta.url)));
   const nodes = new Map();
@@ -104,7 +105,7 @@ test('new survival launches all seven v39 venues with their mode-specific servic
     await s.start({venue, size: 0, seed: '12037', facilitySeed: 37});
     assert.equal(s.lastLoadFailure, null, JSON.stringify(s.lastLoadFailure));
     assert.equal(s.game.state, 'playing', venue);
-    assert.equal(s.game.record.worldVersion, 4, venue);
+    assert.equal(s.game.record.worldVersion, venue==='TerminalZero'?5:4, venue);
     assert.equal(s.game.record.facilitySeed, 37, venue);
     assert.equal(s.game.health, 100);
     assert.equal(s.game.points, 500);
@@ -123,12 +124,16 @@ test('saved pre-metro layouts keep the recorded generator and facilities when la
   const s = await session(t);
   await s.start({venue: 'TerminalZero', size: 0, seed: '12345', facilitySeed: 0});
   assert.ok(s.game.metro);
-  await s.start({venue: 'TerminalZero', size: 0, seed: '12345', facilitySeed: 0, worldVersion: 2});
-  assert.equal(s.lastLoadFailure, null, JSON.stringify(s.lastLoadFailure));
-  assert.equal(s.game.record.worldVersion, 2);
-  assert.equal(s.game.record.facilitySeed, 0);
-  assert.equal(s.game.metro, undefined);
-  assert.equal(s.world.geometryOrigin, 'original-cpp');
+  assert.equal(s.world.geometryOrigin,'pc-0.39-native-metro');
+  assert.equal(s.world.nativeData.metroPlan.source,'native-cpp');
+  for(const worldVersion of [2,3,4]){
+    await s.start({venue:'TerminalZero',size:0,seed:'12345',facilitySeed:0,worldVersion});
+    assert.equal(s.lastLoadFailure,null,JSON.stringify(s.lastLoadFailure));
+    assert.equal(s.game.record.worldVersion,worldVersion);
+    assert.equal(s.game.record.facilitySeed,0);
+    assert.equal(!!s.game.metro,worldVersion>=3);
+    assert.equal(s.world.geometryOrigin,worldVersion>=3?'pc-0.38-metro':'original-cpp');
+  }
   await s.start({venue: 'Motel', size: 0, seed: 'old-browser-layout', worldVersion: 1});
   assert.equal(s.lastLoadFailure, null, JSON.stringify(s.lastLoadFailure));
   assert.equal(s.game.record.worldVersion, 1);

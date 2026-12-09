@@ -30,3 +30,36 @@ if(!current?.equals(bytes)){
   await writeFile(destination,bytes);
 }
 console.log(`Restored source MetroMurals.png (${bytes.length} bytes; Git SHA ${gitSha})`);
+
+// The v39 generator also emits the original city advertising sheets, station
+// menus and bilingual shop signs. Verify direct PNGs as well as split images so
+// an incomplete source recovery cannot silently produce a textureless map.
+const manifest=JSON.parse(await readFile(path.join(source,'metro-v39.json'),'utf8'));
+let restored=0;
+for(const asset of manifest.assets){
+  const target=path.join(root,asset.destination);
+  let original;
+  if(asset.parts){
+    const pieces=[];
+    for(const partPath of asset.parts){
+      const part=(await readFile(path.join(source,partPath),'ascii')).trim();
+      if(!part||part.length%4)throw Error('Invalid metro source chunk '+partPath);
+      pieces.push(part);
+    }
+    const base64=pieces.join('');
+    if(!/^[A-Za-z0-9+/]*={0,2}$/.test(base64))throw Error('Invalid source base64 for '+asset.name);
+    original=Buffer.from(base64,'base64');
+  }else original=await readFile(target);
+  const actual=createHash('sha1').update(Buffer.from(`blob ${original.length}\0`)).update(original).digest('hex');
+  if(original.length!==asset.bytes||actual!==asset.sourceBlob)throw Error('PC v0.39 source integrity mismatch: '+asset.name);
+  if(asset.parts){
+    let existing=null;
+    try{existing=await readFile(target);}catch(error){if(error.code!=='ENOENT')throw error;}
+    if(!existing?.equals(original)){
+      await mkdir(path.dirname(target),{recursive:true});
+      await writeFile(target,original);
+    }
+    restored++;
+  }
+}
+console.log(`Verified ${manifest.assets.length} original metro/city textures (${restored} restored from source chunks).`);
