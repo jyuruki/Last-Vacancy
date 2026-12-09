@@ -1,6 +1,7 @@
-import { loadNativeRuntime, generateNativeWorld, nativeWasmUrl } from './native-generator.js';
+import { loadNativeRuntime, generateNativeWorld, generateNativeCityBlock, nativeWasmFor } from './native-generator.js';
 
-export { NATIVE_VENUES, nativeSeedFor, decodeNativeMeshes, decodeLz4Block, loadNativeRuntime, generateNativeWorld } from './native-generator.js';
+export { NATIVE_VENUES, nativeSeedFor, nativeWasmFor, decodeNativeMeshes, decodeLz4Block, loadNativeRuntime, generateNativeWorld, generateNativeCityBlock } from './native-generator.js';
+export { remapNativeCityChunk } from './metro-native-navigation.js';
 
 let serial = 0;
 
@@ -21,16 +22,28 @@ const abortError = () => new DOMException('Native map generation was cancelled.'
  * ordinary matches retain the native behavior of rerolling facility placement.
  */
 export async function generateNativeWorldAsync(options = {}, { signal } = {}) {
-  if (signal?.aborted) throw abortError();
   const requestOptions = { ...options, facilitySeed: options.facilitySeed ?? freshFacilitySeed() };
+  return nativeRequest(requestOptions,{signal});
+}
+
+export async function generateNativeCityBlockAsync(options, blockId, { signal, tier=2 } = {}) {
+  if(!Number.isSafeInteger(blockId)||blockId<0)throw new Error('The native city block must be a non-negative integer.');
+  if(tier!==1&&tier!==2)throw new Error('The native city detail tier must be 1 or 2.');
+  if(!Number.isSafeInteger(Number(options?.facilitySeed)))throw new Error('City detail requires the original facility seed.');
+  return nativeRequest({...options,venue:'TerminalZero',worldVersion:5},{signal,blockId,tier});
+}
+
+async function nativeRequest(requestOptions,{signal,blockId,tier}) {
+  if (signal?.aborted) throw abortError();
   const target = mapWorker();
   if (!target) {
-    await loadNativeRuntime(); if (signal?.aborted) throw abortError();
-    const data = generateNativeWorld(requestOptions); if (signal?.aborted) throw abortError();
+    await loadNativeRuntime(undefined,requestOptions); if (signal?.aborted) throw abortError();
+    const data = blockId===undefined?generateNativeWorld(requestOptions):generateNativeCityBlock(requestOptions,blockId,{tier});
+    if (signal?.aborted) throw abortError();
     return data;
   }
   const id = ++serial;
-  const wasmUrl = new URL(nativeWasmUrl, globalThis.document?.baseURI || globalThis.location?.href || import.meta.url).href;
+  const wasmUrl = new URL(nativeWasmFor(requestOptions), globalThis.document?.baseURI || globalThis.location?.href || import.meta.url).href;
   return new Promise((resolve, reject) => {
     let finished = false;
     const finish = (error, data) => {
@@ -57,7 +70,7 @@ export async function generateNativeWorldAsync(options = {}, { signal } = {}) {
     target.onerror = event => finish(new Error(event.message || 'The native map worker could not complete generation.'));
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) { abort(); return; }
-    try { target.postMessage({ id, options: requestOptions, wasmUrl }); }
+    try { target.postMessage({ id, options: requestOptions, wasmUrl, blockId, tier }); }
     catch (error) { finish(error); }
   });
 }

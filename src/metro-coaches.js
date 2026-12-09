@@ -124,7 +124,7 @@ export class CoachFleet {
     this.scene.add(group);
     const model={group,stripe,leaves,gates,train:null,openings:Array(7).fill(-1)};
     this.models.push(model);
-    if(this.worldVersion===4){
+    if(this.worldVersion>=4){
       if(this.strapTemplate)this.mountStraps(model);
       else if(typeof document!=='undefined')this.loadStraps();
     }

@@ -1,0 +1,12 @@
+{
+  "MotelPrints.cpp": "MotelFerryArt.cpp",
+  "MotelOpening.cpp": "MotelMapRoutes.cpp",
+  "MotelExpeditionStations.cpp": "MotelExpeditionWorld.cpp",
+  "MotelCanFurnish.cpp": "MotelLegacyPaths.cpp",
+  "MotelStations.cpp": "MotelAnnex.cpp",
+  "MotelAtlasStations.cpp": "MotelAtlasTransit.cpp",
+  "MotelVenueStations.cpp": "MotelVenueDevices.cpp",
+  "MotelFacilities.cpp": "MotelBoxSites.cpp",
+  "MotelSkyArt.cpp": "MotelDestinationSky.cpp",
+  "MotelStationArt.cpp": "MotelStation.cpp"
+}

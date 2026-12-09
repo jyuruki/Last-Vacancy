@@ -7,3 +7,12 @@ __pycache__/
 
 # Rebuilt byte-for-byte from the pinned source chunks at npm build time.
 public/assets/textures/MetroMurals.png
+public/assets/textures/T_CityPosters.png
+public/assets/textures/T_AoiBooks.png
+public/assets/textures/T_DistrictAds0.png
+public/assets/textures/T_DistrictAds1.png
+public/assets/textures/T_DistrictAds2.png
+public/assets/textures/T_DistrictAds3.png
+public/assets/textures/T_Ekiben.png
+public/assets/textures/T_NoodleMenu.png
+public/assets/textures/T_UjiTea.png

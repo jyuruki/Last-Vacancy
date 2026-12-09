@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetUrl, TEXTURES } from './assets-manifest.js';
 import { loadBinaryModel } from './binary-model.js';
+import { prepareNativeLibrary } from './native-library-art.js';
+import { nativeComponentMatrix } from './native-mesh-transform.js';
+export { nativeComponentMatrix } from './native-mesh-transform.js';
 
 const SEDAN = '/Game/Motel/Service/ServiceSedan.ServiceSedan';
 const models = new Map(), skies = new Map();
@@ -49,9 +52,14 @@ function loadNativeAsset(key) {
 export function loadNativeAssetsForVenue(venue, capturedWorld) {
   const keys = [];
   if (SKY[venue]) keys.push(SKY[venue].texture);
+  const capturedSkies=new Set(Object.values(SKY).map(spec=>spec.texture));
+  for(const mesh of capturedWorld?.meshes||[]){
+    const key=mesh.texture?.split('/').pop()?.split('.')[0];
+    if(capturedSkies.has(key))keys.push(key);
+  }
   const needsSedan = capturedWorld ? capturedWorld.externalMeshes?.some(mesh => mesh.path === SEDAN) : venue === 'Motel';
   if (needsSedan) keys.push(SEDAN);
-  return Promise.all(keys.map(loadNativeAsset));
+  return Promise.all([...[...new Set(keys)].map(loadNativeAsset), ...(capturedWorld?[prepareNativeLibrary(capturedWorld)]:[])]);
 }
 
 export function preloadNativeAssets(onProgress = () => {}) {
@@ -60,20 +68,6 @@ export function preloadNativeAssets(onProgress = () => {}) {
   return Promise.all(keys.map(key => loadNativeAsset(key).then(() => onProgress(++done / keys.length))));
 }
 
-/** B * R(Unreal) * B^-1, with B(X,Y,Z)=(X,Z,Y). The GLB is already baked
- * into this basis and measured in metres; captured scale is dimensionless. */
-export function nativeComponentMatrix(data) {
-  const [pitch, yaw, roll] = (data.rotation || [0, 0, 0]).map(THREE.MathUtils.degToRad);
-  const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw), cr = Math.cos(roll), sr = Math.sin(roll);
-  const [sx, syScale, sz] = data.scale || [1, 1, 1];
-  const [x, y, z] = data.position || [0, 0, 0];
-  return new THREE.Matrix4().set(
-    cp * cy * sx, (-cr * sp * cy - sr * sy) * sz, (sr * sp * cy - cr * sy) * syScale, x / 100,
-    sp * sx, cr * cp * sz, -sr * cp * syScale, z / 100,
-    cp * sy * sx, (cy * sr - cr * sp * sy) * sz, (sr * sp * sy + cr * cy) * syScale, y / 100,
-    0, 0, 0, 1,
-  );
-}
 
 export function buildNativeExternal(data) {
   const prototype = models.get(data.path);

@@ -1,6 +1,6 @@
 # Last Vacancy — Browser Port
 
-A single-player browser adaptation of the creator’s **Last Vacancy PC v0.39.0**, with its own **0.29.1** release number. Last Vacancy is a procedurally generated zombie survival game. The browser game uses Three.js, Vite, the original procedural map builders compiled to WebAssembly, and browser ports of the later PC gameplay and map additions. Playing does not require Unreal or a Windows streaming host.
+A single-player browser adaptation of the creator’s **Last Vacancy PC v0.39.0**, with its own **0.30.0** release number. Last Vacancy is a procedurally generated zombie survival game. The browser game uses Three.js, Vite, the original procedural map builders compiled to WebAssembly, and browser ports of the later PC gameplay and map additions. Playing does not require Unreal or a Windows streaming host.
 
 The reference is [`jyuruki/Last-Vacancy-PC@d46861c`](https://github.com/jyuruki/Last-Vacancy-PC/tree/d46861c557ef88723b915b6ad84b325d40f01f7f). This repository remains the separate phone, desktop-browser and WebXR edition. Its touch controls, screen auto-fire, trigger-only VR firing, headset interfaces, iPhone Home Screen support and existing browser saves are retained.
 
@@ -69,6 +69,14 @@ Standard gamepads use the sticks for movement/look, triggers for aim/fire, A for
 - Cosmetic progression, mastery, cases, inventory, item inspection, favorites, equipment, scrap recycling, career history and save backup/import.
 - Walkable Headquarters and a firing range that awards no progression, the collection dashboard, keyboard/mouse controls, touch controls and standard gamepad input.
 
+### Terminal Zero generation in browser 0.30.0
+
+New Terminal Zero runs use the original PC v39 C++ station and city generator, compiled into a separate portable WebAssembly module. The captured rooms, passages, platforms, themed halls, markets, street exits, shop interiors, stairs, lighting and exact library-model placements supply the browser world. Scheduled trains use the captured track coordinates and viaduct metadata.
+
+The surrounding city retains permanent collision and its distant skyline. Nearby city blocks load their original middle or full detail as you approach, including the source shop signs, menus, posters, furnishings and upper floors. Leaving a district releases its detailed geometry and unused model instances. This avoids loading every shop interior at startup.
+
+New runs record layout version **5**. Previously saved layouts retain versions **1–4** and their recorded generator and facility seed. Other venues, touch controls, WebXR controls, progression and Headquarters continue to use their existing paths. Source pins, capture details and the remaining rendering/device boundaries are documented in [METRO_PARITY.md](METRO_PARITY.md).
+
 ### Headquarters and practice in browser 0.29.1
 
 From **Headquarters**, choose **Walk through Headquarters** to enter the authored Ordnance Gallery. **Visit the shooting range** opens the same connected practice space from its range entrance. The existing dashboard remains available for quick collection and career management on a phone.
@@ -95,9 +103,9 @@ Permanent progression is cosmetic. Account XP, mastery, inventory rarity, finish
 
 ## Current parity and testing limits
 
-The original C++ map builders run in WebAssembly; later metro and scenery additions are adapted in JavaScript, alongside rendering, movement, combat, menus and saving. **Complete Unreal/browser 1:1 equivalence is not certified.** Browser materials, lighting, effects, collision tolerances and some ambient animation differ. Matching the same numeric seed against the Windows executable is not yet certified. The detailed feature matrix and adaptation notes are in [PORT_COVERAGE.md](PORT_COVERAGE.md).
+The original C++ map builders run in WebAssembly. New Terminal Zero layouts use the pinned PC v39 station and city sources; older saved layouts keep their earlier generator. JavaScript adapts navigation and scheduled trains to the captured geometry and supplies browser rendering, movement, combat, menus and saving. Other later venue scenery remains adapted in JavaScript. **Complete Unreal/browser 1:1 equivalence is not certified.** Browser materials, lighting, effects, collision tolerances and some ambient animation differ. Matching the same numeric seed against the Windows executable is not yet certified. The detailed feature matrix and adaptation notes are in [PORT_COVERAGE.md](PORT_COVERAGE.md).
 
-Physical iPhone/Safari and Quest 3 testing remains outstanding for this follow-up. A desktop viewport set to phone dimensions does not establish real-device performance, multitouch behavior, headset comfort or memory limits. Start with **Compact** and **Auto** graphics on a phone. Dense Nature maps retain their source geometry and can require substantially more memory than indoor locations; larger Nature sizes have not been qualified for iPhone.
+Physical iPhone/Safari and Quest 3 testing remains outstanding for this follow-up. A desktop viewport set to phone dimensions does not establish real-device performance, multitouch behavior, headset comfort or memory limits. Start with **Compact** and **Auto** graphics on a phone. Dense Nature maps retain their source geometry and can require substantially more memory than indoor locations; larger Nature sizes have not been qualified for iPhone. Terminal Zero also preserves its source geometry: its largest city is substantially more demanding than Compact, even with nearby detail streaming.
 
 Automated tests exercise the browser rules, original generator fixtures, collision, world geometry, enemies, input and cosmetic saves. Desktop smoke checks with software WebGL also exercise the seven compact venues, the gallery and Conductor practice. These checks do not run the original Unreal executable or establish sustained phone or headset performance. Headless integration checks execute the actual mode-start code, native generators, collision and actor setup; current results and device-testing limits are recorded in [VALIDATION.md](VALIDATION.md).
 
@@ -135,19 +143,20 @@ The workflows use GitHub’s built-in token. No application secrets or separate 
 
 ### Rebuild the map generator
 
-Normal builds use the committed `public/assets/native/motel-world.wasm`. To rebuild it from the included portable C++ sources:
+Normal builds use two committed commands: `motel-world.wasm` for the existing venues and saved generations, and `terminal-zero-v39.wasm` for new Terminal Zero runs. To rebuild from the included portable C++ sources:
 
 ```sh
 npm run build:native
+npm run build:metro
 npm test
 npm run build
 ```
 
-The pinned compiler runs in Node/WebAssembly and is a development dependency. This path needs no Unreal installation or system C++ compiler. Source checksums, output schema and adapter details are in [scripts/native-port/README.md](scripts/native-port/README.md).
+The pinned compiler runs in Node/WebAssembly and is a development dependency. This path needs no Unreal installation or system C++ compiler. Source checksums, output schema and adapter details are in [scripts/native-port/README.md](scripts/native-port/README.md) and [scripts/native-metro/README.md](scripts/native-metro/README.md). The metro build writes a source/artifact receipt; `node scripts/native-metro/verify-build.mjs` verifies that the committed module matches those source inputs.
 
 ## Source and assets
 
-`src/` contains the game, renderer and browser adapters; `tests/` contains regression checks; `scripts/native-port/` contains the original procedural source and compatibility layer. `public/assets/` contains converted models, textures, audio and the compiled generator. Runtime asset paths resolve through `src/assets-manifest.js` against the hosting base path.
+`src/` contains the game, renderer and browser adapters; `tests/` contains regression checks; `scripts/native-port/` and `scripts/native-metro/` contain the original procedural sources and their compatibility layers. `public/assets/` contains converted models, textures, audio and the compiled generator. Runtime asset paths resolve through `src/assets-manifest.js` against the hosting base path.
 
 The gallery's four GLBs are converted from the pinned PC project's `ArtSource/Gallery` FBXs; `HarbourDial.png` and `LaneRegistry.png` retain their original bytes. [scripts/export-gallery.py](scripts/export-gallery.py) reproduces the conversion with Blender and the original source tree inventory. [public/assets/gallery/source.json](public/assets/gallery/source.json) records source identities, converted model hashes and bounds. The converter preserves the authored geometry and material slots, with gallery surface colours taken from `MotelGallery.cpp`.
 

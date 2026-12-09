@@ -1,4 +1,54 @@
-# Browser build validation — 0.29.1
+# Browser build validation — 0.30.0
+
+## Native Terminal Zero generation, December 8, 2026
+
+Reference: `jyuruki/Last-Vacancy-PC@d46861c557ef88723b915b6ad84b325d40f01f7f` (v0.39.0). This release updates only the separate browser/mobile/WebXR repository. The PC repository is unchanged.
+
+### Release checks
+
+- **306 automated tests passed; 0 failed; 0 skipped.** `npm test` also verifies all original metro/city texture bytes and the native build receipt before running the suite.
+- The production build succeeds with the `/Last-Vacancy/` GitHub Pages base path. Both the worker and assets load from that packaged subpath.
+- Final `terminal-zero-v39.wasm`: **2,460,673 bytes**, SHA-256 `b378a8a5781d0bf5bc655637959f4ca9b55411bcbc8f2240b7486b4d7d9f8d3b`. Its build receipt matches all **66 compiled translation units and 52 headers**, plus the source manifest and binary.
+- The shipped WASM compact fixture (`989863237`, facility seed `54`) has signature `11-06-d91f8c24`, **11 source station rooms**, **170 city blocks** and **247 connected navigation regions** after source city footprints and upper floors are appended. Native room IDs, geometry, spawn and buffers remain authoritative.
+- More than **5,000 floor and capsule-clearance probes** cover every compact city seam, street exit, shop stair and platform underpass flight. Both boarding faces connect through the source gallery 4.72 m below the platform. Rotated stairs and targets halfway along a stair retain the correct elevation.
+- Real `MetroService` integration checks board, ride and alight on **both native rail axes and both track faces**. These check the underlying captured platform floor independently of the train floor and verify the player moves with a departing train.
+- A captured library furnishing supports feet and blocks weapon rays through its original ordinary collision hull. A separate native shim check covers invisible ordinary hulls, genuine pawn-only guards, disabled collision, and parent transforms with scale and rotation.
+- Source middle/full city chunks differ in original geometry detail, preserve vertex buffers while remapping ownership, and do not duplicate permanent collision or lights. Cancellation, queue reuse, abandoned-preload retirement, live-material ownership and distant-skyline visibility have regressions.
+- Repeated raw WASM generation with identical native and facility seeds is byte-identical. The original city chunk compression was independently decoded with system LZ4 and compared byte-for-byte with raw buffers.
+- All **2,330 model records in 79 categories** match the pinned catalog, original model Git blobs, member ordering and asset paths. An independent bounds calculation checks all **2,225 static models** against the generated native table within 0.000003 cm. The exact selected model is loaded; there is no random browser replacement.
+- All **34 original metro/city texture images** are verified against pinned Git blobs. Nine large originals are restored losslessly from committed chunks during npm preparation.
+- The full suite retains all seven venue startups, legacy Terminal Zero layout versions 1–4, gallery/range behavior, profile transactions, screen auto-fire, touch input, and simulated WebXR controller/tracking lifecycle coverage.
+
+### Four-size native capture checks
+
+The host C++ source capture and navigation adapter were exercised across all four sized seed namespaces. Every resulting station, city block and upper floor region was connected; finite coordinates, source rail metadata, original underpasses and the decoder allocation budget were checked.
+
+| Size | Passenger lines | Source rooms | City blocks | Host navigation regions | Decoded mesh buffers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Compact | 2 | 11 | 170 | 248 | 52.4 MB |
+| Standard | 3 | 23 | 268 | 429 | 75.5 MB |
+| Large | 4 | 40 | 393 | 640 | 119.8 MB |
+| Massive | 5 | 81 | 911 | 1,438 | 245.8 MB |
+
+These rows are **host/GCC measurements**, not phone memory use. The shipped Clang/WASM compact fixture has 247 navigation regions. Some original C++ random expressions have unspecified argument evaluation order, so GCC and Clang can produce different dressing. Browser desktop and phone use the same committed WASM artifact. Independent Windows Unreal seed equivalence is not certified.
+
+A raw final WASM compact capture took 2.702 seconds in this execution environment and used 159.7 MB of WASM linear memory. Its startup JSON was 25.8 MB. Source block 0 took 0.056 seconds for middle detail and 0.172 seconds for full detail. These figures describe generation on this host; they are not iPhone/Quest timing, total browser memory, or rendering frame-rate measurements. Full all-city detail would exceed 300 MB of JSON even for the initial compact experiment, so the release uses the source city streaming lifecycle.
+
+### Rendered browser checks
+
+Software-WebGL Chromium rendered the actual new native layout, including the starting retail gallery, three themed halls, platforms and station signs, the daylight sky, street districts, source storefront textures and original props. Approaching the street loaded successive source city detail blocks; leaving/disposal removed their geometry and model instances. The rendered tour had **zero JavaScript or graphics errors**.
+
+The final packaged Pages-base build was then launched with ordinary desktop input and a landscape touch-emulated viewport. Both reported browser version **0.30.0**, geometry source `pc-0.39-native-metro`, a successful survival start, working movement and a working pause menu. The phone viewport displayed touch controls, and native emulated touch events moved the player through the new source hall. Both production checks had **zero JavaScript errors**. The rendered tour's inspection hooks were injected only into the test browser response; no gameplay hooks are shipped.
+
+### Boundaries and publication
+
+Physical iPhone/Safari and Quest 3 performance, thermals, sustained frame rate, memory pressure and controller feel remain unmeasured. Larger source cities require substantially more memory and geometry than Compact. The software-rendered checks and touch/controller emulation do not establish hardware performance.
+
+The native source capture replaces the JavaScript-reconstructed v5 station/city scene. Three.js materials, lighting, text, browser collision tolerances and ambient animation remain adaptations. No Windows Unreal executable was run for same-position screenshot or same-seed comparison. See `METRO_PARITY.md` for precise retained source behavior and rendering limits.
+
+Publication is established by the release PR's exact-head CI result, merge commit, Pages deployment and live-version check. The PR body records those results after publication; a local build alone does not prove the update is live.
+
+---
 
 ## PC v39 gallery follow-up, December 4, 2026
 

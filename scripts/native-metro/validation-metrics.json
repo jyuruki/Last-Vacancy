@@ -1,0 +1,173 @@
+{
+  "format": "last-vacancy-metro-validation-v1",
+  "nativeVersion": "0.39.0",
+  "nativeRef": "d46861c557ef88723b915b6ad84b325d40f01f7f",
+  "hostCompiler": "GCC C++20 -O1",
+  "hostCaptures": [
+    {
+      "size": 0,
+      "seed": 989863237,
+      "facilitySeed": 54,
+      "hostSeconds": 1.032,
+      "jsonBytes": 25780647,
+      "decodedMeshBytes": 52356532,
+      "vertices": 1296167,
+      "rooms": 11,
+      "physicalStations": 5,
+      "platforms": 6,
+      "lines": 2,
+      "cityBlocks": 170,
+      "shapes": 60428,
+      "meshes": 596,
+      "lights": 3206,
+      "externalMeshes": 1057,
+      "underpasses": 6
+    },
+    {
+      "size": 1,
+      "seed": 994057541,
+      "facilitySeed": 54,
+      "hostSeconds": 1.522,
+      "jsonBytes": 39307995,
+      "decodedMeshBytes": 75522988,
+      "vertices": 1866503,
+      "rooms": 23,
+      "physicalStations": 8,
+      "platforms": 10,
+      "lines": 3,
+      "cityBlocks": 268,
+      "shapes": 103941,
+      "meshes": 1063,
+      "lights": 6546,
+      "externalMeshes": 2038,
+      "underpasses": 10
+    },
+    {
+      "size": 2,
+      "seed": 998251845,
+      "facilitySeed": 54,
+      "hostSeconds": 2.115,
+      "jsonBytes": 63524621,
+      "decodedMeshBytes": 119832876,
+      "vertices": 2963675,
+      "rooms": 40,
+      "physicalStations": 13,
+      "platforms": 17,
+      "lines": 4,
+      "cityBlocks": 393,
+      "shapes": 168163,
+      "meshes": 1791,
+      "lights": 9383,
+      "externalMeshes": 3499,
+      "underpasses": 17
+    },
+    {
+      "size": 3,
+      "seed": 1002446149,
+      "facilitySeed": 54,
+      "hostSeconds": 4.554,
+      "jsonBytes": 128259882,
+      "decodedMeshBytes": 245818380,
+      "vertices": 6163719,
+      "rooms": 81,
+      "physicalStations": 28,
+      "platforms": 34,
+      "lines": 5,
+      "cityBlocks": 911,
+      "shapes": 346901,
+      "meshes": 3754,
+      "lights": 18222,
+      "externalMeshes": 7105,
+      "underpasses": 34
+    }
+  ],
+  "hostChecks": [
+    "All source rooms have finite center, extent and height; all platform axes and line indices valid.",
+    "All source passages begin open.",
+    "All city structural collision uses invisible ordinary cube hulls.",
+    "All source platform underpasses retained (6, 10, 17, 34 across the selected sizes).",
+    "All decoded native mesh buffers remain below the 512 MiB browser decoder budget.",
+    "Pruning 46 unreachable C++ translation units preserved byte-identical compact base, full city block and medium-size mid-tier captures."
+  ],
+  "losslessCityChunk": {
+    "seed": 989863237,
+    "facilitySeed": 54,
+    "block": 0,
+    "tier": 2,
+    "buffersVerified": 4,
+    "decodedBytes": 6331584,
+    "compressedBytes": 1752106,
+    "independentDecoder": "system liblz4"
+  },
+  "limitations": [
+    "Host GCC and Clang/WASM may differ on source expressions with unspecified C++ argument evaluation order.",
+    "These are deterministic source-capture checks, not a certified comparison with the Windows Unreal runtime.",
+    "Large-map memory and GPU requirements remain higher than compact maps."
+  ],
+  "oldNamespaceRejected": {
+    "seed": 759189401,
+    "exit": 2,
+    "stderr": "Expected a generation-39 metro seed (0x3a/0x3b)."
+  },
+  "collisionShim": {
+    "checks": [
+      "BlockAll creates invisible ordinary cube",
+      "Pawn-only creates invisible guard",
+      "Disabled collision produces no hull",
+      "Parent rotation, translation and scale compose correctly"
+    ],
+    "compactChangedOrdinaryHulls": 238,
+    "compactPawnOnlyGuards": 22,
+    "actualModelHulls": [
+      "StationNetworkBoard",
+      "CommuterFareGate",
+      "RuralPassReader"
+    ]
+  },
+  "wasm": {
+    "wasmSha256": "b378a8a5781d0bf5bc655637959f4ca9b55411bcbc8f2240b7486b4d7d9f8d3b",
+    "wasmBytes": 2460673,
+    "compact": {
+      "seed": 989863237,
+      "facilitySeed": 54,
+      "seconds": 2.702,
+      "linearMemoryBytes": 159711232,
+      "jsonBytes": 25762306,
+      "jsonSha256": "35ff1f5c2d79c51aaa1a972c5da28425eae9314699627d4293223bd8cba140ad",
+      "rooms": 11,
+      "cityBlocks": 170,
+      "shapes": 60324,
+      "meshes": 587,
+      "lights": 3237,
+      "externalMeshes": 1047,
+      "sourcePawnOnlyGuards": 22,
+      "replayIdentical": true
+    },
+    "cityChunks": [
+      {
+        "blockId": 0,
+        "tier": 1,
+        "seconds": 0.056,
+        "linearMemoryBytes": 9437184,
+        "jsonBytes": 552769,
+        "meshes": 1,
+        "jsonSha256": "6e665b70b917eecebbc42a32c9a6d6b58a5d31094c8346f17eb8e6ecd6684c82"
+      },
+      {
+        "blockId": 0,
+        "tier": 2,
+        "seconds": 0.172,
+        "linearMemoryBytes": 32505856,
+        "jsonBytes": 2336854,
+        "meshes": 1,
+        "jsonSha256": "e152775efd8c95eafbc653af74c572730c80bf4c8d6641c209018d6b24cc2c75"
+      }
+    ]
+  },
+  "buildVerification": {
+    "compiledTranslationUnits": 66,
+    "headerHashes": 52,
+    "sourceManifestMatches": true,
+    "artifactMatches": true
+  }
+}

@@ -1,0 +1,343 @@
+{
+  "sourceRepository": "jyuruki/Last-Vacancy-PC",
+  "sourceRef": "d46861c557ef88723b915b6ad84b325d40f01f7f",
+  "sourceVersion": "0.39.0",
+  "assets": [
+    {
+      "name": "T_CityPosters",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_CityPosters.png",
+      "sourceBlob": "c0a2ff034b2ec86a90b5270beceb0773a7af4b1c",
+      "bytes": 3750612,
+      "destination": "public/assets/textures/T_CityPosters.png",
+      "parts": [
+        "metro-v39/T_CityPosters.part00.b64",
+        "metro-v39/T_CityPosters.part01.b64",
+        "metro-v39/T_CityPosters.part02.b64",
+        "metro-v39/T_CityPosters.part03.b64",
+        "metro-v39/T_CityPosters.part04.b64",
+        "metro-v39/T_CityPosters.part05.b64",
+        "metro-v39/T_CityPosters.part06.b64",
+        "metro-v39/T_CityPosters.part07.b64",
+        "metro-v39/T_CityPosters.part08.b64",
+        "metro-v39/T_CityPosters.part09.b64",
+        "metro-v39/T_CityPosters.part10.b64",
+        "metro-v39/T_CityPosters.part11.b64",
+        "metro-v39/T_CityPosters.part12.b64"
+      ]
+    },
+    {
+      "name": "T_AoiBooks",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_AoiBooks.png",
+      "sourceBlob": "99f9bb2d932b517bb08a25dfc82a765b7fc8e5e8",
+      "bytes": 1059274,
+      "destination": "public/assets/textures/T_AoiBooks.png",
+      "parts": [
+        "metro-v39/T_AoiBooks.part00.b64",
+        "metro-v39/T_AoiBooks.part01.b64",
+        "metro-v39/T_AoiBooks.part02.b64",
+        "metro-v39/T_AoiBooks.part03.b64"
+      ]
+    },
+    {
+      "name": "T_DistrictAds0",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_DistrictAds0.png",
+      "sourceBlob": "9f1b1f2b4df2883506e6c9ea1db739b202fc3ed5",
+      "bytes": 3721436,
+      "destination": "public/assets/textures/T_DistrictAds0.png",
+      "parts": [
+        "metro-v39/T_DistrictAds0.part00.b64",
+        "metro-v39/T_DistrictAds0.part01.b64",
+        "metro-v39/T_DistrictAds0.part02.b64",
+        "metro-v39/T_DistrictAds0.part03.b64",
+        "metro-v39/T_DistrictAds0.part04.b64",
+        "metro-v39/T_DistrictAds0.part05.b64",
+        "metro-v39/T_DistrictAds0.part06.b64",
+        "metro-v39/T_DistrictAds0.part07.b64",
+        "metro-v39/T_DistrictAds0.part08.b64",
+        "metro-v39/T_DistrictAds0.part09.b64",
+        "metro-v39/T_DistrictAds0.part10.b64",
+        "metro-v39/T_DistrictAds0.part11.b64",
+        "metro-v39/T_DistrictAds0.part12.b64"
+      ]
+    },
+    {
+      "name": "T_DistrictAds1",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_DistrictAds1.png",
+      "sourceBlob": "ac42de30212f4ba5fb219aff794cc753ed1e4bc5",
+      "bytes": 3705367,
+      "destination": "public/assets/textures/T_DistrictAds1.png",
+      "parts": [
+        "metro-v39/T_DistrictAds1.part00.b64",
+        "metro-v39/T_DistrictAds1.part01.b64",
+        "metro-v39/T_DistrictAds1.part02.b64",
+        "metro-v39/T_DistrictAds1.part03.b64",
+        "metro-v39/T_DistrictAds1.part04.b64",
+        "metro-v39/T_DistrictAds1.part05.b64",
+        "metro-v39/T_DistrictAds1.part06.b64",
+        "metro-v39/T_DistrictAds1.part07.b64",
+        "metro-v39/T_DistrictAds1.part08.b64",
+        "metro-v39/T_DistrictAds1.part09.b64",
+        "metro-v39/T_DistrictAds1.part10.b64",
+        "metro-v39/T_DistrictAds1.part11.b64",
+        "metro-v39/T_DistrictAds1.part12.b64"
+      ]
+    },
+    {
+      "name": "T_DistrictAds2",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_DistrictAds2.png",
+      "sourceBlob": "03bbea7e7a3e7022011d711d81a6c44004bb3499",
+      "bytes": 2537209,
+      "destination": "public/assets/textures/T_DistrictAds2.png",
+      "parts": [
+        "metro-v39/T_DistrictAds2.part00.b64",
+        "metro-v39/T_DistrictAds2.part01.b64",
+        "metro-v39/T_DistrictAds2.part02.b64",
+        "metro-v39/T_DistrictAds2.part03.b64",
+        "metro-v39/T_DistrictAds2.part04.b64",
+        "metro-v39/T_DistrictAds2.part05.b64",
+        "metro-v39/T_DistrictAds2.part06.b64",
+        "metro-v39/T_DistrictAds2.part07.b64",
+        "metro-v39/T_DistrictAds2.part08.b64"
+      ]
+    },
+    {
+      "name": "T_DistrictAds3",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_DistrictAds3.png",
+      "sourceBlob": "3c62b52901b14a39ce03493299084107ed447dbc",
+      "bytes": 2522353,
+      "destination": "public/assets/textures/T_DistrictAds3.png",
+      "parts": [
+        "metro-v39/T_DistrictAds3.part00.b64",
+        "metro-v39/T_DistrictAds3.part01.b64",
+        "metro-v39/T_DistrictAds3.part02.b64",
+        "metro-v39/T_DistrictAds3.part03.b64",
+        "metro-v39/T_DistrictAds3.part04.b64",
+        "metro-v39/T_DistrictAds3.part05.b64",
+        "metro-v39/T_DistrictAds3.part06.b64",
+        "metro-v39/T_DistrictAds3.part07.b64",
+        "metro-v39/T_DistrictAds3.part08.b64"
+      ]
+    },
+    {
+      "name": "T_Ekiben",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_Ekiben.png",
+      "sourceBlob": "6170d7980054485f4486a1a92db607b5ac6bbd04",
+      "bytes": 1145632,
+      "destination": "public/assets/textures/T_Ekiben.png",
+      "parts": [
+        "metro-v39/T_Ekiben.part00.b64",
+        "metro-v39/T_Ekiben.part01.b64",
+        "metro-v39/T_Ekiben.part02.b64",
+        "metro-v39/T_Ekiben.part03.b64"
+      ]
+    },
+    {
+      "name": "T_LinePrint",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_LinePrint.png",
+      "sourceBlob": "c08e5d2dbfcaf878042d60a2be18792a7d5ae337",
+      "bytes": 20666,
+      "destination": "public/assets/textures/T_LinePrint.png"
+    },
+    {
+      "name": "T_NoodleMenu",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_NoodleMenu.png",
+      "sourceBlob": "d4676480d9ba3a31369fcbf026b1e49e04961b7b",
+      "bytes": 3065939,
+      "destination": "public/assets/textures/T_NoodleMenu.png",
+      "parts": [
+        "metro-v39/T_NoodleMenu.part00.b64",
+        "metro-v39/T_NoodleMenu.part01.b64",
+        "metro-v39/T_NoodleMenu.part02.b64",
+        "metro-v39/T_NoodleMenu.part03.b64",
+        "metro-v39/T_NoodleMenu.part04.b64",
+        "metro-v39/T_NoodleMenu.part05.b64",
+        "metro-v39/T_NoodleMenu.part06.b64",
+        "metro-v39/T_NoodleMenu.part07.b64",
+        "metro-v39/T_NoodleMenu.part08.b64",
+        "metro-v39/T_NoodleMenu.part09.b64",
+        "metro-v39/T_NoodleMenu.part10.b64"
+      ]
+    },
+    {
+      "name": "T_ShopMark00",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark00.png",
+      "sourceBlob": "3624497101136d228fe866bd63c7cde53a4d7a20",
+      "bytes": 3621,
+      "destination": "public/assets/textures/T_ShopMark00.png"
+    },
+    {
+      "name": "T_ShopMark01",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark01.png",
+      "sourceBlob": "08d7e1f973c578220e2275e22d3a2d15c5bc8644",
+      "bytes": 3595,
+      "destination": "public/assets/textures/T_ShopMark01.png"
+    },
+    {
+      "name": "T_ShopMark02",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark02.png",
+      "sourceBlob": "d5e28f7be148d17b9224cf0f6d24ca2d5e6a80ab",
+      "bytes": 3275,
+      "destination": "public/assets/textures/T_ShopMark02.png"
+    },
+    {
+      "name": "T_ShopMark03",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark03.png",
+      "sourceBlob": "0adc65342607dff63a43b4c47004444c08487ef0",
+      "bytes": 3192,
+      "destination": "public/assets/textures/T_ShopMark03.png"
+    },
+    {
+      "name": "T_ShopMark04",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark04.png",
+      "sourceBlob": "a1de58eadbe54880bc96b129a5b1ac44aa4afdcc",
+      "bytes": 4373,
+      "destination": "public/assets/textures/T_ShopMark04.png"
+    },
+    {
+      "name": "T_ShopMark05",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark05.png",
+      "sourceBlob": "c22b75b955d3912672863f3607b16ed80f9f1cf8",
+      "bytes": 3664,
+      "destination": "public/assets/textures/T_ShopMark05.png"
+    },
+    {
+      "name": "T_ShopMark06",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark06.png",
+      "sourceBlob": "0789b38490b8327e16feac15175b57f664c561b7",
+      "bytes": 3099,
+      "destination": "public/assets/textures/T_ShopMark06.png"
+    },
+    {
+      "name": "T_ShopMark07",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark07.png",
+      "sourceBlob": "0670422f049fb6c13c8fc0330b4b6211229362ae",
+      "bytes": 3978,
+      "destination": "public/assets/textures/T_ShopMark07.png"
+    },
+    {
+      "name": "T_ShopMark08",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark08.png",
+      "sourceBlob": "8f155f28a527827e00ab6dff02baef6691df4419",
+      "bytes": 3484,
+      "destination": "public/assets/textures/T_ShopMark08.png"
+    },
+    {
+      "name": "T_ShopMark09",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark09.png",
+      "sourceBlob": "7130beb73c6bb7f79f83c0fbf71ee2612dd8666f",
+      "bytes": 2471,
+      "destination": "public/assets/textures/T_ShopMark09.png"
+    },
+    {
+      "name": "T_ShopMark10",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark10.png",
+      "sourceBlob": "b41a19b04b5a0224c0da7b4d6d588569020173d3",
+      "bytes": 3810,
+      "destination": "public/assets/textures/T_ShopMark10.png"
+    },
+    {
+      "name": "T_ShopMark11",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopMark11.png",
+      "sourceBlob": "c60486358422e1c5695e8bb20bc219c07991c129",
+      "bytes": 2440,
+      "destination": "public/assets/textures/T_ShopMark11.png"
+    },
+    {
+      "name": "T_ShopSign00",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign00.png",
+      "sourceBlob": "44565ebe09dc4d5f9443b223f11caddddf815f0a",
+      "bytes": 19653,
+      "destination": "public/assets/textures/T_ShopSign00.png"
+    },
+    {
+      "name": "T_ShopSign01",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign01.png",
+      "sourceBlob": "0667c6451ed9a209ab5aa5cfa8be9f31114dd5b6",
+      "bytes": 17727,
+      "destination": "public/assets/textures/T_ShopSign01.png"
+    },
+    {
+      "name": "T_ShopSign02",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign02.png",
+      "sourceBlob": "784b51015c0a416ba8dacfa6eaf190850ef054e5",
+      "bytes": 13505,
+      "destination": "public/assets/textures/T_ShopSign02.png"
+    },
+    {
+      "name": "T_ShopSign03",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign03.png",
+      "sourceBlob": "aff3258ceb780c8fbde89d02c7e0fd04d1cc18de",
+      "bytes": 18699,
+      "destination": "public/assets/textures/T_ShopSign03.png"
+    },
+    {
+      "name": "T_ShopSign04",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign04.png",
+      "sourceBlob": "d5bb8835230dd158cee210bae6cc49a0e7ac117d",
+      "bytes": 17354,
+      "destination": "public/assets/textures/T_ShopSign04.png"
+    },
+    {
+      "name": "T_ShopSign05",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign05.png",
+      "sourceBlob": "44b80dfabc222e68b8eeef4f6ee8107879592e0d",
+      "bytes": 17038,
+      "destination": "public/assets/textures/T_ShopSign05.png"
+    },
+    {
+      "name": "T_ShopSign06",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign06.png",
+      "sourceBlob": "defd1ad1802f3a88301d80b13387d1b8e0637e3a",
+      "bytes": 20559,
+      "destination": "public/assets/textures/T_ShopSign06.png"
+    },
+    {
+      "name": "T_ShopSign07",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign07.png",
+      "sourceBlob": "dcd5c2dd672081067f579d757bec968089611679",
+      "bytes": 18834,
+      "destination": "public/assets/textures/T_ShopSign07.png"
+    },
+    {
+      "name": "T_ShopSign08",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign08.png",
+      "sourceBlob": "753e4139c8dddfcc962330471f56855b8c8cb980",
+      "bytes": 20831,
+      "destination": "public/assets/textures/T_ShopSign08.png"
+    },
+    {
+      "name": "T_ShopSign09",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign09.png",
+      "sourceBlob": "949ea31be7767202b2e1d55cd4ca6b2df7d5084d",
+      "bytes": 15978,
+      "destination": "public/assets/textures/T_ShopSign09.png"
+    },
+    {
+      "name": "T_ShopSign10",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign10.png",
+      "sourceBlob": "a6c03740c8e8237e806ea22623d1c7b8052a3815",
+      "bytes": 19677,
+      "destination": "public/assets/textures/T_ShopSign10.png"
+    },
+    {
+      "name": "T_ShopSign11",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_ShopSign11.png",
+      "sourceBlob": "d567bf2178c878812b840321eb95d000ded7feaa",
+      "bytes": 10141,
+      "destination": "public/assets/textures/T_ShopSign11.png"
+    },
+    {
+      "name": "T_UjiTea",
+      "sourcePath": "work/MotelNight/ArtSource/Atlas/T_UjiTea.png",
+      "sourceBlob": "8a278323a0195ae84151e644e693d71ef460eb6a",
+      "bytes": 1093917,
+      "destination": "public/assets/textures/T_UjiTea.png",
+      "parts": [
+        "metro-v39/T_UjiTea.part00.b64",
+        "metro-v39/T_UjiTea.part01.b64",
+        "metro-v39/T_UjiTea.part02.b64",
+        "metro-v39/T_UjiTea.part03.b64"
+      ]
+    }
+  ]
+}

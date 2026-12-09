@@ -1,13 +1,16 @@
 import { addSurvivalScenery } from './survival-layout.js';
 import { upgradeMetroCapture } from './metro-layout.js';
+import { adaptNativeMetroCapture, metroSeedFor } from './metro-native.js';
 import { WASI, File, OpenFile, ConsoleStdout } from '@bjorn3/browser_wasi_shim';
 import { assetUrl } from './assets-manifest.js';
 import { hashSeed } from './world-data.js';
 
 // Give installed browsers a fresh URL for the scalar, legacy-compatible module.
 export const nativeWasmUrl=assetUrl('assets/native/motel-world.wasm?v=2');
-let generatorModule=null;
-let pending=null;
+export const nativeMetroWasmUrl=assetUrl('assets/native/terminal-zero-v39.wasm?v=1');
+const generatorModules=new Map(), pendingModules=new Map();
+const nativeModuleKey=options=>options?.venue==='TerminalZero'&&options.worldVersion>=5?'metro39':'legacy';
+export const nativeWasmFor=options=>nativeModuleKey(options)==='metro39'?nativeMetroWasmUrl:nativeWasmUrl;
 export const NATIVE_VENUES=['Motel','Ferry','Mall','Nature','Inbetween','Vertigo','TerminalZero'];
 const VENUE_CODES={Motel:0,Ferry:1,Mall:2,Nature:3,Inbetween:4,Vertigo:5,TerminalZero:6};
 
@@ -133,25 +136,21 @@ export function nativeSeedFor(venue,size,seed){
   return (((0x21+code*2)<<24)|(size<<22)|(bits&0x3fffff))|0;
 }
 
-export async function loadNativeRuntime(bytes){
-  if(bytes){generatorModule=await WebAssembly.compile(bytes);return generatorModule;}
-  if(generatorModule)return generatorModule;
-  if(!pending)pending=(async()=>{
-    const response=await fetch(nativeWasmUrl);
+export async function loadNativeRuntime(bytes,options){
+  const key=nativeModuleKey(options);
+  if(bytes){const module=await WebAssembly.compile(bytes);generatorModules.set(key,module);return module;}
+  if(generatorModules.has(key))return generatorModules.get(key);
+  if(!pendingModules.has(key))pendingModules.set(key,(async()=>{
+    const response=await fetch(nativeWasmFor(options));
     if(!response.ok)throw new Error(`Native map generator could not load (${response.status}).`);
-    generatorModule=await WebAssembly.compile(await response.arrayBuffer());
-    return generatorModule;
-  })().catch(error=>{pending=null;throw error;});
-  return pending;
+    const module=await WebAssembly.compile(await response.arrayBuffer());
+    generatorModules.set(key,module);return module;
+  })().catch(error=>{pendingModules.delete(key);throw error;}));
+  return pendingModules.get(key);
 }
 
-export function generateNativeWorld({venue='Motel',size=1,seed,facilitySeed,worldVersion}){
-  if(!generatorModule)throw new Error('The native map generator is not ready.');
-  if(!NATIVE_VENUES.includes(venue))throw new Error(`Native generation is unavailable for ${venue}.`);
-  const nativeSeed=nativeSeedFor(venue,size,seed),chunks=[],errors=[],decode=new TextDecoder(),errorDecode=new TextDecoder();
-  if(facilitySeed!==undefined&&!Number.isSafeInteger(Number(facilitySeed)))throw new Error('The facility seed must be an integer.');
-  const args=['last-vacancy-native',String(nativeSeed)];
-  if(facilitySeed!==undefined)args.push(String(Number(facilitySeed)>>>0));
+function captureNativeJSON(generatorModule,args){
+  const chunks=[],errors=[],decode=new TextDecoder(),errorDecode=new TextDecoder();
   const wasi=new WASI(args,[],[
     new OpenFile(new File([])),
     new ConsoleStdout(bytes=>chunks.push(decode.decode(bytes,{stream:true}))),
@@ -160,9 +159,40 @@ export function generateNativeWorld({venue='Motel',size=1,seed,facilitySeed,worl
   const instance=new WebAssembly.Instance(generatorModule,{wasi_snapshot_preview1:wasi.wasiImport});
   const status=wasi.start(instance);
   if(status!==0)throw new Error(`Native map generation failed: ${errors.join('').trim()||`exit ${status}`}`);
-  const data=decodeNativeMeshes(JSON.parse(chunks.join('')+decode.decode()));
+  return decodeNativeMeshes(JSON.parse(chunks.join('')+decode.decode()));
+}
+
+export function generateNativeWorld({venue='Motel',size=1,seed,facilitySeed,worldVersion}){
+  const nativeMetro=venue==='TerminalZero'&&worldVersion>=5;
+  const generatorModule=generatorModules.get(nativeModuleKey({venue,worldVersion}));
+  if(!generatorModule)throw new Error('The native map generator is not ready.');
+  if(!NATIVE_VENUES.includes(venue))throw new Error(`Native generation is unavailable for ${venue}.`);
+  const nativeSeed=nativeMetro?metroSeedFor(size,seed):nativeSeedFor(venue,size,seed);
+  if(facilitySeed!==undefined&&!Number.isSafeInteger(Number(facilitySeed)))throw new Error('The facility seed must be an integer.');
+  const args=['last-vacancy-native',String(nativeSeed)];
+  if(facilitySeed!==undefined)args.push(String(Number(facilitySeed)>>>0));
+  const data=captureNativeJSON(generatorModule,args);
   if(!data.rooms?.length||!Array.isArray(data.shapes))throw new Error('The native generator returned incomplete map geometry.');
   const capture={...data,venue,size,requestedSeed:String(seed),nativeSeed};
+  if(nativeMetro)return adaptNativeMetroCapture(capture);
   const result=worldVersion>=3&&venue==='TerminalZero'?upgradeMetroCapture(capture,worldVersion):capture;
   return worldVersion===4?addSurvivalScenery(result):result;
+}
+
+/** Request one original City render tier after the base map has captured its
+ * permanent skyline and collision. Keeping detail out of the base JSON avoids
+ * expanding the whole native city into a phone's heap at once.
+ */
+export function generateNativeCityBlock({size=1,seed,facilitySeed},blockId,{tier=2}={}){
+  if(!Number.isSafeInteger(blockId)||blockId<0)throw new Error('The native city block must be a non-negative integer.');
+  if(tier!==1&&tier!==2)throw new Error('The native city detail tier must be 1 or 2.');
+  if(!Number.isSafeInteger(Number(facilitySeed)))throw new Error('City detail requires the original facility seed.');
+  const module=generatorModules.get('metro39');
+  if(!module)throw new Error('The native Terminal Zero generator is not ready.');
+  const nativeSeed=metroSeedFor(size,seed),args=['last-vacancy-native',String(nativeSeed),String(Number(facilitySeed)>>>0),
+    `--city-block=${blockId}`,`--city-tier=${tier}`];
+  const data=captureNativeJSON(module,args);
+  if(data.format!=='last-vacancy-native-city-v1'||data.blockId!==blockId||data.tier!==tier||!Array.isArray(data.meshes))
+    throw new Error('The native generator returned a mismatched city detail block.');
+  return data;
 }

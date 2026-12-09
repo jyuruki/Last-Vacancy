@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { SurvivalArt } from './survival-art.js';
+import { NativeLibraryArt, nativeLibraryKey } from './native-library-art.js';
+import { NativeCityArt } from './native-city-art.js';
+import { nativeMaterialName, nativeMuralRegion, nativeCitySurfaceMaterial } from './native-surface-material.js';
 import { World } from './world.js';
 import { NativeCollision, nativePosition, nativeQuaternion } from './native-collision.js';
 import { generateNativeWorld, decodeNativeMeshes } from './native-runtime.js';
@@ -90,7 +93,7 @@ export class NativeWorld extends World {
   super(scene,{...options,deferBuild:true});
   this.nativeData=decodeNativeMeshes(options.nativeData||generateNativeWorld(options));
   const data=this.nativeData;this.nativeSeed=data.nativeSeed??data.seed;this.sourceVersion=data.nativeVersion;
-  this.startingRoom=data.startingRoom;this.metroPlan=data.metroPlan;this.geometryOrigin=this.metroPlan?'pc-0.38-metro':'original-cpp';
+  this.startingRoom=data.startingRoom;this.metroPlan=data.metroPlan;this.geometryOrigin=data.worldVersion>=5&&this.venue==='TerminalZero'?'pc-0.39-native-metro':this.metroPlan?'pc-0.38-metro':'original-cpp';
   this.layout={version:data.worldVersion??(this.metroPlan?3:2),sourceVersion:data.nativeVersion,nativeSeed:this.nativeSeed,signature:data.signature,start:data.startingRoom,rooms:data.rooms,edges:data.passages,order:[]};
   this._makeMaterials();this._nativeMaterials(data.palette);this._nativeEnvironment();
   const heights=[...new Set(data.rooms.map(r=>Math.round(r.center[2])))].sort((a,b)=>a-b);
@@ -104,11 +107,15 @@ export class NativeWorld extends World {
   this.bounds=this.physics.bounds.clone();for(const room of this.rooms){this.bounds.expandByPoint(room.center.clone().add(new THREE.Vector3(-room.w/2,0,-room.d/2)));this.bounds.expandByPoint(room.center.clone().add(new THREE.Vector3(room.w/2,room.height,room.d/2)));}
   this._nativeExtras=[];
   if(typeof document!=='undefined'){
-   for(const raw of data.externalMeshes||[]){const external=buildNativeExternal(raw);this.group.add(external);this._nativeExtras.push(external);}
+   for(const raw of data.externalMeshes||[]){if(nativeLibraryKey(raw.path))continue;const external=buildNativeExternal(raw);this.group.add(external);this._nativeExtras.push(external);}
    if(!this._capturedSky){const sky=createNativeSky(this.venue,this.bounds);if(sky){this.group.add(sky);this._nativeExtras.push(sky);}}
   }
   this._installFixtureLighting(this._sourceLights);
+  if(typeof document!=='undefined'&&(data.externalMeshes||[]).some(r=>nativeLibraryKey(r.path)))this.libraryArt=new NativeLibraryArt(this);
   this._installVisibility();
+  if(typeof document!=='undefined'&&data.worldVersion>=5&&data.city?.streamed){
+   this.libraryArt??=new NativeLibraryArt(this);this.cityArt=new NativeCityArt(this);
+  }
   if(data.scenery?.length&&typeof document!=='undefined')this.sceneryArt=new SurvivalArt(this);
   this._refreshSpawns();this._refreshTransit();this.update(1,0,this.spawn);
  }
@@ -179,7 +186,13 @@ export class NativeWorld extends World {
    });
    mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingBox();mesh.computeBoundingSphere();bucket.parent.add(mesh);this.renderedNativeShapes+=bucket.records.length;
   }
-  this._nativeMeshes=data.meshes.map(raw=>{const room=this.rooms[raw.room];return this._nativeMesh(raw,room?.group||this.group,room?.center||ZERO);});
+  this._nativeMeshes=data.meshes.map(raw=>{
+   // The source keeps the distant skyline alive independently of room detail.
+   // A room's short visibility range must not remove a whole city silhouette.
+   const distant=data.worldVersion>=5&&/^PC39\/City\/\d+\/Distant(?:\/|$)/.test(raw.tag||'');
+   const room=distant?null:this.rooms[raw.room];
+   return this._nativeMesh(raw,room?.group||this.group,room?.center||ZERO);
+  });
   for(const raw of data.texts)this._nativeText(raw);
  }
  _nativeMesh(raw,parent=this.group,origin=ZERO){
@@ -194,21 +207,40 @@ export class NativeWorld extends World {
   geometry.computeVertexNormals();geometry.computeBoundingSphere();this._geometries.add(geometry);
   const textureKey=raw.texture?.split('/').pop()?.split('.')[0],sky=typeof document!=='undefined'?nativeSkyMaterial(textureKey,this.venue):null;
   let material=sky;
-  if(sky)this._capturedSky=true;
-  if(raw.material==='M_MetroWayside'){
+  const materialName=nativeMaterialName(raw.material);
+  if(sky){this._capturedSky=true;}
+  else if(materialName==='M_MetroWayside'){
    // The pinned PC material is unlit, two-sided vertex colour with a 2.8x
    // daylight gain. Do not shade the tunnel like an ordinary room wall.
    material=new THREE.MeshBasicMaterial({color:new THREE.Color().setRGB(2.8,2.8,2.8),vertexColors:true,side:THREE.DoubleSide,toneMapped:false});
   }
+  else if(materialName==='M_CityNeon'){
+   material=new THREE.MeshBasicMaterial({color:new THREE.Color().setRGB(12,12,12),vertexColors:hasColors,side:THREE.DoubleSide,toneMapped:false});
+  }
+  else if(materialName==='M_CityStreet'){
+   let grain=null;
+   if(typeof document!=='undefined'){
+    this._nativeTextureCache??=new Map();grain=this._nativeTextureCache.get('city-grain');
+    if(!grain){grain=new THREE.TextureLoader().load(TEXTURES.TrailGrain);grain.colorSpace=THREE.NoColorSpace;grain.wrapS=grain.wrapT=THREE.RepeatWrapping;this.textures.add(grain);this._nativeTextureCache.set('city-grain',grain);}
+   }
+   material=nativeCitySurfaceMaterial(grain);
+  }
   else if(textureKey&&TEXTURES[textureKey]&&typeof document!=='undefined'){
    this._nativeTextureCache??=new Map();let texture=this._nativeTextureCache.get(`mesh:${textureKey}`);
    if(!texture){texture=new THREE.TextureLoader().load(TEXTURES[textureKey]);texture.colorSpace=THREE.SRGBColorSpace;texture.flipY=false;this.textures.add(texture);this._nativeTextureCache.set(`mesh:${textureKey}`,texture);}
-   material=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide,toneMapped:false});
+   const gain=materialName==='M_TerminalPrint'&&String(raw.tag).startsWith('PC39/City/')?(/\/Neon$/.test(raw.tag)?4.6:2.45):1;
+   material=new THREE.MeshBasicMaterial({map:texture,color:new THREE.Color().setRGB(gain,gain,gain),side:THREE.DoubleSide,toneMapped:false});
+   const region=nativeMuralRegion(textureKey);
+   if(region&&uv.length===vertices*2){
+    const mapped=new Float32Array(uv);
+    for(let i=0;i<mapped.length;i+=2){mapped[i]=region[0]+uv[i]*(region[2]-region[0]);mapped[i+1]=region[1]+uv[i+1]*(region[3]-region[1]);}
+    geometry.setAttribute('uv',new THREE.BufferAttribute(mapped,2));
+   }
   }else{
    const water=/Water|Creek/i.test(raw.material||'');
    material=new THREE.MeshStandardMaterial({color:hasColors?0xffffff:colorRGB(raw.color),roughness:water?.16:.85,side:THREE.DoubleSide,vertexColors:hasColors,transparent:water,opacity:water?.84:1,depthWrite:!water});
   }
-  this.materials.set(`native-mesh-${this.materials.size}`,material);
+  this.materials.set(`native-mesh-${material.id}`,material);
   const mesh=new THREE.Mesh(geometry,material);mesh.name=raw.tag||textureKey||'Native procedural surface';mesh.visible=raw.visible!==false;mesh.userData.nativeSource=raw;
   // Three.js reverses front-face winding for a reflected object transform.
   mesh.matrix.set(.01,0,0,-origin.x,0,0,.01,-origin.y,0,.01,0,-origin.z,0,0,0,1);mesh.matrix.decompose(mesh.position,mesh.quaternion,mesh.scale);mesh.matrixAutoUpdate=false;
@@ -218,15 +250,15 @@ export class NativeWorld extends World {
  _nativeText(raw,parent,origin){
   if(typeof document==='undefined')return;
   const cache=this.metroPlan&&!parent?(this._metroSigns??=new Map()):null;
-  const key=cache?JSON.stringify([raw.text,raw.height,raw.color]):null;
+  const key=cache?JSON.stringify([raw.text,raw.height,raw.color,raw.maxWidth||0]):null;
   let resources=cache?.get(key);
   if(!resources){
    const lines=String(raw.text).split('\n'),canvas=document.createElement('canvas'),context=canvas.getContext('2d');context.font='600 72px Arial,sans-serif';
   const width=Math.min(4096,Math.max(64,...lines.map(line=>context.measureText(line).width+12))),lineHeight=86;canvas.width=Math.ceil(width);canvas.height=lines.length*lineHeight;
   context.font='600 72px Arial,sans-serif';context.textAlign='center';context.textBaseline='middle';context.fillStyle=`rgb(${raw.color.join(',')})`;lines.forEach((line,index)=>context.fillText(line,width/2,lineHeight*(index+.5)));
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;this.textures.add(texture);
-  const material=new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,toneMapped:false});this.materials.set(`native-text-${this.materials.size}`,material);
-  const height=raw.height/100*lines.length,geometry=new THREE.PlaneGeometry(height*canvas.width/canvas.height,height);this._geometries.add(geometry);
+  const material=new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,toneMapped:false});this.materials.set(`native-text-${material.id}`,material);
+  const height=raw.height/100*lines.length,textWidth=height*canvas.width/canvas.height,fit=raw.maxWidth>0?Math.min(1,raw.maxWidth/100/textWidth):1,geometry=new THREE.PlaneGeometry(textWidth*fit,height*fit);this._geometries.add(geometry);
    resources={geometry,material};cache?.set(key,resources);
   }
   const mesh=new THREE.Mesh(resources.geometry,resources.material),room=this.rooms[raw.room];mesh.position.copy(nativePosition(raw.position).sub(origin||(!parent&&room?.center)||ZERO));mesh.quaternion.copy(nativeQuaternion(...(raw.rotation||[0,raw.yaw,0]))).multiply(new THREE.Quaternion().setFromAxisAngle(UP,Math.PI/2));(parent||room?.group||this.group).add(mesh);return mesh;
@@ -259,6 +291,7 @@ export class NativeWorld extends World {
  _nativeStations(){
   for(const raw of this.nativeData.stations){
    if(raw.kind===1)continue;
+   if(this.nativeData.worldVersion>=5&&raw.kind===8&&raw.item==='AtlasTransit'&&/^(Board|Local)_/.test(raw.id))continue;
    const room=this.rooms[raw.room];if(!room)throw new Error(`Native station ${raw.id} references an absent room.`);
    const type=raw.kind===2?'power':raw.kind===3?'weapon':raw.kind===4?'box':raw.kind===5?'perk':raw.kind===6?'pack':raw.kind===7?(PANEL_TYPES[raw.edge]||'device'):ATLAS.has(this.venue)&&['Mirror','Lift','Train','Transit','LookingGlass','PassengerLift','RapidService'].some(name=>raw.item.includes(name))?'transit':'device';
    const stationPosition=nativePosition(raw.position),forward=unitDirection(raw.forward),local=stationPosition.clone().sub(room.center),perk=PERKS.find(p=>p.id===raw.item);
@@ -344,7 +377,7 @@ export class NativeWorld extends World {
   scene.onAfterRender=(...args)=>{restore();after.apply(scene,args);};
   this._restoreVisibility=()=>{restore();scene.onBeforeRender=before;scene.onAfterRender=after;};
  }
- dispose(){this.sceneryArt?.dispose();this._restoreVisibility?.();for(const art of this._stationArt||[])art.dispose?.();for(const extra of this._nativeExtras||[])extra.userData.dispose?.();super.dispose();}
+ dispose(){this.cityArt?.dispose();this.libraryArt?.dispose();this.sceneryArt?.dispose();this._restoreVisibility?.();for(const art of this._stationArt||[])art.dispose?.();for(const extra of this._nativeExtras||[])extra.userData.dispose?.();super.dispose();}
  update(dt,time,position){
   this._tick+=dt;this._time=time;
   for(const art of this._stationArt)art.update(dt,time);
@@ -355,6 +388,8 @@ export class NativeWorld extends World {
   for(const room of this.rooms){const dx=Math.max(0,Math.abs(position.x-room.center.x)-room.w/2),dz=Math.max(0,Math.abs(position.z-room.center.z)-room.d/2),dy=Math.max(0,Math.abs(position.y-room.center.y)-room.height);room.group.visible=dx*dx+dz*dz<110*110&&dy<28||room.id===current?.id;}
   for(const door of this.doors)door.group.visible=this.rooms[door.a].group.visible||this.rooms[door.b].group.visible;
   this.sceneryArt?.update(position,time);
+  this.cityArt?.update(position,time);
+  this.libraryArt?.update(position,time);
   this.fixtureLighting.update(this.nativeData.lights.length);
  }
 }

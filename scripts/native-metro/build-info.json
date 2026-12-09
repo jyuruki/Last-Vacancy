@@ -1,0 +1,561 @@
+{
+  "format": "last-vacancy-metro-build-v1",
+  "nativeVersion": "0.39.0",
+  "compiler": "@live-codes/clang-wasm@0.3.0",
+  "core": "@wasm-idle/llvm-core@1.4.0",
+  "flags": [
+    "-fgnuc-version=4.2.1",
+    "-std=gnu++20",
+    "-fno-rtti",
+    "-O2",
+    "-target-feature",
+    "-simd128",
+    "-Inative",
+    "-Inative/shim",
+    "-Inative/generated"
+  ],
+  "headers": [
+    {
+      "path": "native/generated/MotelAtlas.h",
+      "sha256": "4668241bf5afb85bf8b6f64c2e8ab257494d0aacd966ce5ddcded86e31674df3"
+    },
+    {
+      "path": "native/generated/MotelCity.h",
+      "sha256": "53d813a9e8b827cdb01b78df631fd3c32abc8989e3754763ebb01882db07d872"
+    },
+    {
+      "path": "native/generated/MotelCityArcade.h",
+      "sha256": "78b93e069e16038f7bcded7dd1af03bb80138d7a0f9dca3fb227f9ca6a177730"
+    },
+    {
+      "path": "native/generated/MotelCityCollections.inl",
+      "sha256": "547fc0a79659f02ee7c864a0b85d0eec481eaa14bc93740a767c5315f1d9fbf5"
+    },
+    {
+      "path": "native/generated/MotelCityCountry.h",
+      "sha256": "126c5284ba81e51049b872ab4e81243b61d5ab3958f3ecfb572996335879fd87"
+    },
+    {
+      "path": "native/generated/MotelCityDepartment.h",
+      "sha256": "f64e109c08102661558a7e4db26b3d4871e86f21b1018eea2c9093633f245fa3"
+    },
+    {
+      "path": "native/generated/MotelCityDining.inl",
+      "sha256": "44fdce9a3ac959e29192a5ada3052a61cfe53f199b6d4d57678e4b8ea8daecc4"
+    },
+    {
+      "path": "native/generated/MotelCityGoods.inl",
+      "sha256": "7f2e0b54f0596c36568eb18a9440450abc4dfa425ce556c5d44e0753236ec1d6"
+    },
+    {
+      "path": "native/generated/MotelCityLane.h",
+      "sha256": "ce62113c58a1d597085c503d55d0db686ce5b5fff0334faef9edb7cf0a6bf22e"
+    },
+    {
+      "path": "native/generated/MotelCityLighting.h",
+      "sha256": "4f024aab3af95acc6f3d16e056b4ef066e4603f5fdb46fb0ae09e6c3ade7d099"
+    },
+    {
+      "path": "native/generated/MotelCityLoft.h",
+      "sha256": "1502f2e769224857e1cc5c842084fd4faa7bdd615e87dca20f09825081b671d4"
+    },
+    {
+      "path": "native/generated/MotelCityLoftPlan.h",
+      "sha256": "a4556c0916bb0981c95ba9984edfc2a8f23ea58563944641290eae8582693caf"
+    },
+    {
+      "path": "native/generated/MotelCityNavigation.h",
+      "sha256": "58d239226bedda724668800dfd002f974ed124cd93857f64ba7154edd2a5b387"
+    },
+    {
+      "path": "native/generated/MotelCityPlan.h",
+      "sha256": "ed611aa501a9ca1a682cf2609811c372a44ed6515ba9da13c30875ecfa1fdffa"
+    },
+    {
+      "path": "native/generated/MotelCityRetail.inl",
+      "sha256": "09f5e31242cf65028ad4f79f0d52a262eaa772fa7d8fc5b551c99b7b6c7985df"
+    },
+    {
+      "path": "native/generated/MotelCityShopfront.inl",
+      "sha256": "1eeefc43ab918acf3d0e5bea66f6a09637d92ec3481cccc618839e0b6cf6e226"
+    },
+    {
+      "path": "native/generated/MotelCityShowroom.inl",
+      "sha256": "20dba76f8cac06772ad5188ab48881fea3d5e0d3e0d31a7b5fc9ff010e4cd5fa"
+    },
+    {
+      "path": "native/generated/MotelConcourseDesign.h",
+      "sha256": "424063e372f8d9d9aaae9a13e526c6f66e8fc532dd7552c46ccb22c46209ea46"
+    },
+    {
+      "path": "native/generated/MotelCreekChannel.h",
+      "sha256": "47ee8558469c4b486a1422f9e9c4b908ba3787ec8049d23e95b4ac789f8c4916"
+    },
+    {
+      "path": "native/generated/MotelDepartmentPlan.h",
+      "sha256": "1a4506ce07a0e3d8969b3a59f882be75570ddfc45362d1797c179f524f6c214b"
+    },
+    {
+      "path": "native/generated/MotelDestination.h",
+      "sha256": "04463102db0246cb339290d5b85d6b96ee6787d87d55238b5c10aafe6cf7bdcd"
+    },
+    {
+      "path": "native/generated/MotelExpedition.h",
+      "sha256": "9ac101c8aa66b5a8a756d64613604743d9ef48e1eabe7c3632b85cc5134344b9"
+    },
+    {
+      "path": "native/generated/MotelHarborExpansion.inl",
+      "sha256": "1b781b8bb21574fd45d77dbb10c1078290e94f80b8d0ef895a2ac3f9d7782068"
+    },
+    {
+      "path": "native/generated/MotelInbetween.h",
+      "sha256": "84aa294bc98057c807d92fef2ee8f0585ab07e250e39ee8750f36de224f3108d"
+    },
+    {
+      "path": "native/generated/MotelInterior.h",
+      "sha256": "762e3c04f53a5a457d858c3f4c548acf1d0b54099e0d0072187a1f89c7517955"
+    },
+    {
+      "path": "native/generated/MotelLayout.h",
+      "sha256": "5f514698583a1d609435cac65d5dd28b528c8c4b1ac37b0e6f6b012ece3105f1"
+    },
+    {
+      "path": "native/generated/MotelMallFixtures.inl",
+      "sha256": "4a6ae245cc20206d61f65193d988d4b340a641c6c9b5b1f7ee286e2fab64951e"
+    },
+    {
+      "path": "native/generated/MotelNature.h",
+      "sha256": "1b81543e426fca1da94e30746da848653becf784c84389a2f7b5a65b9ad8cbc9"
+    },
+    {
+      "path": "native/generated/MotelNatureMesh.h",
+      "sha256": "6fab5f8945cd3f79511ea14cbb4a8104446c43df252350e90f46cc6b34311cc9"
+    },
+    {
+      "path": "native/generated/MotelPassageMask.h",
+      "sha256": "23268a496f345346c4a22d2485485df149164bf1861285dbf2284e0c9dff0ef3"
+    },
+    {
+      "path": "native/generated/MotelPlatformUnderpass.h",
+      "sha256": "c46b8a27a34766db14e1563c80c0ee821fe1baec727f5abab141af973649d0f7"
+    },
+    {
+      "path": "native/generated/MotelPool.h",
+      "sha256": "540fb140e6e9e7f37f4f4d17fe42d5853fbad7681af6e04560f85119531f0e56"
+    },
+    {
+      "path": "native/generated/MotelRailService.h",
+      "sha256": "41d4b71acdc76fb20577db9083f0e6e954c8055434dbed69538190fbdc302cc1"
+    },
+    {
+      "path": "native/generated/MotelRetailWindows.h",
+      "sha256": "cc5023257699f1061a7fd791f4997d8a61223804d3bd3de3643f4bdaedf47106"
+    },
+    {
+      "path": "native/generated/MotelRoadsideExpansion.inl",
+      "sha256": "01174a64215352643bc60afaaa703c18b6b4853ffbb5805643cafe95990cc1ab"
+    },
+    {
+      "path": "native/generated/MotelShopCourts.inl",
+      "sha256": "45c7ed6360895cb15599622ea274dac99c9b30ddeb257eba89b87de8dc83adba"
+    },
+    {
+      "path": "native/generated/MotelShopFootprint.h",
+      "sha256": "d75e27149d7254c8155e65b666dfea6f9dcc661541cea346bb459422d175a17c"
+    },
+    {
+      "path": "native/generated/MotelShopVisit.inl",
+      "sha256": "451074f269c6ecbdab984559818b78b7d929da8b44b540379d674afdc8ba6cab"
+    },
+    {
+      "path": "native/generated/MotelStationConcourse.h",
+      "sha256": "e01667a57ea370ce9d006934c7716cd023f4969311938bb65a084319a7866b5a"
+    },
+    {
+      "path": "native/generated/MotelStationMarket.h",
+      "sha256": "9a2291f7badf20ce6c2e8b2af6fac7100fd1d9bdd1ca69ff0e39a99a9212bce5"
+    },
+    {
+      "path": "native/generated/MotelVertigo.h",
+      "sha256": "98716595bcf6a900f32ab07b5201a29389801f7ce1c4799c856dce17e5fbdd80"
+    },
+    {
+      "path": "native/generated/MotelWildReserve.h",
+      "sha256": "9b48fddb889cfffe6342a6fbdb23f0cda89654ae020a6ce1fe6d6412867773d9"
+    },
+    {
+      "path": "native/generated/MotelZiplines.h",
+      "sha256": "8f0cf1fef5621f769f409cdcaca7a809bd8587207e356d3136d634e26764457f"
+    },
+    {
+      "path": "native/generated/native-library-data.h",
+      "sha256": "b8cf5d47e61e21498c7dba440f640cbaac741ebe2160df3948da923ef1708b80"
+    },
+    {
+      "path": "native/native-buffer-codec.h",
+      "sha256": "470d2679a94465dbb4a574e73046cb93adf431f8b00763fcf5585b8ed7dd7c0e"
+    },
+    {
+      "path": "native/native-city.h",
+      "sha256": "879cf9eb976d6a34600b224ab539dae58d50dca97c7364c31c561a8a7b0f738b"
+    },
+    {
+      "path": "native/shim/CoreMinimal.h",
+      "sha256": "2f31974d3f014eeff70892e43103725a40af549c6a54d98918bc43884e9f9ab9"
+    },
+    {
+      "path": "native/shim/MotelLibrary.h",
+      "sha256": "1cbef2f1925fd5d0c2adcf194d591f094ba6d6be057bf9b17a3168da42945c73"
+    },
+    {
+      "path": "native/shim/MotelRoom.h",
+      "sha256": "025b4e9ca6cc7e6577793e33a64dff1a16f9cbaaefdfa2143e97cfcfb7c2f6f4"
+    },
+    {
+      "path": "native/shim/MotelStation.h",
+      "sha256": "a6d0580f89e8062439ece0b3e10a7148d268d2ef9684c5c5ea6f2b3f09fec573"
+    },
+    {
+      "path": "native/shim/NativeNatureStub.h",
+      "sha256": "47fc70fcab4250abfe385d270363c32e48145952dd4b7554fe679191068a4fdc"
+    },
+    {
+      "path": "native/shim/NativeRender.h",
+      "sha256": "d4345b51512eb0c86cacd7df3256d8da9997598597fd9a606bfd14e697463c4c"
+    }
+  ],
+  "units": [
+    {
+      "file": "layout-driver.cpp",
+      "sourceSha256": "09a8fe011b2493acbffcafe03089da5c3ce21f7e1a18c37477dd283db33fe916",
+      "objectSha256": "591038c76151a559db69affa6888c2a3be75009b7790f1201d1028cbf7b5f3ad"
+    },
+    {
+      "file": "capture.cpp",
+      "sourceSha256": "7515c7fe6755dc20d9d5d3dedd3b87f361b3c5a83a656663f60db9b9e4bf32da",
+      "objectSha256": "e1e3ed028f14aa912433fc75297ea14ccd22c3a91007081189f4924b4fa5a3b7"
+    },
+    {
+      "file": "native-noise.cpp",
+      "sourceSha256": "025d33651e3ff4ca208457f8702ec3e69024ed4f09bfa2dddd19aea1b7c0c546",
+      "objectSha256": "d5cb9633f75a99608bd54a1f4fbb8ff5410f92a9b06533ac3f1f348a61160a40"
+    },
+    {
+      "file": "native-legacy-nature.cpp",
+      "sourceSha256": "0a18f41f4485b89a2a0bde7e4147eeaeb16b2fffc7cee4eab0ec8dc4cabe7de8",
+      "objectSha256": "c9a1853bc467e7f6bb77d007b83b0a5428cf64378372b78a664f8723cffc626a"
+    },
+    {
+      "file": "generated/MotelArchitecture.cpp",
+      "sourceSha256": "bc1c6f4927961f548a16794818d02ce18736077d8b1c65fb4a1f1caf62987193",
+      "objectSha256": "bd461c6fe9ad2dfe957a06421852a941d17178e20d560923158c07fa9bb45a3e"
+    },
+    {
+      "file": "generated/MotelAtlasLayout.cpp",
+      "sourceSha256": "279cb884872f872386018b815726d616a14fac71c91c9d9ea03676dda78538b3",
+      "objectSha256": "83034693672614efbbe2c0b793ddd0883c6ba27ef5faa109500cf4c6fec98e5d"
+    },
+    {
+      "file": "generated/MotelAtlasStations.cpp",
+      "sourceSha256": "b5ec52987703423677f57b9cf7b7836bfd357e32344fd6501bc22c5aa59cb206",
+      "objectSha256": "86c712fa5633dbb98c1fa2579a263a781ade1670be50413e09b63a0f618e9072"
+    },
+    {
+      "file": "generated/MotelCanFurnish.cpp",
+      "sourceSha256": "55f46c8a151eb65cd49ef08c3cf41105e4ff9e229dffa89c8122424ff5a61e1d",
+      "objectSha256": "3b881901b72c247f7800810a4ad5d048cbb3abd6c9bc4100e8f82d4a001d9b12"
+    },
+    {
+      "file": "generated/MotelConcourseClosure.cpp",
+      "sourceSha256": "9d21a496dee2c68e81f6da23e4ca447d8ff76dc4ebea40ed5e473164f8e50ff9",
+      "objectSha256": "1a812b00f9e174153016e008bd91a5257b69df62ccda51d78f06d81319ee6715"
+    },
+    {
+      "file": "generated/MotelDestination.cpp",
+      "sourceSha256": "ba7cc21a36e3bc02d7a1bd237964b98ac8c2fa1cb6c0de010d49cec73e73bf77",
+      "objectSha256": "510fd49689ebdd3d12ba1c84d4b12366f85d37ae76a5215c3df8ee6146fb6139"
+    },
+    {
+      "file": "generated/MotelDestinationFootprints.cpp",
+      "sourceSha256": "76d113486745e555ece17e756f92bd8819b60eae22698eac71fe26aca0985a47",
+      "objectSha256": "c61cd6efe49d08f9fd26b7b957551ce8fde378ee278fd75133b82662ec15619c"
+    },
+    {
+      "file": "generated/MotelExpeditionStations.cpp",
+      "sourceSha256": "a1a39176ca6a29f0c65a5e532ef2f35983fb49b3b07676a4a1e6e97189333f06",
+      "objectSha256": "ecc006b30488ae7015e92141d9b908185d2f3218d6caa3b1f2897e58975c2978"
+    },
+    {
+      "file": "generated/MotelFacilities.cpp",
+      "sourceSha256": "5a6871b6aafbde82f170b9bd2a620dcf1300303d243a906dea7215d0e4aaefe4",
+      "objectSha256": "34b87e4fa071becc1bf4a2f0f948dc093fc635f5f8ded195dc8922bd20f656ff"
+    },
+    {
+      "file": "generated/MotelInterior.cpp",
+      "sourceSha256": "bd213945d193b335982a65ba1f893c28b61fec9f17916a44e0845997409876c6",
+      "objectSha256": "b9f23f82f0ec0264bdc5885dbf368d92a1218e7b4dce07b38df4de281ca7b52a"
+    },
+    {
+      "file": "generated/MotelInteriorPlatforms.cpp",
+      "sourceSha256": "86ef65b78a672c2534f4181b4f8807c623ef40d2cd45b25dd8c06af503a2ecbc",
+      "objectSha256": "c9ccb388a8b8c84160cb27e165ac5081f64b63989a416d8a34add5d640d1fb6b"
+    },
+    {
+      "file": "generated/MotelInteriorRoutes.cpp",
+      "sourceSha256": "14fa58fa3f162944a5eb19c0db02c58e1b0d91cf56bf33c4ff34cc4fd57f7c22",
+      "objectSha256": "f92f83a63007d724559b59705a6a62b11f5b95a1f43bcacc383d42042597021f"
+    },
+    {
+      "file": "generated/MotelLayout.cpp",
+      "sourceSha256": "718f8274b60d5266418f267ed536f4b0d7482acd8e0163c269b7f6068e22b18d",
+      "objectSha256": "24630abdd78cebd0cd4ccf1de6051d97515e8b78aef0d13a187baf49d16b9d27"
+    },
+    {
+      "file": "generated/MotelMallBarriers.cpp",
+      "sourceSha256": "74590f0d641f4896c3af75b456b0eec7ea15680142b98922c4cfb1b55ca2cfa4",
+      "objectSha256": "ab899d50cc4b98cfa5d1ad3e90db95ecc942fce383f1625dfe9c032fecb0f41a"
+    },
+    {
+      "file": "generated/MotelMallCatalog.cpp",
+      "sourceSha256": "c118ef5b6087a2641e120ba26ba9e9e249b814252e3dad3ad2d3e5e9f44ce690",
+      "objectSha256": "5b5a14c42aa12da1498245cad07f457bf13f620d5cb288da13098441d680e483"
+    },
+    {
+      "file": "generated/MotelNatureLayout.cpp",
+      "sourceSha256": "4a1d08d2ccf57a841df8679dc2e01303681c10f728aaaf2c72e33cc0a5a74cfa",
+      "objectSha256": "002ab3f82bdca47d008ae0bd878653c1330e44d2dce8732e6f4a0ccb3aee983d"
+    },
+    {
+      "file": "generated/MotelNatureServices.cpp",
+      "sourceSha256": "342b4f840b088928e038d4554fb1dc5b562fbdf988ca2bede597db651d6510ed",
+      "objectSha256": "2895853b35022eda876e9b89400b03eba0e7fbf2d8ebb6ff43506cb5ce715932"
+    },
+    {
+      "file": "generated/MotelOpenMall.cpp",
+      "sourceSha256": "2787d35e1a071d29fde8e4f222596eb74f2df1c57049aa9c80ec5ac93b6a844f",
+      "objectSha256": "d46bd3ac4b2b21b745eb211110439ab4bcf9b737d684d851d5ac6532281844ba"
+    },
+    {
+      "file": "generated/MotelOpening.cpp",
+      "sourceSha256": "2cfda2be5b6a2ef1862eb803b4d2b85b24766918952d740b0b8d043367369157",
+      "objectSha256": "e692e61d014dc1ecb3caea0f5c9218356ec4d3cbee0f0661c596518198d8cdda"
+    },
+    {
+      "file": "generated/MotelPoolRoutes.cpp",
+      "sourceSha256": "7b3e05c16152336f034dd1355c3484b5091b2729fe81675f0ed1f9d5e7998b81",
+      "objectSha256": "b5f832c73371ba12063fbb540f11df2f6e0ecb37b2648c2a06c3db2f2828313b"
+    },
+    {
+      "file": "generated/MotelPrints.cpp",
+      "sourceSha256": "db3e50eb273e63282c41eb9ed33171904972f2d372ddaa9af13c8605cd5d7b61",
+      "objectSha256": "4ca165446bfa4771e6ab72eef7cf3909b22bcc81eebd9c59df6490e2a31768d8"
+    },
+    {
+      "file": "generated/MotelSkyArt.cpp",
+      "sourceSha256": "5ceb217b2bd5764936c37003cd0411d2484a0eb150c7591af4a917dc54ea5e5f",
+      "objectSha256": "6daf19e2c231e60bbf2ae46cd1adae9ee008f7342047927fb20c2fd1b5856bbc"
+    },
+    {
+      "file": "generated/MotelStationArt.cpp",
+      "sourceSha256": "c91c695f6a43e43d43313e8eb1cd9d512c9507774cd0ec2f33bf8b542a67f917",
+      "objectSha256": "cdbf0589b6ea5d88b8ac4e677dd280ddbdffabc113d39e78e1ec15a9fb5b1304"
+    },
+    {
+      "file": "generated/MotelStations.cpp",
+      "sourceSha256": "3c5c84f8b717a6a463f65499a31f0f173b593c856b25f05b64f2df919b1b94cf",
+      "objectSha256": "931c65a36bbe781c004fab9ef5d5c4da3d60678961e96a29cb20e43908f44571"
+    },
+    {
+      "file": "generated/MotelVenueStations.cpp",
+      "sourceSha256": "98f09a3cb086118f9f841100d00c30e9568ec540fea0dcac4a8e630d1997ffe1",
+      "objectSha256": "2a6022dd688b2e2a540f2645d1ccc23c6b972757b960bda5bb54bd0d789ee7b4"
+    },
+    {
+      "file": "generated/MotelWallProps.cpp",
+      "sourceSha256": "efa4d932e2777b34cd7ba3901150127fb84dea6b60bda46852c352b22914077e",
+      "objectSha256": "8440d3e4289fd539ff782e57f91f10eb5aa873e2bcf3b1783dd662bbf577462c"
+    },
+    {
+      "file": "generated/MotelWildReserve.cpp",
+      "sourceSha256": "b3d1c14304256282b430ab8ff32e6f17e5fed0bc0005a2ecee62d03b94bdbc0c",
+      "objectSha256": "9ecc586ee4ee78828004932b062490929269410f9f468d064c72f3b094701b82"
+    },
+    {
+      "file": "generated/MotelMetroLayout.cpp",
+      "sourceSha256": "64eeb046d63240cd280dc8429382c90f33f7506b4348ff868c8a50a4e96a32b0",
+      "objectSha256": "0fa6988ad98f9a782dd8db713a02b58c10db94bce1f94fa247d465d6e230ddd6"
+    },
+    {
+      "file": "generated/MotelStationConcourse.cpp",
+      "sourceSha256": "2a5d0fb4cf441930c303d1c752a4512950660229bd4d6ee62ffeaf22d9c2ff3d",
+      "objectSha256": "6f52b51f456c71ff10b7593633c4e8bc7b8ebdd035f9378cb4bd4f4497073910"
+    },
+    {
+      "file": "generated/MotelStationMarket.cpp",
+      "sourceSha256": "9bbb984cdb1321562e65b5bcfea2b6eaa17aac6805601cbd2238fa4706931e97",
+      "objectSha256": "d3742b047f04b5a87d5283b52dcd1404bbb7d67165991fb53266664dead32755"
+    },
+    {
+      "file": "generated/MotelMetroArchitecture.cpp",
+      "sourceSha256": "2170cbd0a5cfea093aa29e094444a9fdb22327263d6fc3e08fd7f3e962e807ae",
+      "objectSha256": "c9f68a14852474eb505f5832902cf7205ce58b51530305de04d2299370b98071"
+    },
+    {
+      "file": "generated/MotelMetroDirections.cpp",
+      "sourceSha256": "303abf4b6b74eb0a61441bba53623ac48985392640e50c0db2b582d22dad8d0b",
+      "objectSha256": "fa2e05ddd0e7da7c776cd9940ad4a4d76023a8daeed724f4447c181aaece87f0"
+    },
+    {
+      "file": "generated/MotelMetroWayside.cpp",
+      "sourceSha256": "3f4f6d5d31b1ea05d01cad008359b7a52756e9882812103fed74aab56974077e",
+      "objectSha256": "077f1729d27a574954beb8e6cf84e791095bc74aeb563aed46cd6677199b7112"
+    },
+    {
+      "file": "generated/MotelNetworkPlatforms.cpp",
+      "sourceSha256": "883eeb4e397827eaa33d96985f06ef2ad1d6554fecd62f2edbe2753b713c3cc3",
+      "objectSha256": "ca5dbc17db3414877dcc0640bc73fae4fa824f5546105c301f16b826fdc8316c"
+    },
+    {
+      "file": "generated/MotelRailDistrict.cpp",
+      "sourceSha256": "22a4e4fb19a6ba79d42fd9ce09f19632f2983274e1e875145fd004481fded03e",
+      "objectSha256": "f244663b4b71bbbb2cc4e01dd302b3e76ba27fa4db831b194cb88c227de99062"
+    },
+    {
+      "file": "generated/MotelRailPublic.cpp",
+      "sourceSha256": "c3525840928978db69a2333dc552c90255f677b9eea4d5628405e7ecaf13579a",
+      "objectSha256": "c324310250fe7cc1e76e34a699474f96554d09d99b4d2de8598ee7ef3e08bd3f"
+    },
+    {
+      "file": "generated/MotelRailRetail.cpp",
+      "sourceSha256": "4e7a9b3b73d7fdb1fd76d716b7ac98475ea33e451126cdc3660c7e991abce91e",
+      "objectSha256": "99de62acf4ffb5ee13c627e7dd8f636d00760b83593406c24efcbaa279e5ef77"
+    },
+    {
+      "file": "generated/MotelRailTransfers.cpp",
+      "sourceSha256": "ff2534facb32a6340f9bd8cc23795d270c778a9c4b8a2fb55278806ac2ccfaeb",
+      "objectSha256": "4904149b6921ece219adcd674a9e191456b1718b6013066b9cd84e09ef8fdc54"
+    },
+    {
+      "file": "generated/MotelRailDirectory.cpp",
+      "sourceSha256": "5e5d17cd17b9cdf39a347f2abc0d4d19c45f97bcb62102aec1ca88fbcfb1335f",
+      "objectSha256": "88e5665f3a9649a8357965e5e1831d034847d18e8bb99685e55f3dcd02812dd6"
+    },
+    {
+      "file": "generated/MotelCity.cpp",
+      "sourceSha256": "c588958da66d8d098ccd49b472eb08afbd6ff6cead239d998426b828e1a6ca0c",
+      "objectSha256": "2c2c5c157850ff89ee8045e5e2025c7300a2d377cb010f5cd83fee1c853e020f"
+    },
+    {
+      "file": "generated/MotelCityPlan.cpp",
+      "sourceSha256": "717c11df0392fb5e34a5bf360e012f7c6e1b34e4848a6ddcbf476babe2585379",
+      "objectSha256": "493d35e1e1f6805f6b6463d4e57377d5c3e9911e3d35012bb7b71228b9497063"
+    },
+    {
+      "file": "generated/MotelCityBuildings.cpp",
+      "sourceSha256": "c332e09dafbfcce79e0362ce26bae1b661adbca175cf5968abfe358167a2aa55",
+      "objectSha256": "d8cf23025d06bfa73c7804c1ee327a25bc32781de1f10dfc96282cc2af9db86f"
+    },
+    {
+      "file": "generated/MotelCityExits.cpp",
+      "sourceSha256": "b2b2bd24817b796a2404fcf7b16061c6d7cede1f95c02aec2f696b01f7307866",
+      "objectSha256": "863066e73408f6c06423ed8db64d6f7425c528e55be70aecb5a05e6799bfb676"
+    },
+    {
+      "file": "generated/MotelCityFurniture.cpp",
+      "sourceSha256": "d7a7c95188ce5129589a3ccdc2c714bc51aae5664f2f0b6cf947228affef4d69",
+      "objectSha256": "6591be990de357d0c571f8c6557570599af1e046518d93b7ea4fa8d8ce962542"
+    },
+    {
+      "file": "generated/MotelCityGardens.cpp",
+      "sourceSha256": "c5cdde6d973746ca026fa7fbf684439846d885b4b08a65b92498b0e3285e8b3b",
+      "objectSha256": "8206afe625744a5698cca2bb4f4cdbd3b6cc3bad0debf5a6a5c8ad86f228def8"
+    },
+    {
+      "file": "generated/MotelCityEdges.cpp",
+      "sourceSha256": "21db048bd08dc9dc7c4d7fdcfaa5ac2eae23614aa67a10fb34c30a88786c4a4c",
+      "objectSha256": "c877cc03a72fef6ce609b74ddcf57cc1736cfedaa74316274d8c70e67a50b49d"
+    },
+    {
+      "file": "generated/MotelCityStreet.cpp",
+      "sourceSha256": "65442ad4e25d3a81f33881ca8f377d3fcac43886b80312dd7422b29cb5cb73f6",
+      "objectSha256": "06a1dc0da0e4daa448eee1301c043b75b2474882f968e86c15b1ab5271bcd533"
+    },
+    {
+      "file": "generated/MotelCityCountry.cpp",
+      "sourceSha256": "4a1fa03c47ea1ddd7710ddf17fcdaa7060e3e8e16f7ef39ff62f4c33f33d89b1",
+      "objectSha256": "44171560bd943121b46ff66333d1d6dbf251307ee6f55b0883312c2d4cf08fc2"
+    },
+    {
+      "file": "generated/MotelCityLane.cpp",
+      "sourceSha256": "d6b71d5a3db66ca88e5ca496eac33edbaaa58aaaf271ef7409334800e89bdf49",
+      "objectSha256": "073631d0b86c9c079c7d411d2e9372e73e6741ab06b7850777e56f805a0984df"
+    },
+    {
+      "file": "generated/MotelCityArcade.cpp",
+      "sourceSha256": "6688e303ebe223a9825d6e48fcba1400ed3d9fed422cd58e283cef172b4ce32f",
+      "objectSha256": "8a427845ea3fe5ff9f4aa8a77a612d6bffe269a7524607a17750223dad5f9dac"
+    },
+    {
+      "file": "generated/MotelCityLoft.cpp",
+      "sourceSha256": "2f601320c4dc723c50c369e998f143ddedc8c67f77364db83a680d8ed3f5f2f5",
+      "objectSha256": "83944fe0f6fbcd79564e179c723a52c4db17c8f28df1ac90122c04ee7efbd8fe"
+    },
+    {
+      "file": "generated/MotelCityLoftRoutes.cpp",
+      "sourceSha256": "355088800f97e736e70b24b767530e3836e5ac48b0c4a054035e2063676f9f66",
+      "objectSha256": "2da435a2947224889c1a6c400b267a966b83db0e134abb95d146aedafc589ee0"
+    },
+    {
+      "file": "generated/MotelCityDepartment.cpp",
+      "sourceSha256": "e5b07d848875ed64587c61454758c886d2d1633138d4e236bbd46937c052eb60",
+      "objectSha256": "389909af6fafed3a37408bb31d0eba4da8af45814b3403a3781b2c26c1904694"
+    },
+    {
+      "file": "generated/MotelCityDepartmentRoutes.cpp",
+      "sourceSha256": "186f5b0bafe670bf9474d355b3dd14810e58fac966424956e19db18b57d897b3",
+      "objectSha256": "d6c709440199a77f029337b70fd5285daa3951792f21a70691328458e4113b67"
+    },
+    {
+      "file": "generated/MotelPlatformUnderpass.cpp",
+      "sourceSha256": "81e04c1ebaef8f73e1f43f5f3ddea02f71767081270eea7bc396e121293509db",
+      "objectSha256": "a00f08d11c155f5a4a4a5e37b513c5b2aa3b069f05508884899cab3327e574cf"
+    },
+    {
+      "file": "generated/MotelExpressPortals.cpp",
+      "sourceSha256": "67bbfea8805ea5f41e3ddc5dd483c5a8bd29255aa394f479673be92c711b4324",
+      "objectSha256": "14141dc1eea34f1f36b89133731cc05cca8340cd2531a8b3f08d6bc20f7935f7"
+    },
+    {
+      "file": "generated/MotelNetworkCourt.cpp",
+      "sourceSha256": "fda6ffb7ab05843f70aadf07c37dcf731428dc83eafdda028f4a64965e599d47",
+      "objectSha256": "707d9a5b22c2567cd369d426189aec61c7abf343eaed45793462a83209527db8"
+    },
+    {
+      "file": "generated/MotelRailCourt.cpp",
+      "sourceSha256": "3b0468d52e17071bf89c26e54201103b326aa03c1680a54f15ff501b75527a77",
+      "objectSha256": "8bd72f0ee5538ce6b3c1b9a43d33b76463709391955701ec1bef3bf99188958a"
+    },
+    {
+      "file": "native-rail.cpp",
+      "sourceSha256": "8434739a9575d03c77bdc1bb2e018055f3127d2942f0a81c487e2828df6855c9",
+      "objectSha256": "d0915f2d25f068abd4bdec3b731d8af4635762f01ed7742f7c9f8cadc6ab9e4e"
+    },
+    {
+      "file": "native-library.cpp",
+      "sourceSha256": "4efdd4113408cd118ed7e65925923dcbf8396cb8f2adbff8bd13e328178a4c4b",
+      "objectSha256": "0d5cce4126fd765b1c569da8b5eb54caeea57c75ba8ffe3e632e29ec8597b5fe"
+    },
+    {
+      "file": "native-city.cpp",
+      "sourceSha256": "eef44a832d7da379452240178333373b54cb916e29b8c106694f8da985e903f3",
+      "objectSha256": "e3ee23bc4e6fa1fad869cfab61488d96942779b2541da0c751754b57f0fa20b4"
+    },
+    {
+      "file": "native-metro-only.cpp",
+      "sourceSha256": "b15d57d2e9fcd9f53a86d57fc2b98572b2acb7e4961aa74e1923683ac1c12215",
+      "objectSha256": "a3d21fc3ff113be2c85358167d692631a5e8d164edebf8b2d2ce595aefd2ad1e"
+    }
+  ],
+  "wasmSha256": "b378a8a5781d0bf5bc655637959f4ca9b55411bcbc8f2240b7486b4d7d9f8d3b",
+  "wasmBytes": 2460673
+}

@@ -190,7 +190,7 @@ async function preview(config={}){
  if(previewConfig?.venue===venue&&previewConfig.seed===seed){previewAbort=null;return;}
  const abort=previewAbort=new AbortController();
  try{
-  const nativeData=await generateNativeWorldAsync({venue,size:0,seed,worldVersion:4},{signal:abort.signal});
+  const nativeData=await generateNativeWorldAsync({venue,size:0,seed,worldVersion:venue==='TerminalZero'?5:4},{signal:abort.signal});
   if(abort.signal.aborted||request!==previewRequest||starting||game&&game.state!=='ended')return;
   const wallWeapons=new Set((nativeData.stations||[]).filter(station=>station.kind===3&&WEAPON_BY_ID[station.item]).map(station=>station.item));
   await Promise.all([loadNativeAssetsForVenue(venue,nativeData),...Array.from(wallWeapons,id=>prepareWeaponArt(id))]);
@@ -253,7 +253,7 @@ async function start(config,practice=false,practiceGun='Pistol'){
  await loadAssets((progress,label)=>ui.loading(.02+progress*.55,label));
  loadStage='generation';
  ui.loading(.60,drill?'Opening the Proving Hall':practice?'Opening the Ordnance Gallery':'Building the original procedural map');
- const nativeData=practice||config.worldVersion===1?null:await generateNativeWorldAsync({venue,size,seed,worldVersion:config.worldVersion??4,facilitySeed:config.facilitySeed});
+ const nativeData=practice||config.worldVersion===1?null:await generateNativeWorldAsync({venue,size,seed,worldVersion:config.worldVersion??(venue==='TerminalZero'?5:4),facilitySeed:config.facilitySeed});
  loadStage='map-artwork';
  if(nativeData){loadDetails.facilitySeed=nativeData.facilitySeed;loadDetails.nativeSeed=nativeData.nativeSeed;await loadNativeAssetsForVenue(venue,nativeData);}
  if(practice&&!drill)await Promise.all([prepareBestiary('Motel'),prepareBestiary('Ferry')]);
@@ -949,4 +949,4 @@ function boot(){try{
 boot();
 
 // Read-only diagnostics are useful for support; no currency, kill or unlock cheats.
-globalThis.lastVacancyStatus=()=>({version:'0.29.1',immersive:!!vr?.active,headTracked:!!vr?.tracked,loaded,state:game?.state||'menu',venue:world?.venue,seed:world?.seed,rooms:world?.rooms.length,nativeSeed:world?.nativeSeed,geometry:world?.geometryOrigin,nativeShapes:world?.renderedNativeShapes,opened:world?.rooms.filter(r=>r.opened).length,wave:game?.record.wave,enemies:game?.director.activeCount,gallery:!!game?.gallery,practice:!!game?.practice,drill:game?.drill?{...game.drill,boss:game.director.boss?.name,health:game.director.boss?.health,maxHealth:game.director.boss?.maxHealth,cast:game.director.boss?.bossAction?.kind}:null,remaining:game?.director.remaining,health:game?.health,position:game?.position.toArray(),renderCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,lastLoadFailure});
+globalThis.lastVacancyStatus=()=>({version:'0.30.0',immersive:!!vr?.active,headTracked:!!vr?.tracked,loaded,state:game?.state||'menu',venue:world?.venue,seed:world?.seed,rooms:world?.rooms.length,nativeSeed:world?.nativeSeed,geometry:world?.geometryOrigin,nativeShapes:world?.renderedNativeShapes,opened:world?.rooms.filter(r=>r.opened).length,wave:game?.record.wave,enemies:game?.director.activeCount,gallery:!!game?.gallery,practice:!!game?.practice,drill:game?.drill?{...game.drill,boss:game.director.boss?.name,health:game.director.boss?.health,maxHealth:game.director.boss?.maxHealth,cast:game.director.boss?.bossAction?.kind}:null,remaining:game?.director.remaining,health:game?.health,position:game?.position.toArray(),renderCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,lastLoadFailure});
