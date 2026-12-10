@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { EnemyDirector, MUTATIONS, sourceMutationStages } from '../src/enemies.js';
+import { EnemyDirector, MUTATIONS, sourceMutationStages, nativeCitySpawnCandidates } from '../src/enemies.js';
 
 const v = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 
@@ -44,4 +44,25 @@ test('pre-native replay maps retain legacy room-edge spawn fallback', t => {
   t.after(()=>director.dispose());
   const player={position:v(),forward:v(0,0,-1),health:100,maxHealth:100};
   assert.ok(director._spawnPoint(player));
+});
+
+test('native Terminal Zero city uses a surface collision annulus rather than room edge spawn pads', () => {
+  const room={id:24,opened:true,metroKind:'street',center:v(0,15,0),w:100,d:100};
+  const world={venue:'TerminalZero',nativeData:{worldVersion:5},rooms:[room],
+    roomAt:()=>room,groundY:()=>15,canMove:(x,z)=>Math.abs(x)<35&&Math.abs(z)<35};
+  const player={position:v(0,15,0),forward:v(1,0,0),health:100,maxHealth:100};
+  const points=nativeCitySpawnCandidates(world,player,1);
+  assert.ok(points.length>=20);
+  for(const p of points){
+    const distance=Math.hypot(p.x,p.z);
+    assert.ok(distance>=17.9&&distance<=36.1, 'source city ground spawning annulus');
+    assert.equal(p.y,15);
+    assert.ok(Math.abs(p.x)<35&&Math.abs(p.z)<35, 'reject blocked capsule candidates');
+  }
+  const shop={...room,id:25,metroKind:'shop',center:v(0,18,0)};
+  world.roomAt=()=>shop;world.groundY=()=>18;
+  const upper=nativeCitySpawnCandidates(world,{...player,position:v(0,18,0)},1);
+  assert.ok(upper.length>=20);
+  assert.ok(upper.every(p=>Math.hypot(p.x,p.z)>=6.9&&Math.hypot(p.x,p.z)<=18.1&&p.y===18));
+  assert.deepEqual(nativeCitySpawnCandidates({...world,nativeData:{worldVersion:4}},player),[]);
 });
