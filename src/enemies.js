@@ -74,6 +74,17 @@ export function mutationPool(seed) {
   while (pool.length) result.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
   return result;
 }
+export function sourceMutationStages(seed) {
+  // MotelPopulation.cpp's StrainIndex recreates FRandomStream(Seed) for
+  // EACH stage, discards stage random picks, then takes one remaining index.
+  // This is not a shuffle without replacement across all four stages.
+  return Array.from({ length: 4 }, (_, stage) => {
+    const random = seeded(seed);
+    const remaining = [...MUTATIONS];
+    for (let i = 0; i < stage; i++) remaining.splice(Math.floor(random() * remaining.length), 1);
+    return remaining[Math.floor(random() * remaining.length)];
+  });
+}
 export function scheduledBoss(wave, seed) {
   if (wave < 11) return 0;
   const cycle = Math.floor((wave - 11) / 12);
@@ -120,7 +131,7 @@ export class EnemyDirector {
     this.random = seeded(this.seed ^ 0x9e3779b9);
     this.visualRandom = seeded(this.seed ^ 0x46f0d9a3);
     this.residents = new ResidentRoster(seeded(this.seed ^ 0x51ad3297));
-    this.strains = mutationPool(this.seed);
+    this.strains = sourceMutationStages(this.seed);
     this.lastPlayerPosition = null;
     this.player = null;
     this.serial = 0;
@@ -527,14 +538,21 @@ export class EnemyDirector {
       const room = this.world.roomAt?.(p);
       if (!room || room.opened) candidates.push(p);
     }
-    const nearbyRooms = player ? [...rooms].sort((a, b) => a.center.distanceToSquared(player.position) - b.center.distanceToSquared(player.position)).slice(0, 5) : rooms.slice(0, 2);
-    for (const room of nearbyRooms) {
+    // Native C++ captures already provide authored entrance exits. Do not
+    // invent twelve additional spawn pads along every nearby room boundary:
+    // those never appear in the source director and may put residents inside
+    // furniture, on upper floors, or directly in the player's view.
+    // Only pre-native legacy layouts need the browser room-edge fallback.
+    if (!this.world.nativeData) {
+      const nearbyRooms = player ? [...rooms].sort((a, b) => a.center.distanceToSquared(player.position) - b.center.distanceToSquared(player.position)).slice(0, 5) : rooms.slice(0, 2);
+      for (const room of nearbyRooms) {
       const c = room.center, hw = (room.w || 12) / 2 - .7, hd = (room.d || 12) / 2 - .7;
       for (let side = 0; side < 4; side++) {
         for (let k = 0; k < 3; k++) {
           const t = (k - 1) * .68;
           candidates.push(new THREE.Vector3(c.x + (side < 2 ? (side ? -1 : 1) * hw : t * hw), c.y, c.z + (side >= 2 ? (side === 2 ? -1 : 1) * hd : t * hd)));
         }
+      }
       }
     }
     if (this.spawnWarning) {
