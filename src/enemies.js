@@ -74,6 +74,17 @@ export function mutationPool(seed) {
   while (pool.length) result.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
   return result;
 }
+export function sourceMutationStages(seed) {
+  // MotelPopulation.cpp's StrainIndex recreates FRandomStream(Seed) for
+  // EACH stage, discards stage random picks, then takes one remaining index.
+  // This is not a shuffle without replacement across all four stages.
+  return Array.from({ length: 4 }, (_, stage) => {
+    const random = seeded(seed);
+    const remaining = [...MUTATIONS];
+    for (let i = 0; i < stage; i++) remaining.splice(Math.floor(random() * remaining.length), 1);
+    return remaining[Math.floor(random() * remaining.length)];
+  });
+}
 export function scheduledBoss(wave, seed) {
   if (wave < 11) return 0;
   const cycle = Math.floor((wave - 11) / 12);
@@ -91,6 +102,42 @@ function elementName(value) {
   const s = String(value || 'Stock').toLowerCase();
   const alias = { fire: 'Incendiary', ice: 'Cryogenic', electric: 'Electrical', explosive: 'Explosive', kinetic: 'Kinetic' };
   return alias[s] || ELEMENTS.find(n => n.toLowerCase() === s) || 'Stock';
+}
+
+/**
+ * Approximate the source City's navigation-field spawn annulus using the
+ * native collision floor and appended source city rooms. The PC BFS field
+ * permits street spawns 17.5–37 m from the target and upstairs spawns
+ * 6.4–37 m away; it never emits synthetic room-perimeter candidates.
+ * These are browser collision-filtered probes, NOT a certified reproduction
+ * of the full Unreal CitySpawn navigation and visibility queries.
+ */
+export function nativeCitySpawnCandidates(world, player, ordinal = 0) {
+  if (world.venue !== 'TerminalZero' || world.nativeData?.worldVersion !== 5 || !player?.position) return [];
+  const room = world.roomAt?.(player.position);
+  const street = room?.metroKind === 'street' || room?.metroKind === 'plaza';
+  const upper = room?.metroKind === 'shop';
+  if (!street && !upper) return [];
+  const radii = street ? [18, 24, 30, 36] : [7, 10, 14, 18];
+  const floor = street ? 15 : room.center.y;
+  const results = [];
+  const phase = (ordinal * 0.6180339887498949 % 1) * Math.PI * 2;
+  for (const radius of radii) {
+    for (let i = 0; i < 16; i++) {
+      const angle = phase + i * Math.PI / 8;
+      const x = player.position.x + radius * Math.cos(angle);
+      const z = player.position.z + radius * Math.sin(angle);
+      const p = new THREE.Vector3(x, floor, z);
+      const destination = world.roomAt?.(p);
+      if (street ? !(destination?.metroKind === 'street' || destination?.metroKind === 'plaza') : destination?.id !== room.id) continue;
+      const ground = world.groundY?.(x, z, floor);
+      if (!Number.isFinite(ground) || Math.abs(ground - floor) > .6) continue;
+      p.y = ground;
+      if (world.canMove?.(x, z, ground, .32) === false) continue;
+      results.push(p);
+    }
+  }
+  return results;
 }
 
 /** Call update with the player's FEET position (not the eye/camera position).
@@ -120,7 +167,7 @@ export class EnemyDirector {
     this.random = seeded(this.seed ^ 0x9e3779b9);
     this.visualRandom = seeded(this.seed ^ 0x46f0d9a3);
     this.residents = new ResidentRoster(seeded(this.seed ^ 0x51ad3297));
-    this.strains = mutationPool(this.seed);
+    this.strains = sourceMutationStages(this.seed);
     this.lastPlayerPosition = null;
     this.player = null;
     this.serial = 0;
@@ -244,7 +291,7 @@ export class EnemyDirector {
         this.ordinal++;
         if (type === 'boss') this.bossSpawned = true;
         this.nextSpawn = this.time + this._spawnInterval(player, enemy.ordinal);
-      } else this.nextSpawn = this.time + .32;
+      } else this.nextSpawn = this.time + .25; // PC v39 queues a busy entrance for 250 ms.
     }
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -497,8 +544,12 @@ export class EnemyDirector {
 
   _variant(ordinal) {
     const wave = this.wave, seed = this.seed;
-    const stalkers = this.enemies.filter(e => e.alive && e.type === 'stalker').length;
-    const carriers = this.enemies.filter(e => e.alive && e.type === 'carrier').length;
+    let stalkers = 0, carriers = 0;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      if (e.type === 'stalker') stalkers++;
+      else if (e.type === 'carrier') carriers++;
+    }
     if (this.time < this.recoveryUntil) return 'normal';
     if (wave >= 5 && stalkers < 1 && ordinal % Math.max(9, 19 - Math.floor(wave / 3)) === seed % 5) return 'stalker';
     if (wave >= 7 && carriers < 2 && (!stalkers || carriers === 0) && ordinal % Math.max(8, 17 - Math.floor(wave / 4)) === seed % 7) return 'carrier';
@@ -527,14 +578,25 @@ export class EnemyDirector {
       const room = this.world.roomAt?.(p);
       if (!room || room.opened) candidates.push(p);
     }
-    const nearbyRooms = player ? [...rooms].sort((a, b) => a.center.distanceToSquared(player.position) - b.center.distanceToSquared(player.position)).slice(0, 5) : rooms.slice(0, 2);
-    for (const room of nearbyRooms) {
+    // PC CitySpawn uses its own connected outdoor navigation field rather
+    // than NearbyEntrances. Its browser adapter must likewise use city floor
+    // probes, not the synthetic rectangles of an arbitrary source city room.
+    candidates.push(...nativeCitySpawnCandidates(this.world, player, this.ordinal));
+    // Native C++ captures already provide authored entrance exits. Do not
+    // invent twelve additional spawn pads along every nearby room boundary:
+    // those never appear in the source director and may put residents inside
+    // furniture, on upper floors, or directly in the player's view.
+    // Only pre-native legacy layouts need the browser room-edge fallback.
+    if (!this.world.nativeData) {
+      const nearbyRooms = player ? [...rooms].sort((a, b) => a.center.distanceToSquared(player.position) - b.center.distanceToSquared(player.position)).slice(0, 5) : rooms.slice(0, 2);
+      for (const room of nearbyRooms) {
       const c = room.center, hw = (room.w || 12) / 2 - .7, hd = (room.d || 12) / 2 - .7;
       for (let side = 0; side < 4; side++) {
         for (let k = 0; k < 3; k++) {
           const t = (k - 1) * .68;
           candidates.push(new THREE.Vector3(c.x + (side < 2 ? (side ? -1 : 1) * hw : t * hw), c.y, c.z + (side >= 2 ? (side === 2 ? -1 : 1) * hd : t * hd)));
         }
+      }
       }
     }
     if (this.spawnWarning) {

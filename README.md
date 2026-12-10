@@ -1,10 +1,14 @@
 # Last Vacancy — Browser Port
 
-A single-player browser adaptation of the creator’s **Last Vacancy PC v0.39.0**, with its own **0.30.0** release number. Last Vacancy is a procedurally generated zombie survival game. The browser game uses Three.js, Vite, the original procedural map builders compiled to WebAssembly, and browser ports of the later PC gameplay and map additions. Playing does not require Unreal or a Windows streaming host.
+A single-player browser adaptation of the creator’s **Last Vacancy PC v0.39.0**, with its own **0.30.1** release number. Last Vacancy is a procedurally generated zombie survival game. The browser game uses Three.js, Vite, the original procedural map builders compiled to WebAssembly, and browser ports of the later PC gameplay and map additions. Playing does not require Unreal or a Windows streaming host.
 
 The reference is [`jyuruki/Last-Vacancy-PC@d46861c`](https://github.com/jyuruki/Last-Vacancy-PC/tree/d46861c557ef88723b915b6ad84b325d40f01f7f). This repository remains the separate phone, desktop-browser and WebXR edition. Its touch controls, screen auto-fire, trigger-only VR firing, headset interfaces, iPhone Home Screen support and existing browser saves are retained.
 
 This repository contains the editable browser source and runtime assets. See [PORT_COVERAGE.md](PORT_COVERAGE.md) for the boundaries of the port and [public/CREDITS.txt](public/CREDITS.txt) for asset attribution.
+
+## PC v39 spawn/encounter audit — browser 0.30.1
+
+The latest follow-up removes invented room-edge zombie spawn points from native map captures, aligns busy-spawn retries to 0.25 seconds and corrects seeded mutation-stage selection. Terminal Zero street and shop encounters use native collision-checked city candidate probes at the PC navigation field's spawn-distance bands, rather than arbitrarily selected room corners. **These are browser approximations of the original city's BFS field, not a full Unreal CitySpawn implementation.** The release also reduces per-spawn allocations. See [PARITY_AUDIT_2026-12-09.md](PARITY_AUDIT_2026-12-09.md) for the source comparison and open parity gaps.
 
 ## Play
 
