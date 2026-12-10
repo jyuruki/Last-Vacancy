@@ -255,7 +255,7 @@ export class EnemyDirector {
         this.ordinal++;
         if (type === 'boss') this.bossSpawned = true;
         this.nextSpawn = this.time + this._spawnInterval(player, enemy.ordinal);
-      } else this.nextSpawn = this.time + .32;
+      } else this.nextSpawn = this.time + .25; // PC v39 queues a busy entrance for 250 ms.
     }
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -508,8 +508,12 @@ export class EnemyDirector {
 
   _variant(ordinal) {
     const wave = this.wave, seed = this.seed;
-    const stalkers = this.enemies.filter(e => e.alive && e.type === 'stalker').length;
-    const carriers = this.enemies.filter(e => e.alive && e.type === 'carrier').length;
+    let stalkers = 0, carriers = 0;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      if (e.type === 'stalker') stalkers++;
+      else if (e.type === 'carrier') carriers++;
+    }
     if (this.time < this.recoveryUntil) return 'normal';
     if (wave >= 5 && stalkers < 1 && ordinal % Math.max(9, 19 - Math.floor(wave / 3)) === seed % 5) return 'stalker';
     if (wave >= 7 && carriers < 2 && (!stalkers || carriers === 0) && ordinal % Math.max(8, 17 - Math.floor(wave / 4)) === seed % 7) return 'carrier';
