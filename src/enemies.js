@@ -104,6 +104,42 @@ function elementName(value) {
   return alias[s] || ELEMENTS.find(n => n.toLowerCase() === s) || 'Stock';
 }
 
+/**
+ * Approximate the source City's navigation-field spawn annulus using the
+ * native collision floor and appended source city rooms. The PC BFS field
+ * permits street spawns 17.5–37 m from the target and upstairs spawns
+ * 6.4–37 m away; it never emits synthetic room-perimeter candidates.
+ * These are browser collision-filtered probes, NOT a certified reproduction
+ * of the full Unreal CitySpawn navigation and visibility queries.
+ */
+export function nativeCitySpawnCandidates(world, player, ordinal = 0) {
+  if (world.venue !== 'TerminalZero' || world.nativeData?.worldVersion !== 5 || !player?.position) return [];
+  const room = world.roomAt?.(player.position);
+  const street = room?.metroKind === 'street' || room?.metroKind === 'plaza';
+  const upper = room?.metroKind === 'shop';
+  if (!street && !upper) return [];
+  const radii = street ? [18, 24, 30, 36] : [7, 10, 14, 18];
+  const floor = street ? 15 : room.center.y;
+  const results = [];
+  const phase = (ordinal * 0.6180339887498949 % 1) * Math.PI * 2;
+  for (const radius of radii) {
+    for (let i = 0; i < 16; i++) {
+      const angle = phase + i * Math.PI / 8;
+      const x = player.position.x + radius * Math.cos(angle);
+      const z = player.position.z + radius * Math.sin(angle);
+      const p = new THREE.Vector3(x, floor, z);
+      const destination = world.roomAt?.(p);
+      if (street ? !(destination?.metroKind === 'street' || destination?.metroKind === 'plaza') : destination?.id !== room.id) continue;
+      const ground = world.groundY?.(x, z, floor);
+      if (!Number.isFinite(ground) || Math.abs(ground - floor) > .6) continue;
+      p.y = ground;
+      if (world.canMove?.(x, z, ground, .32) === false) continue;
+      results.push(p);
+    }
+  }
+  return results;
+}
+
 /** Call update with the player's FEET position (not the eye/camera position).
  * onKill is emitted exactly once. damage() accepts base damage; this module
  * applies head/armor multipliers, status procs and source head-trauma rules.
@@ -542,6 +578,10 @@ export class EnemyDirector {
       const room = this.world.roomAt?.(p);
       if (!room || room.opened) candidates.push(p);
     }
+    // PC CitySpawn uses its own connected outdoor navigation field rather
+    // than NearbyEntrances. Its browser adapter must likewise use city floor
+    // probes, not the synthetic rectangles of an arbitrary source city room.
+    candidates.push(...nativeCitySpawnCandidates(this.world, player, this.ordinal));
     // Native C++ captures already provide authored entrance exits. Do not
     // invent twelve additional spawn pads along every nearby room boundary:
     // those never appear in the source director and may put residents inside
