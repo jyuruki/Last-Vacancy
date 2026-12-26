@@ -1,18 +1,18 @@
 {
   "id": "./",
-  "name": "Last Vacancy",
-  "short_name": "Last Vacancy",
-  "description": "First-person procedural survival across seven abandoned locations.",
+  "name": "Briar Bay",
+  "short_name": "Briar Bay",
+  "description": "Your house on High Street and the worlds beyond.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
-  "theme_color": "#101110",
-  "background_color": "#101110",
+  "orientation": "landscape",
+  "theme_color": "#102532",
+  "background_color": "#102532",
   "icons": [
-    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
-    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    { "src": "./bay-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./bay-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./bay-mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }

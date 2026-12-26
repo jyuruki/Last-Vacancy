@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 
 export const DUELISTS = [
-  ['The Brakeman', 'Runaway', 'Blowdown'], ['The Cantor', 'Refrain', 'Antiphon'],
-  ['The Tollkeeper', 'Last Toll', 'Collection'], ['The Night Auditor', 'Past Due', 'Overtime'],
-  ['The Kiln Widow', 'Kiln Drop', 'Silk'], ['The Other', 'Looking Glass', 'Shatter'],
-  ['The Fallen', 'Free Fall', 'Winch'], ['The Conductor', 'Express', 'Live Rail'],
+  ['The Brakeman', 'Runaway', 'Blowdown', 'Turntable'], ['The Cantor', 'Refrain', 'Antiphon', 'Hush'],
+  ['The Tollkeeper', 'Last Toll', 'Collection', 'Exact Change'], ['The Night Auditor', 'Past Due', 'Overtime', 'Key Return'],
+  ['The Kiln Widow', 'Kiln Drop', 'Silk', 'Cinder Clutch'], ['The Other', 'Looking Glass', 'Shatter', 'Negative Space'],
+  ['The Fallen', 'Free Fall', 'Winch', 'Counterweight'], ['The Conductor', 'Express', 'Live Rail', 'Interchange'],
 ];
 // Attack telegraphs use the original PC score and move-specific dodge instructions.
 export const DUEL_CUES = [null, ...[
@@ -23,12 +23,23 @@ export const DUEL_CUES = [null, ...[
   ['Avoid the webs', 'ZombieStrike_1', 'FieldPatientZero', .9],
   ['Escape through a gap', 'FieldFracture', 'FieldHorizon', 1.24],
   ['Sidestep the cables', 'Door', 'BladeClang', .68],
-  ['Leave the circuit', 'Power', 'RelaySnap', .9]
+  ['Leave the circuit', 'Power', 'RelaySnap', .9],
+  ['Jump the sweeping bars', 'siren', 'clank', .69],
+  ['Stay in the eye, then leave', 'wave', 'pulse', .82],
+  ['Follow the gap or step back', 'clank', 'coin', .84],
+  ['Dodge the keys and their return', 'drawer', 'slice', .99],
+  ['Run between the pods', 'growl', 'shot', .71],
+  ['Stay between the sliding mirrors', 'glass', 'parry', .67],
+  ['Leave the marks, jump the wave', 'charge', 'thud', .87],
+  ['Get clear of the junction', 'horn', 'siren', .74]
 ].map(([hint, opening, beat, pitch]) => ({hint, opening, beat, pitch}))];
+
+export const duelName=kind=>DUELISTS[(kind-1)%8][Math.ceil(kind/8)];
+export const castTime=(a,time)=>Math.max(0,time-a.started)*(a.rate||1);
 
 export function duelHint(boss,time) {
   const kind=boss.bossAction?.kind;
-  if(kind)return DUELISTS[boss.species-1][kind<=8?1:2]+' · '+DUEL_CUES[kind].hint;
+  if(kind)return duelName(kind)+' · '+DUEL_CUES[kind].hint;
   return time<boss.exposedUntil?'Exposed · Weak point takes double damage':'';
 }
 
@@ -37,6 +48,8 @@ export const DUEL_ATTACKS = [null, ...[
   [4.1,.8,39,1.86], [1.55,1.45,23,1.63], [2.05,.90,37,2.48], [1.40,2.30,26,1.69],
   [1.1,1.45,21,1.92], [1.25,1.85,23,1.48], [1.15,2,36,2.23], [1.35,3.5,26,1.24],
   [1.15,2.8,17,1.86], [1.3,1.9,27,1.63], [1.3,2.3,34,2.48], [1.2,2.4,19,1.69],
+  [1.32,2.86,25,1.92], [1.31,2.69,30,1.48], [1.31,2.24,26,2.23], [1.24,2.78,23,1.24],
+  [1.45,2.3,32,1.86], [1.36,2.72,26,1.63], [1.4,2.54,29,2.48], [1.56,2.58,33,1.69],
 ].map(([windup,release,damage,scale])=>({windup,release,damage,scale}))];
 const clamp01=x=>Math.max(0,Math.min(1,x));
 const up=new THREE.Vector3(0,1,0);
@@ -113,6 +126,72 @@ export function duelZones(action,time) {
         line(1.2+.24*i,fierce?.58:.32,a,b,fierce?.76:.54);a=b;
       }
       if(fierce)disc(3.18,.22,to,1.84);break;}
+    // The campaign uses a third move per species. All moving strikes run on
+    // cast time so the fast phase shortens warning and recovery together.
+    case 17:{
+      const d=ray(-64+219*phase(1.32,3.96));
+      for(const s of [-1,1])line(1.32,2.64,offset(from,d,s*.44),offset(from,d,s*8.67),fierce?.44:.357,{low:true});
+      if(fierce)disc(3.33,.3,from,1.63);
+      break;}
+    case 18:{
+      const eye=fierce?2.36:2.75;
+      disc(1.31,.32,to,7.78,eye);
+      disc(2.51,.3,to,eye+.42);
+      if(fierce)disc(3.66,.21,to,7.78,eye+1.19);
+      break;}
+    case 19:{
+      const gap=fierce?1.89:2.15;
+      for(const [i,x] of [1.53,-1.33,.71].entries()){
+        const a=offset(to,forward,.32-i*.32);
+        for(const s of [-1,1]){
+          line(1.31+i*.86,.29,offset(a,side,s*7.4),offset(a,side,x+gap*s),1.06);
+        }
+      }
+      break;}
+    case 20:{
+      // Subsequent throws sample a new teammate. Once marked, a lane
+      // cannot change its mind. The same keys come back along those lanes.
+      const ends=marks.map(p=>{
+        const d=p.clone().sub(from).setY(0);
+        if(d.lengthSq()<.01)d.copy(forward);
+        return offset(p,d.normalize(),1.94);
+      });
+      ends.forEach((p,i)=>line(1.24+.619*i,.235,from,p,fierce?.769:.599));
+      ends.forEach(p=>line(3.48,.28,p,from,.495,{back:true,power:.86}));
+      break;}
+    case 21:{
+      disc(1.45,.455,to,fierce?2.273:1.97);
+      const n=fierce?7:6;
+      for(let j=0;j<n;j++){
+        const d=ray(j*360/n);
+        disc(1.83+(j%2)*.37,1.34,offset(to,d,3.54),1.066,0,{slow:true,power:.63});
+      }
+      if(fierce)disc(3.27,.317,to,2);
+      break;}
+    case 22:{
+      // Two mirrors close in, leaving a walkable slot. They shear sideways
+      // together before sliding apart. There is no invisible centre hit.
+      const half=5.4-4.31*phase(1.36,2.48)+4.31*phase(3.32,3.94);
+      const slide=(fierce?2.28:1.82)*phase(2.48,3.32);
+      for(const s of [-1,1]){
+        const a=offset(to,side,slide+half*s);
+        line(1.36,2.58,offset(a,forward,-5.425),offset(a,forward,5.425),.481);
+      }
+      break;}
+    case 23:{
+      for(const [i,x] of [-2.41,2.41].entries()){
+        const p=offset(to,side,x);
+        line(1.4+.375*i,.329,offset(p,forward,-3.22),offset(p,forward,3.22),1.13);
+      }
+      disc(2.38,.23,to,fierce?2.645:2.283);
+      wave(2.65,1.12,to,8.23,.342,.69);
+      break;}
+    case 24:{
+      for(const [i,angle] of [41,-41,90,...(fierce?[0]:[])].entries()){
+        const d=ray(angle),s=i%2===0?1:-1;
+        line(1.56+.648*i,.396,offset(to,d,-9.36*s),offset(to,d,9.36*s),fierce?.947:.782,{train:true});
+      }
+      break;}
   }
   return zones;
 }

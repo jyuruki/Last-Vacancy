@@ -140,7 +140,7 @@ export class NativeLibraryArt {
       const room=this.world.rooms[record.raw.room];
       if(room&&!room.group.visible)continue;
       const distance=record.box.distanceToPoint(position),range=record.radius<.42?34:record.radius<1.8?85:185;
-      if(distance<=range)visible.push({record,distance});
+      if(distance<=range&&(!this.world.renderFilter||this.world.renderFilter.propVisible(record,position,distance)))visible.push({record,distance});
     }
     visible.sort((a,b)=>a.distance-b.distance);
     for(const entry of this.entries.values())entry.records.length=0;

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Briar Bay">
+<defs>
+  <linearGradient id="deep" x1=".27" y1="0" x2=".7" y2="1"><stop stop-color="#183d4b"/><stop offset="1" stop-color="#09212f"/></linearGradient>
+  <linearGradient id="sun" x1=".5" y1="0" x2=".5" y2="1"><stop stop-color="#ffe4a0"/><stop offset=".58" stop-color="#ffa164"/><stop offset="1" stop-color="#f46250"/></linearGradient>
+  <linearGradient id="sea" x1=".4" y1="0" x2=".8" y2="1"><stop stop-color="#8de1c1"/><stop offset="1" stop-color="#26a5a1"/></linearGradient>
+  <clipPath id="door"><path d="M127 348V223a129 129 0 0 1 258 0v125z"/></clipPath>
+</defs>
+<path fill="url(#deep)" d="M0 0H512V512H0z"/>
+<g clip-path="url(#door)">
+  <path d="M101 72H405V350H101z" fill="url(#sun)"/>
+  <circle cx="204" cy="239" r="61" fill="#fff1b8"/>
+  <path fill="#d06852" d="M86 208l79 50 18 11 78 11 49-28 95-41 13 146H85z"/>
+  <path fill="#224651" d="M96 239l61 23 53 35h54l61-24 69-8v72H103z"/>
+  <path fill="#132f3d" d="M356 315h-75l14-102h47z"/>
+  <path fill="#ffedbe" d="M293 221h32l1 26h-36zm-6 48h41l2 25h-47zM300 177h37v27h-37z"/>
+  <path fill="#152e38" d="M278 217v-13h13v-27h-9l33-25v-12h6v12l33 25h-9v27h14v13z"/>
+  <path d="M303 179h10v21h-10zm18 0h11v21h-11z" fill="#ffeb9d"/>
+  <path d="M173 181q12-6 27 4 5-15 20-15M218 203q7-5 16 3 2-9 13-11" fill="none" stroke="#22434d" stroke-width="5" stroke-linecap="round"/>
+</g>
+<path d="M117 326V223a139 139 0 0 1 278 0v90" stroke="#ffe6aa" stroke-width="10" fill="none"/>
+<path d="M80 330q44-47 115-25t126 8q64-21 107 14-64-9-121 15t-122-1q-56-21-105-11" fill="url(#sea)"/>
+<path d="M91 372q51-41 122-11 64 28 126-1 52-24 84 3-55 2-123 25-54 19-105-6-50-24-104-10" fill="url(#sea)"/>
+<path d="M143 404q28-11 70 4t89 2q46-13 67-12-71 34-103 34t-69-15q-29-14-54-13" fill="#ffe5a2"/>
+</svg>

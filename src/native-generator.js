@@ -92,7 +92,7 @@ function unpackArray(encoded, Type, label, allowedLengths) {
 /** Retain flat typed buffers instead of expanding terrain into nested JS arrays.
  * Positions stay in native centimetres; drawing and collision share conversion.
  */
-export function decodeNativeMeshes(data, budget = { bytes: 0 }) {
+export function decodeNativeMeshes(data, budget = { bytes: 0 }, afterMesh) {
   const pendingMeshes = [], visit = object => {
     for (const mesh of object.meshes || []) if (mesh.buffers) pendingMeshes.push(mesh);
     for (const station of object.stations || []) if (station.art) visit(station.art);
@@ -117,6 +117,7 @@ export function decodeNativeMeshes(data, budget = { bytes: 0 }) {
     mesh.colorArray = unpackArray(mesh.buffers.colors, Float32Array, 'color', [0, mesh.vertexCount * 4]);
     if (mesh.positionArray.length !== mesh.vertexCount * 3 || mesh.indexArray.length !== mesh.indexCount) throw new Error('The native mesh buffer counts do not match.');
     delete mesh.buffers;
+    afterMesh?.(mesh);
   }
   budget.bytes = total;
   return data;
@@ -149,7 +150,7 @@ export async function loadNativeRuntime(bytes,options){
   return pendingModules.get(key);
 }
 
-function captureNativeJSON(generatorModule,args){
+function runNativeJSON(generatorModule,args){
   const chunks=[],errors=[],decode=new TextDecoder(),errorDecode=new TextDecoder();
   const wasi=new WASI(args,[],[
     new OpenFile(new File([])),
@@ -159,10 +160,16 @@ function captureNativeJSON(generatorModule,args){
   const instance=new WebAssembly.Instance(generatorModule,{wasi_snapshot_preview1:wasi.wasiImport});
   const status=wasi.start(instance);
   if(status!==0)throw new Error(`Native map generation failed: ${errors.join('').trim()||`exit ${status}`}`);
-  return decodeNativeMeshes(JSON.parse(chunks.join('')+decode.decode()));
+  return JSON.parse(chunks.join('')+decode.decode());
 }
 
-export function generateNativeWorld({venue='Motel',size=1,seed,facilitySeed,worldVersion}){
+// The WASM instance and its stdout buffers can be collected as soon as
+// parsing is complete, before the larger mesh collections are decoded.
+function captureNativeJSON(generatorModule,args,afterMesh){
+  return decodeNativeMeshes(runNativeJSON(generatorModule,args),undefined,afterMesh);
+}
+
+export function generateNativeWorld({venue='Motel',size=1,seed,facilitySeed,worldVersion},afterMesh){
   const nativeMetro=venue==='TerminalZero'&&worldVersion>=5;
   const generatorModule=generatorModules.get(nativeModuleKey({venue,worldVersion}));
   if(!generatorModule)throw new Error('The native map generator is not ready.');
@@ -171,7 +178,7 @@ export function generateNativeWorld({venue='Motel',size=1,seed,facilitySeed,worl
   if(facilitySeed!==undefined&&!Number.isSafeInteger(Number(facilitySeed)))throw new Error('The facility seed must be an integer.');
   const args=['last-vacancy-native',String(nativeSeed)];
   if(facilitySeed!==undefined)args.push(String(Number(facilitySeed)>>>0));
-  const data=captureNativeJSON(generatorModule,args);
+  const data=captureNativeJSON(generatorModule,args,afterMesh);
   if(!data.rooms?.length||!Array.isArray(data.shapes))throw new Error('The native generator returned incomplete map geometry.');
   const capture={...data,venue,size,requestedSeed:String(seed),nativeSeed};
   if(nativeMetro)return adaptNativeMetroCapture(capture);

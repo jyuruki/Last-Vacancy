@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DUELISTS, DUEL_ATTACKS } from './boss-duels.js';
+import { DUELISTS, DUEL_ATTACKS, castTime } from './boss-duels.js';
 import { authoredHitRig, authoredRayHit } from './authored-hit-regions.js';
 import { tickDuel } from './duel-director.js';
 import { poseDuel, restoreDuelPose } from './duel-pose.js';
@@ -333,21 +333,35 @@ export class EnemyDirector {
     const knife = /knife|melee/i.test(ctx.kind || ctx.weaponId || '');
     const headshot = !!ctx.headshot;
     let damage = amount;
-    if (e.traits.has('Armored') && (!ctx.region || ctx.region === 'torso' || ctx.region === 'leftArm') && !headshot) damage *= .65;
+    if (!ctx.kinetic && e.traits.has('Armored') && (!ctx.region || ctx.region === 'torso' || ctx.region === 'leftArm') && !headshot) damage *= .65;
     if (e.type === 'boss' && headshot) {
       const exposed = now < e.exposedUntil;
       if (e.bossAction?.phase === 'windup') {
         const cast = e.bossAction;
         cast.pressure += damage;
-        if (cast.pressure >= e.maxHealth * (cast.fierce ? .16 : .10)) this._interruptBoss(e);
+        if(cast.shots)cast.shots.add(ctx.shotId==null?cast.shots.size:(ctx.attacker||'')+'/'+ctx.shotId);
+        const threshold=cast.threshold??e.maxHealth*(cast.fierce?.16:.10);
+        if (cast.pressure>=threshold&&(!cast.shots||cast.shots.size>=2))this._interruptBoss(e);
       }
-      damage *= exposed ? 2 : 1.12;
+      damage *= exposed ? 2 : this.crewDuel ? 1 : 1.12;
     }
     const raw = damage;
     if (headshot && !knife) damage *= 1.85;
     if (ctx.region && ctx.region !== 'head' && ctx.region !== 'torso' && !knife) damage *= .56;
+    if(e.type==='boss'&&this.crewDuel?.chaos){
+      // A shotgun's pellets and an Echo all belong to one trigger press.
+      // Account separately for different crew members hitting on the same tick.
+      const presses=e.chaosShots??=new Map();
+      const id=ctx.attacker||'field',last=presses.get(id);
+      const same=last&&(ctx.shotId!=null?last.n===ctx.shotId:last.at===now);
+      const press=same?last:{n:ctx.shotId,used:0,at:now};
+      damage=Math.max(0,Math.min(damage,e.maxHealth*.32-press.used));
+      if(!damage)return {hit:true,killed:false,damage:0,enemy:e,health:e.health};
+      press.used+=damage;presses.set(id,press);
+    }
     const before = e.health;
-    e.health = ctx.instaKill ? 0 : Math.max(0, e.health - damage);
+    const instant=ctx.instaKill&&(!this.crewDuel||e.type!=='boss'&&!e.hunt);
+    e.health = instant ? 0 : Math.max(0, e.health - damage);
     if (headshot && !knife && e.type !== 'boss') {
       e.headTrauma += raw;
       if (e.headTrauma >= 44 * (1 + Math.min(1.65, .065 * Math.max(0, e.wave - 1)))) e.health = 0;
@@ -701,6 +715,8 @@ export class EnemyDirector {
     const cable = this._ziplineGoal(e, mirror?.goal || lure?.position || landing);
     if (cable?.riding) return;
     const distanceSq = dist2(e.position, player.position);
+    const standoff=this.crewDuel&&e.type==='boss'?THREE.MathUtils.clamp(.87*e.scale,.91,1.8):.68;
+    const startMelee=standoff+.42;
     if (e.attackAge >= 0) {
       const previous = e.attackAge;
       e.attackAge += dt * e.tempo;
@@ -708,7 +724,7 @@ export class EnemyDirector {
       if (!e.strikeDone && previous <= contact + .095 && e.attackAge >= contact - .035) {
         const toPlayer = vec(player.position).sub(e.position).setY(0).normalize();
         const facing = new THREE.Vector3(Math.sin(e.strikeYaw), 0, Math.cos(e.strikeYaw));
-        if (distanceSq < 1.49 ** 2 && Math.abs(e.position.y - player.position.y) < .8 && toPlayer.dot(facing) > .3 && this._lineClear(e.position, player.position, .05)) {
+        if (distanceSq < (standoff+.81) ** 2 && Math.abs(e.position.y - player.position.y) < .8 && toPlayer.dot(facing) > .3 && this._lineClear(e.position, player.position, .05)) {
           e.strikeDone = true;
           this.callbacks.onPlayerHit(e.attackDamage, { type: e.name, enemy: e, position: e.position.clone() });
         } else if (e.attackAge >= contact + .095) e.strikeDone = true;
@@ -716,7 +732,7 @@ export class EnemyDirector {
       if (e.attackAge >= ATTACK_LENGTH[e.attackPattern]) { e.attackAge = -1; e.nextAttack = this.time + .12; }
       return;
     }
-    if (distanceSq < 1.1 ** 2 && Math.abs(e.position.y - player.position.y) < .7 && this.time >= e.nextAttack && this._lineClear(e.position, player.position, .05)) {
+    if (distanceSq < startMelee ** 2 && Math.abs(e.position.y - player.position.y) < .7 && this.time >= e.nextAttack && this._lineClear(e.position, player.position, .05)) {
       e.attackPattern = (e.attackCount++ + e.style) % 3;
       e.attackAge = 0;
       e.strikeDone = false;
@@ -730,12 +746,12 @@ export class EnemyDirector {
       if (!cable && !mirror && e.type === 'stalker') target = this._intercept(e, player);
       if(this.world.folds&&!cable&&!mirror)target=this.world.folds.chase(e,target,this.time);
       e.goal.copy(target);
-      e.path = this._lineClear(e.position, target, e.radius) ? [target] : (this.world.path?.(e.position, target) || []);
+      e.path = this.fieldPursuit?.route(e,target) ?? (this._lineClear(e.position, target, e.radius) ? [target] : (this.world.path?.(e.position, target) || []));
       e.pathIndex = 0;
       e.nextPlan = this.time + (e.type === 'stalker' ? .66 : .7 + (e.id % 5) * .11);
     }
     let goal = e.path[e.pathIndex];
-    while (goal && e.position.distanceTo(goal) < .4 && e.pathIndex < e.path.length - 1) goal = e.path[++e.pathIndex];
+    while (goal && e.position.distanceTo(goal) < (e.path===e.localDetour ? .14 : .4) && e.pathIndex < e.path.length - 1) goal = e.path[++e.pathIndex];
     if (!goal) return;
     const transition = goal.teleport || goal.userData?.teleport;
     if (transition && e.position.distanceTo(goal) < .6) {
@@ -756,7 +772,7 @@ export class EnemyDirector {
     const pace = Math.min(6.175, e.speed * factor)*chaseScale;
     // Native MaxAcceleration is (520 + 240*gait)*1.30 cm/s² at the default chase setting.
     const speed = Math.min(pace, previousSpeed + (5.20 + 2.40 * e.gait) * 1.30 * chaseScale * dt);
-    const contactGap = !lure && distanceSq < 1.5 ** 2 && Math.abs(e.position.y - player.position.y) < .8 ? Math.max(0, Math.sqrt(distanceSq) - .68) : Infinity;
+    const contactGap = !lure && distanceSq < (standoff+.82) ** 2 && Math.abs(e.position.y - player.position.y) < .8 ? Math.max(0, Math.sqrt(distanceSq) - standoff) : Infinity;
     const step = Math.min(distance, speed * dt, contactGap);
     // Stable separation prevents bodies occupying one point, without increasing pursuit speed.
     const separation = new THREE.Vector3();
@@ -789,8 +805,8 @@ export class EnemyDirector {
       e.position.set(x, y, z); return true;
     };
     if (attempt(e.position.x + dx, e.position.z + dz)) return;
-    if (attempt(e.position.x + dx, e.position.z)) return;
-    if (attempt(e.position.x, e.position.z + dz)) return;
+    if (Math.abs(dx) > 1e-6 && attempt(e.position.x + dx, e.position.z)) return;
+    if (Math.abs(dz) > 1e-6 && attempt(e.position.x, e.position.z + dz)) return;
     // Slide around a local obstacle; never bypass collision or jump to a player.
     const sign = e.id % 2 ? 1 : -1;
     if (!attempt(e.position.x - dz * sign, e.position.z + dx * sign)) attempt(e.position.x + dz * sign, e.position.z - dx * sign);
@@ -927,7 +943,8 @@ export class EnemyDirector {
 
   _applyElement(e, amount, ctx) {
     const now = this.time, tier = THREE.MathUtils.clamp(ctx.tier, 1, 3), element = ctx.element;
-    const stamp = ctx.shotId !== undefined ? `${ctx.weaponId}:${ctx.shotId}:${element}` : '';
+    const stamp = ctx.shotId !== undefined ? `${ctx.attacker||''}/${ctx.weaponId}:${ctx.shotId}:${element}` : '';
+    const origin = ctx.attacker ? {weaponId:ctx.weaponId,attacker:ctx.attacker,shotId:ctx.shotId} : {weaponId:ctx.weaponId};
     if (stamp && e.lastProc === stamp) return;
     e.lastProc = stamp;
     if (e.traits.has('Adaptive') && e.adaptedElement === element && now < e.adaptUntil) amount *= .74;
@@ -939,7 +956,7 @@ export class EnemyDirector {
     const shot = ctx.procShot ?? ctx.shotId ?? 0;
     const pulse = ctx.pulse ?? (precision || shot % cadence === 0);
     if (element === 'Incendiary') {
-      e.burnUntil = now + 2 + .4 * tier; e.burnTier = tier; e.burnDamage = Math.max(e.burnDamage, strength * .27 + tier * 3); e.burnContext = { weaponId: ctx.weaponId };
+      e.burnUntil = now + 2 + .4 * tier; e.burnTier = tier; e.burnDamage = Math.max(e.burnDamage, strength * .27 + tier * 3); e.burnContext = origin;
       if (tier >= 2 && pulse) for (const n of this._neighbors(e, 2.1, 2)) { n.burnUntil = now + 1.6; n.burnDamage = e.burnDamage * .6; n.burnTier = 1; n.burnContext = e.burnContext; }
     } else if (element === 'Cryogenic') {
       e.chillStacks = now < e.chillUntil ? e.chillStacks + 1 : 1; e.chillUntil = now + 2.4; e.freezeTier = tier;
@@ -951,14 +968,14 @@ export class EnemyDirector {
       if (spark) this.stun(e, .32 + .11 * tier);
       for (const n of nearby) {
         if (spark) { this.stun(n, .36 + .1 * tier); this._arc(e, n); }
-        this.damage(n, strength * (blast ? .68 : .54) + 5 * tier, { weaponId: ctx.weaponId, chainDepth: 1, headshot: false, kind: 'element' });
+        this.damage(n, strength * (blast ? .68 : .54) + 5 * tier, { ...origin, chainDepth: 1, headshot: false, kind: 'element' });
       }
       if (blast) {
         if (tier === 3) e.blastUntil = now + .4;
         this._burst(e.position.clone().add(new THREE.Vector3(0, .8, 0)), 0xff9446, .8 + .3 * tier);
-        this.damage(e, strength * .36, { weaponId: ctx.weaponId, chainDepth: 1, kind: 'element' });
+        this.damage(e, strength * .36, { ...origin, chainDepth: 1, kind: 'element' });
       }
-      if (spark && tier === 3 && shot % (cadence * 2) === 0) this.addField('discharge', e.position, { weaponId: ctx.weaponId });
+      if (spark && tier === 3 && shot % (cadence * 2) === 0) this.addField('discharge', e.position, { context:origin });
     }
   }
 
@@ -1021,7 +1038,7 @@ export class EnemyDirector {
         e.nextPlan = this.time + .5;
       }
       let goal = e.path[e.pathIndex];
-      while (goal && e.position.distanceTo(goal) < .4 && e.pathIndex < e.path.length - 1) goal = e.path[++e.pathIndex];
+      while (goal && e.position.distanceTo(goal) < (e.path===e.localDetour ? .14 : .4) && e.pathIndex < e.path.length - 1) goal = e.path[++e.pathIndex];
       if (goal) { const before = e.position.clone(), move = vec(goal).sub(e.position).setY(0).normalize(); this._move(e, move.x * e.speed * (this.player?.chaseScale??1) * dt, move.z * e.speed * (this.player?.chaseScale??1) * dt, dt); e.velocity.copy(e.position).sub(before).divideScalar(Math.max(dt, .001)); e.group.rotation.y = angleLerp(e.group.rotation.y, Math.atan2(move.x, move.z), dt * 8); e.walked += e.velocity.length() * dt; }
     }
     if (e.attackAge >= 0) { e.attackAge += dt; if (e.attackAge > .6) e.attackAge = -1; }
@@ -1049,6 +1066,7 @@ export class EnemyDirector {
     e.bossAction = null;
     e.nextBossAction = this.time + (interrupted ? 3.25 : cast?.fierce ? 1.65 : 2.85);
     if (interrupted || missed) { e.exposedUntil = this.time + 2.5; this.stun(e, interrupted ? .85 : .54); }
+    if (this.crewDuel && e.nextBossAction < e.exposedUntil) e.nextBossAction=e.exposedUntil;
   }
 
   _updateFields(dt, player) {
@@ -1068,9 +1086,12 @@ export class EnemyDirector {
         for (const e of this.enemies) if (e.alive && dist2(e.position, f.position) < f.radius ** 2 && Math.abs(e.position.y - f.position.y) < 1.2 && this._lineClear(f.position, e.position, .04)) { e.chillUntil = this.time + 1; this.stun(e, .3); }
       } else {
         if (f.kind === 'volatile' && !f.activated) { f.activated = true; this._burst(f.position.clone().add(new THREE.Vector3(0, .3, 0)), 0xfba561, f.radius); }
-        if (player.health > 0 && this.time >= this.nextPoolHurt && dist2(player.position, f.position) < f.radius ** 2 && Math.abs(player.position.y - f.position.y) < 1.24 && this._lineClear(f.position, player.position, .02)) {
-          this.nextPoolHurt = this.time + .65;
-          this.callbacks.onPlayerHit(f.kind === 'volatile' ? 22 : 8, { type: f.kind === 'volatile' ? 'Volatile' : 'Carrier pool', position: f.position.clone() });
+        for (const member of this.crewDuel?.targets() || [player]) {
+          const timer=this.crewDuel?member:this;
+          if (member.health > 0 && this.time >= (timer.nextPoolHurt||0) && dist2(member.position, f.position) < f.radius ** 2 && Math.abs(member.position.y - f.position.y) < 1.24 && this._lineClear(f.position, member.position, .02)) {
+            timer.nextPoolHurt = this.time + .65;
+            this.callbacks.onPlayerHit(f.kind === 'volatile' ? 22 : 8, { type: f.kind === 'volatile' ? 'Volatile' : 'Carrier pool', position: f.position.clone(), member:this.crewDuel?member:undefined });
+          }
         }
       }
     }
@@ -1130,7 +1151,7 @@ export class EnemyDirector {
     if (this.time < e.frozenUntil) { if (limbs.leftArm) limbs.leftArm.rotation.x = -.7; if (limbs.rightArm) limbs.rightArm.rotation.x = -.5; }
     e.rig.animateCreature?.(creatureFrame);
     if(e.bossAction){
-      const elapsed=now-e.bossAction.started;
+      const elapsed=castTime(e.bossAction,now);
       poseDuel(e,elapsed);
       if(e.bossAction.widow&&elapsed<4.1)orientWidow(e,elapsed);
     }
