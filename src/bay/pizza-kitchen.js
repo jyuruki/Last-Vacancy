@@ -1,0 +1,517 @@
+import {clamp,damp,mix,offset,dist,range,bearing,wrap,TAU,within,hash,id,rng,clone,hitCircleBox} from './math.js';
+import {residences} from './geography.js';
+import {menu,food,ingredients,emptyPie,nextTicket,radii,stretch,sweep,tossDough,evaluate,nextStep,payment,discovery} from './pizza-food.js';
+import {kitchen as K,firstBoard,nextPad,nextBox,reaches,nearPizza,byOrder,occupied,boardOrder,holding,beltTime,spacing,patronSpot,heldPoint,standAt,seatKeys} from './pizza-plan.js';
+import {droneAt,flightStep,startDelivery,cleanStick,recall,takePilot,inCockpit,hover,deliver,returnHome} from './drone-flight.js';
+
+const ok=data=>({ok:true,data}),no=reason=>({ok:false,reason}),one=(o,i)=>Number.isInteger(i)&&i>=0&&i<o.length;
+const names=['Lee','Sky','Trudy','Max','Brook','Sal','Nia','Tom','Rae','Jade','Mac','Kim','Pip','Val','Jo','Tess','Kit','Rory','Sol','Mae'];
+const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+const orderName=o=>menu[o.recipe]?.name||'Pie';
+export const byNumber=(s,n)=>s.orders.find(o=>o.number===n);
+export const customer=(s,o)=>s.people.find(p=>p.id===o.customer);
+export const counterNext=s=>s.people.find(p=>p.step==='order');
+export const onlineOrder=s=>s.online?s.offer:null;
+const count=(s,kind)=>s.orders.filter(o=>o.kind===kind).length;
+const atWork=(s,id)=>occupied(s.orders,id)||inCockpit(s,id);
+const queue=(s)=>s.people.filter(p=>['arrive','enter','line','order'].includes(p.step));
+const keyFor=(s)=>s.session+'-'+(++s.issued).toString(36);
+export function newKitchen(){
+ return {version:1,session:id(),t:0,issued:0,serial:100,walk:false,online:false,deck:{seed:id(),round:0,stack:[]},
+   offer:null,people:[],orders:[],pads:[0,1,2].map(droneAt),nextGuest:0,lastGuest:0,arrivals:0,served:0,
+   kitchens:[0,0,0],history:[],revision:0};
+}
+export function saveKitchen(raw){
+ const s=raw?.version===1&&Array.isArray(raw.orders)&&Array.isArray(raw.pads)&&Array.isArray(raw.people)?raw:newKitchen();
+ // Existing customers, ovens and aircraft survive closure. Nobody owns a
+ // physical tool until a body returns. Avoid inventing offline elapsed time.
+ for(const o of s.orders){
+   o.owner='';o.offer='';o.tool='';o.toss=0;o.drawer=false;o.wanted=false;
+   if(o.stage==='held'||o.stage==='throw'||o.stage==='set')recover(s,o);
+ }
+ for(const p of s.pads)if(p.pilot){
+   if(p.state==='deliver')p.pilot='';else hover(p);
+ }
+ return s;
+}
+function recover(s,o){
+ o.owner='';o.drop=null;o.offer='';o.tool='';o.fly=null;o.drawer=false;o.wanted=false;o.toss=0;
+ if(o.form==='raw')o.stage='board';
+ else{
+   o.stage='rack';o.rack=freeRack(s,o);o.since=s.t;
+ }
+}
+function freeRack(s,o){
+ let n=0;while(s.orders.some(other=>other!==o&&other.stage==='rack'&&other.rack===n))n++;return n;
+}
+export function prepStroke(o,tool,points,erase){
+ if(!Array.isArray(points)||!points.length||points.length>72||o.stage!=='board'||o.toss)return false;
+ if(tool!=='stretch'&&!Object.hasOwn(food,tool))return false;
+ const test=pt=>Array.isArray(pt)&&pt.length===2&&pt.every(k=>Number.isFinite(k)&&Math.abs(k)<3.2);
+ if(!points.every(test))return false;
+ let previous={x:points[0][0],z:points[0][1]},changed=false;
+ for(const pt of points){
+   const px={x:pt[0],z:pt[1]};
+   const yes=tool==='stretch'?stretch(o.pie,previous,px):sweep(o.pie,tool,previous,px,!!erase);
+   if(yes)changed=true;
+   previous=px;
+ }
+ const last=points.at(-1);o.cursor=last;o.erasing=!!erase;
+ return changed;
+}
+export function publicKitchen(s){
+ // Never transmit the future deck or the private contributor ledger.
+ const {t,orders,pads,people,revision,served,offer,online,walk}=s;
+ return {t,orders:orders.map(o=>{const {effort,...shared}=o;return shared;}),pads,people,revision,served,offer,online,walk};
+}
+function customerMove(p,goal,dt,speed=1.667){
+ const d=dist(p,goal);
+ if(d<.053){p.walk=damp(p.walk,0,19,dt);return true;}
+ const dir=bearing(p,goal),step=Math.min(d,speed*dt);
+ p.x+=Math.sin(dir)*step;p.z-=Math.cos(dir)*step;p.yaw=wrap(p.yaw+wrap(dir-p.yaw)*clamp(dt*11.8));
+ p.walk=damp(p.walk,.714,19,dt);p.phase+=step*4.472;
+ return false;
+}
+function apply(o,a,kind){
+ const parts=o.effort[a.id]??=[];if(!parts.includes(kind))parts.push(kind);
+}
+function freeWaiting(s){
+ return K.waits.findIndex((_,i)=>!s.orders.some(o=>o.wait===i&&o.kind==='counter'));
+}
+function destination(s){
+ const random=rng(s.session+'home'+s.issued);
+ const free=residences.map((h,i)=>i).filter(i=>!s.orders.some(o=>o.home===i));
+ const near=free.filter(k=>dist(K.front,patronSpot(k))<99);
+ const list=s.issued<6&&near.length?near:free;
+ return list[Math.floor(random()*list.length)];
+}
+function nextOffer(s){
+ if(s.offer||!s.online||nextPad(s.pads)===-1)return;
+ const home=destination(s);
+ s.offer={id:keyFor(s),recipe:nextTicket(s.deck),home,express:(hash(s.session+s.issued)%3)===1};
+}
+function customerSpawn(s){
+ const seq=++s.arrivals,side=seq%2===1?-1:1;
+ const who=hash(s.session+seq)%names.length;
+ const p={id:keyFor(s),name:names[who],recipe:nextTicket(s.deck),look:who,step:'arrive',clock:0,seq,
+   x:34.8+side*3.167,y:0,z:21.23,yaw:side===1?-Math.PI*.5:Math.PI*.5,walk:0,phase:0,order:'',number:0,wait:-1};
+ s.people.push(p);s.nextGuest=s.t+7.127;
+}
+function makeOrder(s,kind,board,a,from){
+ const pad=kind==='online'?nextPad(s.pads):-1;
+ const n=++s.serial;
+ const o={id:keyFor(s),number:n,kind,stage:'board',form:'raw',owner:'',offer:'',board,drawer:false,tool:'',cursor:null,
+   recipe:from?.recipe||'chef',pie:emptyPie(),box:-1,flaps:0,rack:-1,pad,home:from?.home??-1,express:!!from?.express,wait:-1,
+   customer:kind==='counter'?from.id:'',name:kind==='counter'?from.name:kind==='online'?patronSpot(from.home).name:'For the table',
+   since:s.t,created:s.t,effort:{},fold:0,toss:0,caught:false,lift:0,mistakes:0};
+ if(kind==='online'){s.offer=null;s.pads[pad].order=o.id;}
+ if(kind==='counter'){
+   const wait=freeWaiting(s);o.wait=wait;
+   Object.assign(from,{step:'waiting',clock:0,wait,order:o.id,number:o.number});
+ }
+ s.orders.push(o);s.kitchens[board]++;nextOffer(s);return o;
+}
+function finished(s,o){
+ const i=s.orders.indexOf(o);if(i<0)return false;
+ s.orders.splice(i,1);return true;
+}
+function sameHand(s,a,o){
+ return o?.stage==='held'&&o.owner===a.id&&occupied(s.orders,a.id)===o;
+}
+const outOfReach='Move a little closer';
+const reserved='That station is in use';
+const noWork='Your hands are full';
+const noop='That ticket has moved';
+const already='You already have the goggles';
+function staff(a,point,r){return reaches(a,point,r)&&nearPizza(a,1.869);}
+export class Kitchen{
+ constructor(s,io={}){
+   this.s=s;this.io=io;this.sticks=new Map();this.actors=new Map();this.autosave=0;this.lastDoor=0;
+   this.world=null;
+ }
+ effect(kind,pt,o=null,who=''){this.io.fx?.({kind,x:pt.x,z:pt.z,y:pt.y||0,number:o?.number,who});}
+ changed(save=true){this.s.revision++;if(save)this.io.save?.();}
+ release(who){
+   const s=this.s,p=inCockpit(s,who);
+   if(p){if(p.state==='deliver')p.pilot='';else hover(p);this.sticks.delete(p.index);}
+   const o=occupied(s.orders,who);
+   if(o){
+     if(o.stage==='held')recover(s,o);
+     if(o.tool==='ball')o.wanted=false;
+     o.owner='';o.tool='';o.drawer=false;o.cursor=null;o.toss=0;o.offer='';
+   }
+   if(p||o)this.changed();
+ }
+ interact(a,d){
+   if(a.space!=='town'||a.away||!d||typeof d.type!=='string')return no('Come back to Pier Pizza');
+   const s=this.s,p=byOrder(s,d.id),kind=d.type,who=a.id;
+   let value=null;
+   const own=occupied(s.orders,who),flying=inCockpit(s,who);
+   if(kind==='sign'||kind==='online'){
+     const outside=kind==='sign';
+     if(!reaches(a,outside?K.sign:K.switch,2.657)||outside&&a.z>23.916)return no(outOfReach);
+     if(outside){
+       if(typeof d.open!=='boolean')return no('');
+       s.walk=d.open;s.nextGuest=s.t+.162;
+       if(!s.walk)for(const customer of queue(s))Object.assign(customer,{step:customer.z>=23.981?'leave':'out',clock:0});
+     }else{
+       if(typeof d.open!=='boolean')return no('');
+       s.online=d.open;nextOffer(s);
+     }
+     this.effect(outside?'flip':'switch',outside?K.sign:K.switch,null,who);
+   }else if(kind==='accept'){
+     if(own||flying)return no(noWork);
+     const where=d.source;
+     if(!['online','counter','table'].includes(where))return no('Unknown order');
+     const board=firstBoard(s.orders);
+     if(board<0)return no('All three boards have tickets');
+     let ticket;
+     if(where==='online'){
+       if(!s.online||!staff(a,K.online,2.843))return no('Use the online screen');
+       if(nextPad(s.pads)<0)return no('All three drone pads are reserved');
+       ticket=s.offer;
+     }else if(where==='counter'){
+       if(!s.walk||!staff(a,K.till,2.864))return no('Take the order at the till');
+       if(freeWaiting(s)<0)return no('Four customers are waiting for pickup');
+       ticket=counterNext(s);
+     }else{
+       if(!staff(a,K.till,2.825)&&!K.prep.some(n=>staff(a,n,2.915)))return no(outOfReach);
+       if(count(s,'table')>=2)return no('Share a pie before starting another');
+     }
+     if(where!=='table'&&(!ticket||ticket.id!==d.ticket))return no('The next order has changed');
+     const o=makeOrder(s,where,board,a,ticket);
+     this.effect('ticket',where==='online'?K.online:K.till,o,who);value={number:o.number,id:o.id,board,recipe:o.recipe,pad:o.pad};
+   }else if(kind==='station'){
+     if(flying||own&&own!==p)return no(noWork);
+     if(!p||p.stage!=='board'||!reaches(a,K.prep[p.board],3.17)||a.z>40.122)return no(outOfReach);
+     if(p.owner&&p.owner!==who)return no(reserved);
+     p.owner=who;p.tool=p.pie.placed?'stretch':'';p.cursor=null;
+     value=copyTicket(p);
+   }else if(kind==='leave'){
+     if(own&&own.id===d.id&&['fold','board'].includes(own.stage)){
+       own.owner='';own.tool='';own.cursor=null;own.drawer=false;own.wanted=false;own.toss=0;
+     }else return no('');
+   }else if(kind==='report'){
+     if(!p||!nearPizza(a,1.27))return no(noop);
+     if(p.owner&&p.owner!==who)return no('Ask the current cook to release it');
+     if(['set','throw','held'].includes(p.stage)){recover(s,p);value={form:p.form};}
+     else if(p.stage==='board'&&d.cancel===true){
+       if(p.kind==='counter'){
+         const c=customer(s,p);if(c)Object.assign(c,{step:'leave',clock:0,number:0,order:''});
+       }
+       if(p.pad>=0)s.pads[p.pad].order='';
+       finished(s,p);nextOffer(s);value={cancel:true};
+     }else return no('Recover a carried or loose pie');
+   }else if(['drawer','ball','place','select','draw','clear','toss','catch','lift'].includes(kind)){
+     if(!p||p!==own||p.stage!=='board'||!reaches(a,K.prep[p.board],2.831))return no(noop);
+     const pt=K.prep[p.board];
+     const pie=p.pie;
+     if(p.toss&&kind!=='catch')return no('Catch the dough first');
+     if(kind==='drawer'){
+       if(pie.placed||p.wanted)return no('Close the drawer after placing the dough');
+       p.drawer=!p.drawer;this.effect('drawer',pt,p);
+     }else if(kind==='ball'){
+       if(!p.drawer||pie.placed||p.wanted)return no('Open the drawer and lift one dough ball');
+       p.tool='ball';p.wanted=true;this.effect('lift',pt,p);
+     }else if(kind==='place'){
+       if(!p.wanted||p.tool!=='ball'||pie.placed)return no('Take a ball from the drawer first');
+       pie.placed=true;p.wanted=false;p.drawer=false;p.tool='stretch';apply(p,a,'dough');this.effect('pat',pt,p);
+     }else if(kind==='select'){
+       if(!pie.placed||!Object.hasOwn(food,d.tool)&&d.tool!=='stretch')return no('Put the dough on the board');
+       if(d.tool!=='stretch'&&!radii(pie).stretched)return no('Stretch the dough out first');
+       if(d.tool==='stretch'&&pie.layers.some(Boolean))return no('Clear the toppings before stretching');
+       p.tool=d.tool;p.cursor=null;this.effect('pick',pt,p);
+     }else if(kind==='draw'){
+       if(d.tool!==p.tool||!pie.placed)return no('');
+       const changed=prepStroke(p,p.tool,d.pts,d.erase);
+       if(changed&&!d.erase)apply(p,a,p.tool);
+       if(changed||d.end)this.changed(!!d.end);
+       return ok({v:s.revision,pie:clone(p.pie)});
+     }else if(kind==='clear'){
+       if(!Object.hasOwn(food,p.tool))return no('Choose a layer first');
+       const n=food[p.tool].n;
+       if(d.half===0)pie.layers[n]&=4032;else if(d.half===1)pie.layers[n]&=63;else pie.layers[n]=0;
+       this.effect('wipe',pt,p);
+     }else if(kind==='toss'){
+       if(!pie.placed||pie.layers.some(Boolean))return no('Toss before adding toppings');
+       p.toss=s.t||.001;p.tool='stretch';p.caught=false;this.effect('toss',pt,p);
+     }else if(kind==='catch'){
+       if(!p.toss||p.caught)return no('');
+       const t=s.t-p.toss;if(t<.327||t>1.137)return no('Tap on the way down');
+       p.caught=true;apply(p,a,'toss');this.effect('pat',pt,p);
+     }else if(kind==='lift'){
+       if(!evaluate(pie,p.recipe).correct)return no(nextStep(pie,p.recipe));
+       p.stage='held';p.form='raw';p.lift=s.t;p.tool='';p.cursor=null;p.since=s.t;
+       this.effect('lift',pt,p);
+     }
+     value=copyTicket(p);
+   }else if(kind==='putBack'){
+     if(!sameHand(s,a,p)||p.form!=='raw'||!reaches(a,K.prep[p.board],2.728))return no(noop);
+     recover(s,p);this.effect('pat',K.prep[p.board],p);
+   }else if(kind==='load'){
+     if(!sameHand(s,a,p)||p.form!=='raw'||!reaches(a,K.load,2.923))return no('Carry a prepared pie to Load');
+     if(!evaluate(p.pie,p.recipe).correct)return no('Check your ticket');
+     const belt=s.orders.filter(o=>o.stage==='oven');
+     if(belt.length>=3)return no('Three pans on the belt · Wait for one to clear');
+     const start=Math.max(s.t,...belt.map(o=>o.start+spacing));
+     Object.assign(p,{stage:'oven',owner:'',board:-1,since:s.t,start,offer:'',form:'baking',tool:''});apply(p,a,'load');
+     this.effect('belt',K.load,p);value={id:p.id,number:p.number,start,clock:s.t};
+   }else if(kind==='take'){
+     if(own||flying)return no(noWork);
+     if(!p)return no(noop);
+     if(p.stage==='rack'){
+       if(!reaches(a,K.ready,3.043))return no(outOfReach);
+     }else if(p.stage==='set'||p.stage==='throw'){
+       if(!p.drop||range({...a,y:a.y+1.139},p.drop)>2.556)return no(outOfReach);
+     }else if(p.stage==='held'&&p.offer===who&&p.offerUntil>=s.t){
+       const giver=this.actors.get(p.owner);
+       if(!giver||dist(giver,a)>2.616)return no('Offer expired');
+     }else return no(noop);
+     Object.assign(p,{stage:'held',owner:who,offer:'',drop:null,rack:-1,since:s.t});
+     this.effect('lift',a,p);value=copyTicket(p);
+   }else if(kind==='offer'){
+     if(!sameHand(s,a,p))return no(noop);
+     const mate=this.actors.get(d.player);
+     if(!mate||mate.id===who||mate.away||mate.space!=='town'||dist(mate,a)>2.593||atWork(s,mate.id))return no('Move beside a free friend');
+     p.offer=mate.id;p.offerUntil=s.t+6.867;this.io.invite?.(mate.id,p.number,a.name);
+   }else if(kind==='throw'||kind==='set'){
+     if(!sameHand(s,a,p))return no(noop);
+     this.toss(p,a,kind==='throw'?clamp(Number(d.power)||.53,.18,1):0);this.effect('toss',a,p);
+   }else if(kind==='box'){
+     const n=d.box;
+     if(flying||!p||own&&own!==p||!one(K.boxes,n)||!reaches(a,K.boxes[n],2.314))return no(outOfReach);
+     if(s.orders.some(o=>o!==p&&o.stage==='fold'&&o.box===n))return no('Choose the other box');
+     if(p.stage==='fold'&&p.box===n){
+       if(p.owner&&who!==p.owner)return no(reserved);
+     }else if(sameHand(s,a,p)&&p.form==='baked'){
+       p.stage='fold';p.since=s.t;p.box=n;p.offer='';p.flaps=0;p.fold=0;
+     }else return no('Carry a baked pie from Ready');
+     p.owner=who;
+     value=copyTicket(p);this.effect('card',K.boxes[n],p);
+   }else if(kind==='crease'){
+     if(!p||own!==p||p.stage!=='fold'||!reaches(a,K.boxes[p.box],2.517))return no(noop);
+     const box=K.boxes[p.box];
+     if(d.side===1||d.side===2)p.flaps|=d.side;
+     else if(d.side===3){
+       if(p.flaps!==3)return no('Fold both side tabs in first');
+       if(!Number.isFinite(d.fold)||d.fold<.79)return no('Pull the lid down over the pie');
+       p.stage='held';p.form='boxed';p.since=s.t;p.box=-1;p.fold=1;p.finish=d.fold>=.945;
+       apply(p,a,'box');
+     }else return no('');
+     this.effect('card',box,p);value=copyTicket(p);
+   }else if(kind==='serve'){
+     if(!sameHand(s,a,p)||p.kind!=='counter'||p.form!=='boxed'||!reaches(a,K.pickup,2.946))return no('Bring the boxed order to Pickup');
+     const c=customer(s,p);
+     if(!c||c.id!==d.customer||p.number!==c.number)return no('Box #'+p.number+' belongs to '+p.name);
+     if(s.orders.some(o=>o.stage==='take'))return no('One moment · Customer collecting');
+     if(!evaluate(p.pie,p.recipe).correct)return no('Wrong order');
+     Object.assign(c,{step:'collect',clock:0});p.stage='take';p.owner='';p.since=s.t;p.offer='';
+     apply(p,a,'serve');this.effect('pat',K.pickup,p);
+   }else if(kind==='table'){
+     if(!sameHand(s,a,p)||p.kind!=='table'||p.form==='raw'||!one(K.tables,d.table)||!reaches(a,K.tables[d.table],2.461))return no('Take a sharing pie to an open table');
+     if(s.orders.some(o=>o.stage==='meal'&&o.table===d.table))return no('The table is full');
+     Object.assign(p,{owner:'',form:'slices',stage:'meal',table:d.table,slices:6,since:s.t,offer:''});apply(p,a,'share');
+     this.effect('slice',K.tables[d.table],p);
+   }else if(kind==='slice'){
+     if(!p||p.stage!=='meal'||p.slices<=0||!reaches(a,K.tables[p.table],2.216))return no(noop);
+     if(own||flying)return no(noWork);
+     p.slices--;apply(p,a,'taste');p.since=s.t;this.effect('eat',a,p,who);
+     if(!p.slices)this.pay(p,true);
+   }else if(kind==='pad'){
+     if(!sameHand(s,a,p)||p.form!=='boxed'||p.kind!=='online'||p.pad!==d.pad)return no('Check the pad number on the box');
+     const drone=s.pads[p.pad];
+     if(!reaches(a,K.pads[p.pad],2.741)||drone.state!=='rest'||drone.order!==p.id)return no('This pad is occupied');
+     startDelivery(drone,p);p.stage='cargo';p.owner='';p.offer='';p.since=s.t;apply(p,a,'cargo');
+     this.effect('clasp',drone,p);value={pad:p.pad};
+   }else if(kind==='pilot'){
+     if(own||flying||a.seat)return no(noWork);
+     if(!one(K.pads,d.pad))return no(noop);
+     const drone=s.pads[d.pad],result=takePilot(drone,a);
+     if(!result.ok)return result;this.sticks.delete(d.pad);value=result.data;
+   }else if(kind==='pause'){
+     if(!flying||flying.state==='deliver')return no('');
+     hover(flying);this.sticks.delete(flying.index);
+   }else if(kind==='fly'){
+     if(!flying||!['fly','launch'].includes(flying.state)||!nearPizza(a,2.74))return no('');
+     const u=cleanStick(d);
+     if(u.seq<=flying.seq)return no('');
+     flying.seq=u.seq;flying.stamp=s.t;this.sticks.set(flying.index,u);return ok();
+   }else if(kind==='recall'){
+     if(!one(K.pads,d.pad)||!nearPizza(a,2.753))return no(outOfReach);
+     const result=recall(s.pads[d.pad],who);if(!result.ok)return result;
+     this.sticks.delete(d.pad);
+   }else if(kind==='deliver'){
+     if(!flying||!nearPizza(a,2.725))return no('No flight');
+     const result=deliver(flying,who);if(!result.ok)return result;
+     const order=byOrder(s,flying.order);if(!order)return no(noop);
+     apply(order,a,'deliver');this.sticks.delete(flying.index);this.effect('welcome',patronSpot(order.home),order);
+   }else return no('Unknown kitchen action');
+   this.changed();return ok(value);
+ }
+ pay(o,table=false){
+   const s=this.s;
+   if(!s.orders.includes(o))return;
+   const result=payment(o.pie,o.recipe,!!o.finish);
+   if(!result.correct)return;
+   const bonus=o.kind==='online'?o.express?9:7:0;
+   const cash=table?0:result.amount+bonus;
+   const who=Object.keys(o.effort);
+   const label=orderName(o)+'  ·  '+(table?'Shared':result.stars+'★'+(bonus?'  + $'+bonus+' delivery':''));
+   const body={kind:'pizza',name:label,cash,xp:table?0:5+result.stars,delivery:!!bonus,recipe:result.found,own:table,
+      order:o.number,stars:result.stars,base:result.base,bonus};
+   // Remove the unique physical ticket before issuing receipts. Re-entering
+   // from a disconnect never creates a second copy of the paid order.
+   if(!finished(s,o))return;
+   if(!table)s.served++;
+   s.history.unshift({id:o.id,number:o.number,name:orderName(o),cash,stars:result.stars,kind:o.kind});
+   s.history.length=Math.min(s.history.length,12);
+   for(const player of who)this.io.pay?.(player,'pier/'+o.id,body);
+   this.changed();
+ }
+ toss(o,a,power){
+   const yaw=a.yaw,pitch=clamp(a.pitch,-.771,.914),speed=power?(3.147+power*5.327)*Math.cos(pitch):.042;
+   const origin=heldPoint(a,o.form==='boxed');
+   const d={...origin,yaw,tilt:0,spin:power*TAU,vy:power?2.756+Math.sin(pitch)*4.775:0,
+     vx:Math.sin(yaw)*speed,vz:-Math.cos(yaw)*speed,t:0};
+   if(this.world){
+     const eye={x:a.x,y:a.y+1.261,z:a.z};
+     if(this.world.sight(eye,origin,.19)<.879)Object.assign(d,{x:a.x,z:a.z,y:Math.max(1.318,a.y+1.257)});
+   }
+   o.stage='throw';o.offer='';o.owner='';o.since=this.s.t;o.drop=d;
+ }
+ settle(o,dt){
+   const s=this.s,d=o.drop,w=this.world;
+   if(!d||s.t-o.since>18.455||d.y<-.74||!nearPizza(d,8.196)){
+     recover(s,o);this.effect('back',o.form==='raw'?K.prep[o.board]:K.ready,o);
+     this.changed();return;
+   }
+   if(o.stage==='set')return;
+   d.t+=dt;
+   const n=Math.ceil(Math.hypot(d.vx,d.vz,d.vy)*dt/.115)||1;
+   for(let i=0;i<n&&o.stage==='throw';i++){
+     const old={x:d.x,y:d.y,z:d.z},t=dt/n;
+     d.vy-=10.43*t;d.x+=d.vx*t;d.z+=d.vz*t;d.y+=d.vy*t;
+     d.yaw+=d.spin*t;d.tilt=.174*Math.sin(d.t*7.136);
+     let floor=w?w.ground(d.x,d.z,d.y+.36):.064;
+     const rad=.319;
+     if(w)for(const b of w.nearby(d.x,d.z,rad)){
+       if(b.disabled||b.pass||!within(d,b,rad))continue;
+       const top=b.y+b.h*.5,bot=b.y-b.h*.5;
+       if(old.y>=top-.033){if(within(d,b,.062))floor=Math.max(floor,top);continue;}
+       if(d.y+.13<bot||d.y>=top)continue;
+       const x=d.x,z=d.z;
+       if(hitCircleBox(d,rad,b)){
+         if(Math.abs(x-d.x)>.0001)d.vx*=-.377;
+         if(Math.abs(z-d.z)>.0001)d.vz*=-.377;
+       }
+     }
+     if(d.y<=floor+.054&&d.vy<0){
+       d.y=floor+.054;d.tilt=0;d.vy*=-.147;d.vx*=.53;d.vz*=.53;d.spin*=.576;
+       if(d.vy<.37&&Math.hypot(d.vx,d.vz)<.566){o.stage='set';this.changed();}
+       if(d.vy>.196||o.stage==='set')this.effect('pat',d,o);
+     }
+   }
+ }
+ patrons(dt,near){
+   const s=this.s,t=s.t;
+   if(near&&s.walk&&queue(s).length<3&&t>=s.nextGuest&&s.people.length<8){
+     customerSpawn(s);this.changed(false);
+   }
+   let open=false;
+   const line=queue(s);
+   for(let i=s.people.length-1;i>=0;i--){
+     const p=s.people[i],o=byOrder(s,p.order);
+     p.clock+=dt;
+     const go=(step)=>{p.step=step;p.clock=0;};
+     if(['enter','leave'].includes(p.step)||dist(p,K.front)<2.904)open=true;
+     if(p.step==='arrive'){
+       if(customerMove(p,K.arrive,dt))go('enter');
+     }else if(p.step==='enter'){
+       if(customerMove(p,K.inside,dt))go('line');
+     }else if(p.step==='line'){
+       const n=line.indexOf(p),spot=K.line[Math.min(2,Math.max(n,0))];
+       if(customerMove(p,spot,dt)){
+         p.yaw=wrap(p.yaw+wrap(Math.PI-p.yaw)*clamp(dt*7));
+         if(n===0){go('order');this.effect('hello',p);}
+       }
+     }else if(p.step==='order'){
+       p.yaw=wrap(p.yaw+wrap(Math.PI-p.yaw)*clamp(dt*7));p.walk=damp(p.walk,0,11,dt);
+     }else if(p.step==='waiting'){
+       const spot=K.waits[p.wait];
+       if(!o||!spot){go('leave');continue;}
+       if(customerMove(p,spot,dt))p.yaw=wrap(p.yaw+wrap(bearing(p,K.pickup)-p.yaw)*clamp(dt*5));
+     }else if(p.step==='collect'){
+       if(customerMove(p,{x:K.pickup.x,z:30.731},dt,2.184)){go('receive');p.yaw=Math.PI;p.walk=0;}
+     }else if(p.step==='receive'){
+       if(p.clock>.786){go('leave');p.box=true;if(o)this.pay(o);}
+     }else if(p.step==='leave'){
+       const goal={x:34.361,z:25.631};
+       if(p.z<25.724||customerMove(p,goal,dt,1.964))go('out');
+     }else if(p.step==='out'){
+       if(customerMove(p,K.exit,dt,1.957))go('street');
+     }else if(p.step==='street'){
+       if(customerMove(p,{x:34.891+(p.seq%2?1:-1)*9.778,z:21.072},dt,2.001)){s.people.splice(i,1);this.changed(false);}
+     }
+   }
+   if(open&&t>this.lastDoor+.368){
+     this.lastDoor=t;this.io.door?.();
+   }
+ }
+ tick(dt,players,world){
+   this.world=world;this.actors=new Map(players.map(a=>[a.id,a]));
+   const s=this.s;
+   const town=players.filter(p=>p.space==='town'&&!p.away);
+   if(!town.length)return;
+   s.t+=dt;
+   const near=town.some(p=>nearPizza(p,6.853));
+   if(near)s.lastGuest=s.t;
+   else if(s.t-s.lastGuest>12.8){
+     const waiting=queue(s);
+     for(const visitor of waiting)Object.assign(visitor,{step:visitor.z>=23.981?'leave':'out',clock:0});
+     if(waiting.length)this.changed(false);
+   }
+   if(near||s.people.length)this.patrons(dt,near);
+   for(const o of [...s.orders]){
+     const actor=this.actors.get(o.owner);
+     if(o.owner&&(!actor||actor.space!=='town'||actor.away||!nearPizza(actor,o.stage==='held'?11.553:2.482)||
+       o.stage==='board'&&dist(actor,K.prep[o.board])>3.713||o.stage==='fold'&&dist(actor,K.boxes[o.box])>3.25)){
+       this.release(o.owner);continue;
+     }
+     if(o.offer&&o.offerUntil<s.t)o.offer='';
+     if(o.toss&&s.t-o.toss>=1.064){
+       tossDough(o.pie,o.caught);o.toss=0;o.caught=false;this.effect('pat',K.prep[o.board],o);this.changed();
+     }
+     if(o.stage==='oven'&&s.t-o.start>=beltTime){
+       o.stage='rack';o.form='baked';o.since=s.t;o.rack=freeRack(s,o);
+       this.effect('ready',K.ready,o);this.changed();
+     }
+     if(o.stage==='throw'||o.stage==='set')this.settle(o,dt);
+   }
+   for(const p of s.pads){
+     if(p.state==='rest'||p.state==='armed'||p.state==='hover')continue;
+     const pilot=this.actors.get(p.pilot),prior=p.state;
+     if(p.pilot&&p.state!=='deliver'&&(!pilot||pilot.space!=='town'||pilot.away||!nearPizza(pilot,3))){this.release(p.pilot);continue;}
+     const u=s.t-p.stamp<.414?this.sticks.get(p.index):null;
+     const hit=p.bumped;
+     flightStep(p,u,dt,world);
+     if(!hit&&p.bumped)this.effect('bump',p,null,p.pilot);
+     if(u&&p.state==='fly'&&p.pilot&&p.dist>2.713){
+       const o=byOrder(s,p.order);if(o&&(Math.abs(u.x)+Math.abs(u.y)>.262||u.rise))apply(o,pilot,'fly');
+     }
+     if(p.state==='deliver'&&p.t>1.297){
+       const o=byOrder(s,p.order);returnHome(p);if(o)this.pay(o);
+     }
+     if(prior!==p.state){nextOffer(s);this.changed();}
+   }
+   if(near&&s.online&&!s.offer)nextOffer(s);
+ }
+}
+export function copyTicket(o){const {effort,...shared}=o;return clone(shared);}
+export function pizzaGrant(p,body){
+ if(!Object.hasOwn(menu,body.recipe))return false;
+ if(!body.own)p.stats.pies++;
+ if(body.delivery)p.stats.deliveries++;
+ if(!p.stats.recipes.includes(body.recipe))p.stats.recipes.push(body.recipe);
+ p.stats.meals??=0;if(body.own)p.stats.meals++;
+ p.stats.pizzaStars=(p.stats.pizzaStars||0)+(body.stars||0);return true;
+}

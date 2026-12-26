@@ -39,7 +39,7 @@ export class NativeCityArt {
     const above=this.above(position);
     let candidate=null,score=Infinity;
     for(const state of this.blocks){
-      state.want=nativeCityTier(state.block,position,state.tier,above);
+      state.want=this.world.renderFilter?.tier?.(state.block,position,state.tier,above)??nativeCityTier(state.block,position,state.tier,above);
       if(!state.want){if(state.tier)this.release(state);continue;}
       if(state.want===state.tier||state.retryAt>time)continue;
       const [[x,z],[xx,zz]]=state.block.bounds;
@@ -63,7 +63,8 @@ export class NativeCityArt {
       const owned=[];
       try{
         for(const raw of chunk.meshes||[])owned.push(this.world._nativeMesh(raw,group,ZERO));
-        for(const raw of chunk.texts||[])owned.push(this.world._nativeText(raw,group,ZERO));
+        if(this.world.renderFilter?.signs)owned.push(...this.world.renderFilter.signs(group,chunk.texts||[]));
+        else for(const raw of chunk.texts||[])owned.push(this.world._nativeText(raw,group,ZERO));
         for(const raw of chunk.shapes||[]){
           if(raw[0]===3||raw[13]===false)continue;
           const primitive=this.world.nativePrimitives[raw[0]];if(!primitive)throw new Error('Unknown captured city primitive.');

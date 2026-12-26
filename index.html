@@ -3,23 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-  <meta name="theme-color" content="#101110">
-  <meta name="format-detection" content="telephone=no">
-  <meta name="description" content="Last Vacancy — first-person procedural survival across seven abandoned locations. Play on a screen or enter VR with tracked controllers.">
+  <meta name="theme-color" content="#102532">
+  <meta name="format-detection" content="telephone=no,date=no,address=no,email=no">
+  <meta name="description" content="Briar Bay · A seaside town, a home of your own and two impossible doors.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Last Vacancy">
+  <meta name="apple-mobile-web-app-title" content="Briar Bay">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="icon" href="./icon-192.png" sizes="192x192" type="image/png">
-  <link rel="apple-touch-icon" href="./apple-touch-icon.png" sizes="180x180">
-  <title>Last Vacancy</title>
+  <link rel="icon" href="./bay-mark.svg" type="image/svg+xml">
+  <link rel="icon" href="./bay-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="./bay-180.png" sizes="180x180">
+  <title>Briar Bay</title>
   <style>
-    html,body{margin:0;background:#0c100e;color:#f1ede2}
-    #startup-shell{position:fixed;inset:0;z-index:50;display:grid;place-content:center;justify-items:start;padding:2rem;font:1rem/1.5 system-ui,sans-serif;background:#0c100e}
-    #startup-shell,#startup-shell *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-    #startup-shell h1{margin:0;color:#edab68;font:700 clamp(2.8rem,9vw,6rem)/1 Impact,"Arial Narrow",sans-serif}
+    html,body{margin:0;background:#102532;color:#f1ede2}
+    #startup-shell{position:fixed;inset:0;z-index:50;display:grid;place-content:center;justify-items:start;padding:2rem;font:1rem/1.5 system-ui,sans-serif;background:radial-gradient(ellipse at 82% 108%,#1e525c,transparent 54%),#102532}
+    #startup-shell,#startup-shell *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none;touch-action:manipulation}
+    #startup-shell h1{margin:0;color:#ffdc99;font:700 clamp(2.8rem,8vw,5.4rem)/1 Georgia,serif;letter-spacing:-.05em}#startup-shell img{width:clamp(72px,19dvh,100px);height:auto;border-radius:24%;margin-bottom:17px}
     #startup-shell p{margin:1rem 0;color:#cad1c6}
     #startup-shell a{display:inline-flex;align-items:center;min-height:44px;color:#edab68}
     #startup-shell .slow,#startup-shell .failed,#startup-shell .retry{display:none}
@@ -45,16 +45,16 @@
 </head>
 <body>
   <main id="startup-shell">
-    <h1>Last Vacancy</h1>
+    <img draggable="false" src="./bay-mark.svg" width="90" height="90" alt=""><h1>Briar Bay</h1>
     <div role="status" aria-live="polite">
-      <p class="opening">Opening the lobby…</p>
-      <p class="slow">The lobby is taking longer to open. You can keep waiting or reload.</p>
+      <p class="opening">Waking up on High Street…</p>
+      <p class="slow">The house is taking longer to open. You can keep waiting or reload.</p>
       <p class="failed">The game could not open. Check your connection and reload.</p>
     </div>
     <a class="retry" href="">Reload game</a>
     <noscript><style>#startup-shell .opening{display:none}</style><p>Enable JavaScript to open the game.</p></noscript>
   </main>
   <div id="app"></div>
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="./src/launch.js"></script>
 </body>
 </html>

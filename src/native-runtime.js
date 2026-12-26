@@ -38,7 +38,10 @@ async function nativeRequest(requestOptions,{signal,blockId,tier}) {
   const target = mapWorker();
   if (!target) {
     await loadNativeRuntime(undefined,requestOptions); if (signal?.aborted) throw abortError();
-    const data = blockId===undefined?generateNativeWorld(requestOptions):generateNativeCityBlock(requestOptions,blockId,{tier});
+    const trail=requestOptions.bayTrails?await import('./bay/trail-pack.js'):null;
+    const data = blockId===undefined?generateNativeWorld(requestOptions,trail?.packStand):generateNativeCityBlock(requestOptions,blockId,{tier});
+    if(requestOptions.bayCity)(await import('./bay/city-pack.js')).packCity(data);
+    trail?.packTrails(data);
     if (signal?.aborted) throw abortError();
     return data;
   }

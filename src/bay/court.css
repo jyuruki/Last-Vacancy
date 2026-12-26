@@ -1,0 +1,25 @@
+#hud[data-mode=court] #actions{--key:calc(clamp(48px,13.8dvh,68px)*var(--key-scale));--gap:clamp(6px,1.9dvh,11px)}
+#hud[data-mode=court] #stick:not(.active){opacity:.476}
+#hud[data-mode=court] #focusbar{max-width:34vw;line-height:1.21;font-size:.904rem}
+#hud[data-mode=court] #centerinfo{max-width:33vw}
+#hud[data-mode=court] #shortcuts{--top:clamp(42px,10.62dvh,48px);gap:6px}
+.court-score,.court-note,.court-line,.court-pointer{border-radius:16px;padding:7px 12px;background:var(--shade);color:var(--chalk);box-shadow:inset 0 0 0 1px #ffe5b515;display:flex;gap:11px;align-items:center;font-variant-numeric:tabular-nums;line-height:1.07}
+.court-score i{height:1.2em;width:1px;background:#ffffff38}
+.court-score b{font-weight:920;font-size:1.17em;color:var(--gold);margin-left:2px}
+.court-score span:nth-child(3) b{color:var(--mint)}
+.court-line,.court-note{font-size:.903rem}.court-note.make{color:#c5ffe1;background:#145946eb}.court-note.miss{color:#ffc7ae}
+.court-pointer{color:#ffba62;padding:4px;border-radius:50%;background:#102832cc}
+.shot-dial{top:65%;left:50%;transform:translateX(-50%);width:clamp(142px,26vw,256px);display:grid;justify-items:center;gap:6px;z-index:3}
+.shot-dial>div{width:100%;height:13px;position:relative;border-radius:7px;background:linear-gradient(90deg,#ad6254 0%,#ffcf7e 57%,#e07d58 97%);box-shadow:0 0 0 3px #102633ea,0 4px 7px #10263388}
+.shot-dial i,.shot-dial b,.shot-dial em{position:absolute;top:0;bottom:0;display:block}
+.shot-dial i{left:var(--start);width:var(--band);background:#31b87d;box-shadow:inset 0 0 0 1px #89d3a9}
+.shot-dial b{left:calc(var(--start) + var(--band)/2);width:2px;background:#d4ffde}
+.shot-dial em{top:-5px;bottom:-5px;width:5px;margin-left:-2.5px;border-radius:4px;box-shadow:0 0 0 2px #18222b;background:#fff8e3}
+.shot-dial span{font-size:.892rem;color:var(--chalk);border-radius:14px;padding:5px 10px;background:var(--shade);font-variant-numeric:tabular-nums}
+.shot-dial[data-ready="1"] i{background:#54f5b1}
+@media(max-height:372px){
+ #hud[data-mode=court] #focusbar{font-size:.81rem}
+ #hud[data-mode=court] #shortcuts{gap:4px;--top:40px}
+ .court-score,.court-line{font-size:.851rem}
+}
+@media(orientation:portrait){#hud[data-mode=court] #centerinfo{max-width:80vw}#hud[data-mode=court] #focusbar{max-width:80vw}}

@@ -4,18 +4,24 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "test": "node --test tests/*.test.mjs",
     "build:native": "node scripts/compile-native.mjs",
     "build:metro": "node scripts/compile-metro.mjs",
     "prebuild": "node scripts/restore-metro-art.mjs",
     "predev": "node scripts/restore-metro-art.mjs",
-    "pretest": "node scripts/restore-metro-art.mjs && node scripts/native-metro/verify-build.mjs"
+    "pretest": "node scripts/restore-metro-art.mjs && node scripts/native-metro/verify-build.mjs",
+    "preview": "node server/preview.mjs",
+    "lan": "node server/preview.mjs --lan",
+    "dev:lan": "vite --host 0.0.0.0"
   },
   "dependencies": {
     "@bjorn3/browser_wasi_shim": "0.4.2",
-    "three": "0.180.0"
+    "@fontsource-variable/fraunces": "6.0.0",
+    "@fontsource-variable/nunito-sans": "6.0.0",
+    "three": "0.180.0",
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@live-codes/clang-wasm": "0.3.0",

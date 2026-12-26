@@ -70,6 +70,84 @@ export function poseDuel(enemy, T) {
   const Alt=kind>8,W=Math.sin(T*8);
     switch(kind)
     {
+    case 17: {
+        const wind=Hold(.03,1.12,1.27,1.57),turn=Hold(1.19,1.38,3.92,4.17);
+        const angle=-64*wind+(-64+219*THREE.MathUtils.clamp((T-1.32)/2.64,0,1))*turn;
+        Brace(10*wind+7*turn,8);
+        Turn(rig.hips,[0,-angle,0]);
+        Turn(rig.torso,[18*wind,11*turn,6*turn]);
+        for(const s of [-1,1])Arm(s,[0,-s*15,-s*(66*turn+39*wind)],[27*wind,0,0]);
+        break;
+    }
+    case 18: {
+        const note=Beat(1.31,.18,.5)+Beat(2.51,.18,.53)+(action.fierce?Beat(3.66,.15,.3):0);
+        const breathe=Hold(.01,.95,3.07,3.62);
+        Turn(rig.head,[-24*note,3*W,0]);Turn(rig.torso,[7*breathe-21*note,0,0]);
+        for(const s of [-1,1])Arm(s,[92*breathe,0,-s*(18+55*note)],[19*breathe,s*45*(1-note),0],[6,0,s*38]);
+        Extras((p,m,s,i)=>{if(m===4||m===5)Pulse(p,1+.24*note+.078*Math.sin(i+T*6));});
+        break;
+    }
+    case 19: {
+        const a=Beat(1.31),b=Beat(2.17),c=Beat(3.03),thump=a+b+c,lean=b-a-c*.5;
+        Brace(thump*8,4);
+        Turn(rig.torso,[12*thump,27*lean,11*lean]);Turn(rig.head,[-9*thump,13*lean,0]);
+        for(const s of [-1,1]){
+          const drop=s<0?a+c:b;
+          Arm(s,[128-116*drop,9*s,-24*s],[36*(1-drop),0,0],[-21*drop,0,0]);
+        }
+        break;
+    }
+    case 20: {
+        const home=Hold(3.11,3.48,3.57,3.91),a=Beat(1.24,.12,.37)+Beat(2.478,.12,.37),b=Beat(1.859,.12,.37);
+        Turn(rig.torso,[16*(a+b-home),34*(a-b),0]);Turn(rig.head,[-11*(a+b),-18*(a-b),0]);
+        for(const s of [-1,1]){
+          const flick=s===1?a:b;
+          Arm(s,[35+49*(flick+home),s*34*(1-flick),-s*(15+22*home)],[72*(1-flick-home),0,0],[-51*flick,0,19*s*home]);
+        }
+        break;
+    }
+    case 21: {
+        const clutch=Hold(.05,1.13,1.24,1.45),pop=Beat(1.45)+Beat(1.83)+Beat(2.2);
+        Turn(rig.torso,[21*clutch-26*pop,0,5*W]);Turn(rig.head,[8*clutch-19*pop,0,0]);
+        Brace(12*clutch,6);
+        Extras((p,m,s,i)=>{
+          const wave=Math.sin(i*1.62-T*11);
+          if(m===1||m===4||m===5)Set(p,[8*wave+18*pop,s*(11*clutch+5*wave),-s*(15*clutch-24*pop+7*wave)]);
+          if(m===8)Pulse(p,1+.18*clutch-.1*pop);
+        });
+        for(const s of [-1,1])Arm(s,[49+41*pop,s*34*clutch,-s*(16+33*pop)],[38*clutch,0,0]);
+        break;
+    }
+    case 22: {
+        const spread=Hold(.05,1,1.36,2.47)+Hold(3.32,3.94,3.98,4.08),slide=Hold(2.48,3.32,3.44,3.94);
+        Turn(rig.torso,[-9*spread,-22*slide,14*slide]);Turn(rig.head,[13*spread,19*slide,-9*slide]);
+        for(const s of [-1,1])Arm(s,[84,-s*(74*spread+8),-s*12],[4,0,0],[18,54*s,-s*12]);
+        Extras((p,m,s,i)=>{if(m===4||m===5)Set(p,[13*Math.cos(T*7+i),8*slide,-s*35*spread]);});
+        break;
+    }
+    case 23: {
+        const wind=Hold(.05,1.14,2.13,2.38),slam=Beat(2.38,.21,.68),reel=Beat(1.4)+Beat(1.775);
+        Brace(17*slam+3*reel,9);
+        Turn(rig.torso,[-22*wind+47*slam,0,0]);Turn(rig.head,[23*wind-18*slam,0,0]);
+        for(const s of [-1,1]){
+          const snap=Beat(s<0?1.4:1.775);
+          Arm(s,[148*wind-88*snap+36*slam,s*7,-s*(27*wind+9*slam)],[17*wind,0,0]);
+        }
+        break;
+    }
+    case 24: {
+        let hit=0,side=0;
+        for(let i=0;i<(action.fierce?4:3);i++){
+          const n=Beat(1.56+.648*i,.127,.395);hit+=n;side+=i%2?n:-n;
+        }
+        Turn(rig.torso,[-9+18*hit,22*side,9*side]);Turn(rig.head,[-13*hit,-24*side,0]);
+        for(const s of [-1,1])Arm(s,[133-66*hit,23*side,-s*(31-62*hit)],[12*hit,0,0],[-22*hit,0,0]);
+        Extras((p,m,s,i)=>{
+          if(m===1)Set(p,[-4*hit,12*Math.sin(9*T-i*1.15)+6*side,5*Math.cos(i+T*9)]);
+          if(m===8)Set(p,[-17-32*hit,0,0]);
+        });
+        break;
+    }
     case 1:case 9: // Brakeman. Lock the left buffer forward, or wrench the boiler open twice.
     {
         const Run=Hold(1.07,1.25,1.92,2.13);

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {RouteGrid} from './native-route-grid.js';
+import { TRIANGLE_CELL, addTriangleBins, restoreTriangleBins } from './native-triangle-grid.js';
 
 // Native snapshots use centimetres and Z up. The browser uses metres and Y up.
 // The same helpers are shared by drawing and collision so rotated walls agree.
@@ -174,7 +176,7 @@ function massBlocks(a, b, polygon, margin) {
 
 export class NativeCollision {
   constructor(data, world) {
-    this.data = data; this.world = world; this.cell = 5.12; this.shapes = []; this.bins = new Map(); this.grids = new Map(); this.gateShapes = new WeakMap(); this.bounds = new THREE.Box3(); this.dynamicCount = 0;
+    this.data = data; this.world = world; this.cell = TRIANGLE_CELL; this.shapes = []; this.bins = new Map(); this.grids = new Map(); this.gateShapes = new WeakMap(); this.bounds = new THREE.Box3(); this.dynamicCount = 0;
     this.meshes = []; this.meshBins = new Map(); this.triangleCount = 0;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     this.triangleScratch = { type: 'triangle', a, b, c, triangle: new THREE.Triangle(a, b, c), min: new THREE.Vector3(), max: new THREE.Vector3() };
@@ -228,8 +230,13 @@ export class NativeCollision {
       const reference = { get enabled() { return !(world.rooms?.[closure.a]?.opened && world.rooms?.[closure.b]?.opened); } };
       for (const index of closure.meshes || []) trailMeshes.set(index, reference);
     }
-    for (const [meshIndex, mesh] of (data.meshes || []).entries()) if (mesh.solid) this._addMesh(mesh, trailMeshes.get(meshIndex));
-    for (const [key, ids] of this.meshBins) this.meshBins.set(key, Uint32Array.from(ids));
+    const packed = data.trailBins?.cell === this.cell ? data.trailBins : null;
+    for (const [meshIndex, mesh] of (data.meshes || []).entries()) if (mesh.solid) this._addMesh(mesh, trailMeshes.get(meshIndex), packed);
+    if (packed && packed.count === this.triangleCount) restoreTriangleBins(this, packed);
+    else {
+      if (packed) for (const mesh of this.meshes) addTriangleBins(this, mesh);
+      for (const [key, ids] of this.meshBins) this.meshBins.set(key, Uint32Array.from(ids));
+    }
     this._syncDynamic();
   }
   _add(shape) {
@@ -239,25 +246,15 @@ export class NativeCollision {
       const key = `${x},${z}`; if (!this.bins.has(key)) this.bins.set(key, []); this.bins.get(key).push(id);
     }
   }
-  _addMesh(raw, closureReference) {
+  _addMesh(raw, closureReference, packed) {
     const positions = raw.positionArray || Float64Array.from((raw.vertices || []).flat());
     const indices = raw.indexArray || Uint32Array.from(raw.indices || []);
     const reference = { get enabled() { return raw.enabled !== false && closureReference?.enabled !== false; } };
-    const mesh = { positions, indices, roomId: raw.room, reference, pawnOnly: raw.visible === false, terrain: raw.tag === 'TimberlineWildSnow', start: this.triangleCount, end: this.triangleCount + Math.floor(indices.length / 3) };
+    const terrain = raw.tag === 'TimberlineWildSnow' || (!!this.data.trailGrid && raw.tag === 'TimberlineWildGround');
+    const mesh = { positions, indices, roomId: raw.room, reference, pawnOnly: raw.visible === false, terrain, start: this.triangleCount, end: this.triangleCount + Math.floor(indices.length / 3) };
     if (!positions.length || !indices.length) return;
     this.triangleCount = mesh.end; this.meshes.push(mesh); this.hasTerrain ||= mesh.terrain;
-    for (let i = 0; i + 2 < indices.length; i += 3) {
-      const ia = indices[i] * 3, ib = indices[i + 1] * 3, ic = indices[i + 2] * 3;
-      if (Math.max(ia, ib, ic) + 2 >= positions.length) continue;
-      const minX = Math.min(positions[ia], positions[ib], positions[ic]) / 100, maxX = Math.max(positions[ia], positions[ib], positions[ic]) / 100;
-      const minZ = Math.min(positions[ia + 1], positions[ib + 1], positions[ic + 1]) / 100, maxZ = Math.max(positions[ia + 1], positions[ib + 1], positions[ic + 1]) / 100;
-      const minY = Math.min(positions[ia + 2], positions[ib + 2], positions[ic + 2]) / 100, maxY = Math.max(positions[ia + 2], positions[ib + 2], positions[ic + 2]) / 100;
-      this.bounds.expandByPoint(this.triangleScratch.min.set(minX, minY, minZ)); this.bounds.expandByPoint(this.triangleScratch.max.set(maxX, maxY, maxZ));
-      const id = mesh.start + i / 3;
-      for (let x = Math.floor(minX / this.cell); x <= Math.floor(maxX / this.cell); x++) for (let z = Math.floor(minZ / this.cell); z <= Math.floor(maxZ / this.cell); z++) {
-        const key = `${x},${z}`; if (!this.meshBins.has(key)) this.meshBins.set(key, []); this.meshBins.get(key).push(id);
-      }
-    }
+    if (!packed) addTriangleBins(this, mesh);
   }
   _resolve(candidate) {
     if (typeof candidate !== 'number') return candidate;
@@ -341,6 +338,19 @@ export class NativeCollision {
   }
   _navigationY(point, fallback = point.y) {
     if (!this.hasTerrain) return fallback;
+    // The mobile survey verifies the shared, complete ground and snow
+    // triangulation. Interior paths in a wooded area otherwise inherit the
+    // nominal room floor, sometimes a metre below the actual trail.
+    const grid=this.data.trailGrid;
+    if(grid){
+      const {source,w,h,step,ox,oz}=grid;
+      const px=(point.x-ox)/step,pz=(point.z-oz)/step,x=Math.floor(px),z=Math.floor(pz);
+      if(x>=0&&x<w-1&&z>=0&&z<h-1){
+        const p=this.data.meshes[source].positionArray,i=3*(x+w*z)+2,s=px-x,t=pz-z;
+        const a=p[i],b=p[i+3],c=p[i+3*w],d=p[i+3*w+3];
+        return (s+t<=1?a*(1-s-t)+b*s+c*t:d*(s+t-1)+b*(1-t)+c*(1-s))/100;
+      }
+    }
     const origin = new THREE.Vector3(point.x, this.bounds.max.y + 1, point.z), limit = this.bounds.max.y - this.bounds.min.y + 2;
     let y = -Infinity;
     for (const candidate of this._near(point.x, point.z)) {
@@ -552,9 +562,10 @@ export class NativeCollision {
     return !interior.masses.some(polygon => massBlocks(a, b, polygon, interior.navigationMargin??.43)) &&
       !interior.obstacles.some(box => rectangleBlocks(a, b, box.min, box.max, interior.navigationMargin??.42));
   }
-  _walkClear(a, b, radius = .34) {
+  _walkClear(a, b, radius = .34, knownEnds = false) {
     const count = Math.max(1, Math.ceil(planar(a, b) / .32)); let previous = this._navigationY(a);
-    for (let i = 0; i <= count; i++) {
+    const skip=knownEnds&&Math.abs(a.y-b.y)<.001?1:0;
+    for (let i = skip; i <= count-skip; i++) {
       const p = a.clone().lerp(b, i / count), floor = this.groundY(p.x, p.z, previous);
       if (!Number.isFinite(floor) || floor < previous - .5 || !this.hasTerrain && Math.abs(floor - p.y) > .52 || this._blocked(p.x, p.z, floor, radius, 1.74, false)) return false;
       previous = floor;
@@ -588,7 +599,15 @@ export class NativeCollision {
     if (start.distanceTo(a) > .02) append(result, start); a = start; b = end;
     if (this._nativeClear(interior, a, b) && this._walkClear(a, b)) { append(result, b); return result; }
     const nodes = interior.nodes, n = nodes.length;
-    const nearby = point => nodes.map((node, id) => ({ id, distance: planar(point, node) })).sort((u, v) => u.distance - v.distance).filter(item => this._nativeClear(interior, point, nodes[item.id])).slice(0, 5);
+    const nearby = point => {
+      const result=[];
+      const ordered=nodes.map((node,id)=>({id,distance:planar(point,node)})).sort((u,v)=>u.distance-v.distance);
+      for(const item of ordered){
+        if(this._nativeClear(interior,point,nodes[item.id]))result.push(item);
+        if(result.length===5)break;
+      }
+      return result;
+    };
     const left = nearby(a), right = nearby(b); let best = Infinity, first = -1, last = -1;
     for (const l of left) for (const r of right) {
       const routeDistance = interior.distances[l.id * n + r.id];
@@ -613,61 +632,23 @@ export class NativeCollision {
     return result;
   }
   _gridRoute(roomId, from, to) {
-    // Legacy front-office rooms have no native interior graph. Their collision
-    // shapes supply a bounded fallback; expansion wings use their authored graph.
     const interior=this.interiors.get(roomId);
-    const clear=(a,b,radius)=>this._walkClear(a,b,radius)&&(!interior?.nativeCity||this._nativeClear(interior,a,b));
-    if (clear(from, to)) return [to.clone()];
-    let grid = this.grids.get(roomId);
-    if (!grid) {
-      const room = this.rooms[roomId], step = .58;
-      if (!room) return null;
-      const minX = room.center.x - room.half[0] + .42, minZ = room.center.z - room.half[1] + .42;
-      const columns = Math.min(180, Math.max(1, Math.floor((room.half[0] * 2 - .84) / step) + 1)), rows = Math.min(180, Math.max(1, Math.floor((room.half[1] * 2 - .84) / step) + 1));
-      const cells = new Map();
-      for (let z = 0; z < rows; z++) for (let x = 0; x < columns; x++) {
-        const px = minX + x * step, pz = minZ + z * step, probe = new THREE.Vector3(px, room.center.y, pz), y = this.hasTerrain ? this._navigationY(probe) : this.groundY(px, pz, room.center.y);
-        if (Number.isFinite(y) && (this.hasTerrain || Math.abs(y - room.center.y) < .4) &&
-          (!room.navigationFootprint||withinNativeFootprint(room.navigationFootprint,probe)) &&
-          (!interior?.nativeCity||this._nativeClear(interior,probe,probe)) &&
-          !this._blocked(px, pz, y, .4, 1.74, false)) cells.set(z * columns + x, new THREE.Vector3(px, y, pz));
-      }
-      grid = { step, minX, minZ, columns, rows, cells, edges: new Map() }; this.grids.set(roomId, grid);
+    const clear=(a,b,radius,known)=>this._walkClear(a,b,radius,known)&&(!interior?.nativeCity||this._nativeClear(interior,a,b));
+    if (clear(from, to, .30)) return [to.clone()];
+    let grid=this.grids.get(roomId);
+    if(!grid){
+      const room=this.rooms[roomId];
+      if(!room)return null;
+      grid=new RouteGrid(room,p=>{
+        p.y=this.hasTerrain?this._navigationY(p):this.groundY(p.x,p.z,room.center.y);
+        return Number.isFinite(p.y)&&(this.hasTerrain||Math.abs(p.y-room.center.y)<.4)&&
+          (!room.navigationFootprint||withinNativeFootprint(room.navigationFootprint,p))&&
+          (!interior?.nativeCity||this._nativeClear(interior,p,p))&&
+          !this._blocked(p.x,p.z,p.y,.4,1.74,false);
+      },clear);
+      this.grids.set(roomId,grid);
     }
-    const nearest = p => [...grid.cells].map(([id, position]) => ({ id, position, distance: planar(position, p) })).sort((a, b) => a.distance - b.distance).slice(0, 20).find(candidate => clear(p, candidate.position));
-    const start = nearest(from), end = nearest(to); if (!start || !end) return null;
-    const open = [start.id], previous = new Map(), cost = new Map([[start.id, 0]]), visited = new Set();
-    let found = false;
-    for (let count = 0; open.length && count < grid.cells.size; count++) {
-      open.sort((a, b) => cost.get(a) + planar(grid.cells.get(a), end.position) - cost.get(b) - planar(grid.cells.get(b), end.position));
-      const id = open.shift(); if (visited.has(id)) continue; visited.add(id);
-      if (id === end.id) { found = true; break; }
-      const x = id % grid.columns, z = Math.floor(id / grid.columns);
-      if (!grid.edges.has(id)) {
-        const edges = [];
-        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dz || x + dx < 0 || x + dx >= grid.columns || z + dz < 0 || z + dz >= grid.rows) continue;
-          const next = (z + dz) * grid.columns + x + dx;
-          if (grid.cells.has(next) && clear(grid.cells.get(id), grid.cells.get(next), .36)) edges.push(next);
-        }
-        grid.edges.set(id, edges);
-      }
-      for (const next of grid.edges.get(id)) {
-        const nextCost = cost.get(id) + planar(grid.cells.get(id), grid.cells.get(next));
-        if (nextCost >= (cost.get(next) ?? Infinity)) continue;
-        cost.set(next, nextCost); previous.set(next, id); open.push(next);
-      }
-    }
-    if (!found) return null;
-    const hops = [to.clone()];
-    for (let id = end.id; id !== start.id; id = previous.get(id)) { if (id === undefined) return null; hops.unshift(grid.cells.get(id)); }
-    hops.unshift(start.position);
-    const result = []; let cursor = from;
-    for (let first = 0; first < hops.length;) {
-      let last = hops.length - 1; while (last > first && !clear(cursor, hops[last])) last--;
-      cursor = hops[last]; append(result, cursor); first = last + 1;
-    }
-    return result;
+    return grid.path(from,to);
   }
   _stairLocation(stair, position) {
     let best = Infinity, result = null;

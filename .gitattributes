@@ -1,0 +1,6 @@
+# The original mobile WebAssembly build receipts cover byte-exact source files.
+scripts/native-metro/** text eol=lf
+scripts/native-port/** text eol=lf
+src/bay/** text eol=lf
+tests/bay-*.mjs text eol=lf
+public/assets/library/catalog.json text eol=lf

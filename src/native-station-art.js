@@ -126,14 +126,19 @@ export function buildNativeStationArt(world, raw, item) {
   if (raw.kind === 3) setReward(raw.item);
   if (raw.kind === 4 || raw.kind === 6) prize.visible = false;
 
+  const tape=world.mobileView?.belts(world,moving,belts);
+  let gatePose;
   function updateDoor(time) {
     const door = item.door, age = Math.max(0, time - (door.openedAt ?? (door.opened ? -Infinity : -100))), t = door.opened ? smooth(0, .9, age) : 0;
+    if (world.mobileView && t === gatePose) return;
+    gatePose=t;
     let cutoff = .88;
     moving.scale.copy(ONE); moving.quaternion.identity();
     if (belts.length) {
       const end = Math.max(.45, raw.apertureHalfWidth / 100 - .1), span = end * 2 / belts.length, spool = 1 - smooth(0, .56, t);
       belts.sort((a, b) => a.userData.sourceY - b.userData.sourceY);
       belts.forEach((belt, index) => { belt.scale.set(.015, .057, Math.max(.0005, span * spool)); belt.position.set(0, .85, -end + span * (index + spool * .5)); });
+      tape?.update();
       moving.position.set(0, -1.32 * smooth(.52, 1, t), 0); moving.visible = t < 1; cutoff = .83;
     } else if (raw.item === 'TrailGate') {
       moving.scale.set(1, 1 - .78 * t, 1 - .995 * t); moving.position.copy(nativePosition([0, 190 * t, (raw.trailFootHeights?.[2] || 0) * t])); moving.visible = t < 1; cutoff = .83;
@@ -181,7 +186,7 @@ export function buildNativeStationArt(world, raw, item) {
     } else if (raw.kind === 5) {
       const dispense = started > 0 && age < 1.25 ? Math.sin(Math.PI * age / 1.25) : 0;
       moving.position.copy(nativePosition([49 + 15 * dispense, -13, 73 - 9 * dispense]));
-      const powered = raw.item === 'Revive' || world.powered; caption(powered ? `${raw.price} PTS` : 'NO POWER'); for (const lamp of lightRecords) lamp.intensity = powered ? 11 : 1.5;
+      const powered = raw.item === 'Revive' || world.powered; caption(powered ? world.mobileView ? 'READY' : `${raw.price} PTS` : 'NO POWER'); for (const lamp of lightRecords) lamp.intensity = powered ? 11 : 1.5;
     } else if (raw.kind === 3) prize.position.copy(nativePosition([13 + (started > 0 && age < .45 ? 12 * Math.sin(Math.PI * age / .45) : 0), 0, 108]));
   }
   update(0, world._time || 0);
@@ -189,7 +194,7 @@ export function buildNativeStationArt(world, raw, item) {
   return {
     root, moving, prize, colliders, belts, update,
     dispose() {
-      if (disposed) return; disposed = true; root.removeFromParent(); reward?.userData.dispose?.();
+      if (disposed) return; disposed = true; root.removeFromParent(); reward?.userData.dispose?.();tape?.dispose();
       for (const collider of colliders) collider.enabled = false;
       if (gateRecord) gateRecord.collider.enabled = false;
       for (const owned of ownedGeometry) { world._geometries?.delete(owned); owned.dispose(); }

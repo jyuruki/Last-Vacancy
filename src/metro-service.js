@@ -30,7 +30,7 @@ function interior(t,u,v,r) {
 }
 
 export class MetroService {
-  constructor(world,scene,game,play=null) {
+  constructor(world,scene,game,play=null,Fleet=CoachFleet) {
     this.world=world; this.game=game; this.play=play;
     this.clock=game.time||0; this.rider=null;
     this.lines=world.metroPlan.lines.filter(l=>l.stops?.length>=2).map(l=>createLine(l,world.spawn));
@@ -38,7 +38,7 @@ export class MetroService {
       line, ordinal, id:line.id+'-'+ordinal, pose:sampleTrain(line,ordinal,this.clock),
       gangways:Array(RAIL.cars-1).fill(0), holds:Array(RAIL.cars-1).fill(-Infinity)
     })));
-    this.fleet=scene?new CoachFleet(scene,world.layout?.version):null;
+    this.fleet=scene?new Fleet(scene,world.layout?.version):null;
     this.boards=scene&&typeof document!=='undefined'?new MetroBoards(scene):null;
     this.baseMove=world.canMove; this.baseFloor=world.groundY;
     this.move=(x,z,y,r=.32,h=1.76)=>this.canMove(x,z,y,r,h)??this.baseMove.call(world,x,z,y,r,h);
@@ -88,7 +88,7 @@ export class MetroService {
     this.near=this.trains.filter(t=>t.distance<24 || t===this.attached);
     if (this.fleet) {
       const visible=this.trains.filter(t=>t.distance<170).sort((a,b)=>a.distance-b.distance);
-      this.fleet.render(visible.slice(0,6));
+      this.fleet.render(visible.slice(0,6),p,this.attached);
     }
     this.boards?.update(this.lines,p,clock);
   }
