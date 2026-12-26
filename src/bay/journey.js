@@ -93,7 +93,7 @@ export class Travel{
       const dot=(d.x-cam.position.x)*Math.sin(g.p.yaw)-(d.z-cam.position.z)*Math.cos(g.p.yaw);
       if(dot<-.25&&len>1.45)continue;
       const t=d.target;
-      const size=r.getDrawingBufferSize(new T.Vector2());
+      const size=new T.Vector2(g.viewWidth,g.viewHeight);
       d.sill.material.uniforms.size.value.copy(size);
       const scale=g.opt.power?.39:len>5?.45:.73;
       t.setSize(Math.max(96,Math.floor(size.x*scale)),Math.max(60,Math.floor(size.y*scale)));
