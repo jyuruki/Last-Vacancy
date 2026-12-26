@@ -23,7 +23,7 @@ export function installMenus(g){
     if(g.world.menu)g.world.menu(p);
     if(!g.activity?.noRescue)p.body.append(line('Unstick','Return to a safe spot in this area',()=>g.rescue()));
     if(!g.net?.active&&g.world.id==='town')p.body.append(line('Original Last Vacancy','Browser edition and WebXR · Separate collection',()=>{g.save();location.href='?classic';}));
-    if(g.opt.stats)p.footer.append(bodyText(g.stats.fps+' fps · '+g.stats.calls+' draws · '+g.stats.triangles+' triangles · '+g.ui.bay.width+' × '+g.ui.bay.height));
+    if(g.opt.stats)p.footer.append(bodyText(g.stats.fps+' fps · '+g.stats.calls+' draws · '+g.stats.triangles+' triangles · '+g.viewWidth+' × '+g.viewHeight));
   };
   g.settings=(tab=0)=>{
     const p=g.open('Settings',{back:g.menu,pause:true}),o=g.opt;

@@ -20,6 +20,7 @@ export class Bay{
     this.store=store;this.s=store.data;this.opt=store.settings;this.lab=lab;
     this.ui=new Interface(this);this.sound=new AudioBay(this);this.input=new Input(this,this.ui.hud);this.ui.touchMode(this.input.touch);
     this.renderer=new T.WebGLRenderer({canvas:this.ui.bay,alpha:false,antialias:!this.opt.power,powerPreference:'high-performance',preserveDrawingBuffer:false});
+    this.fixedSurface=/AppleWebKit/i.test(navigator.userAgent)&&(!/(Chrome|Chromium|Edg)\//.test(navigator.userAgent)||/iP(hone|ad|od)/.test(navigator.userAgent));
     const r=this.renderer;r.outputColorSpace=T.SRGBColorSpace;r.setPixelRatio(1);r.shadowMap.type=T.PCFShadowMap;
     r.shadowMap.enabled=!this.opt.power&&this.opt.render!=='low';r.shadowMap.autoUpdate=false;r.shadowMap.needsUpdate=true;
     this.camera=new T.PerspectiveCamera(FOV,1,.032,480);this.camera.rotation.order='YXZ';
@@ -61,7 +62,26 @@ export class Bay{
     const pixels=this.opt.power?420000:this.opt.render==='high'?2140000:1280000;
     const ratio=Math.min(scale,Math.sqrt(pixels/(width*height)));
     const pxW=Math.floor(width*ratio),pxH=Math.floor(height*ratio);
-    if(this.ui.bay.width!==pxW||this.ui.bay.height!==pxH)this.renderer.setSize(pxW,pxH,false);
+    const canvas=this.ui.bay;
+    if(this.fixedSurface){
+      // Some WebKit compositors lose a live WebGL layer on a backing-store
+      // resize even while readPixels keeps returning a correct image. Size
+      // it once, then scale the bottom-left viewport inside the clipped app.
+      if(!this.surfaceReady){
+        const long=Math.max(width,height),short=Math.min(width,height);
+        const dpr=Math.min(1.65,devicePixelRatio,Math.sqrt(1280000/(long*short)));
+        this.renderer.setSize(Math.ceil(long*dpr),Math.ceil(short*dpr),false);
+        this.surfaceReady=true;canvas.style.top='auto';canvas.style.right='auto';
+      }
+      this.viewWidth=Math.max(1,Math.min(pxW,canvas.width));
+      this.viewHeight=Math.max(1,Math.min(pxH,canvas.height));
+      this.renderer.setViewport(0,0,this.viewWidth,this.viewHeight);
+      canvas.style.width=width*canvas.width/this.viewWidth+'px';
+      canvas.style.height=height*canvas.height/this.viewHeight+'px';
+    }else{
+      if(canvas.width!==pxW||canvas.height!==pxH)this.renderer.setSize(pxW,pxH,false);
+      this.viewWidth=pxW;this.viewHeight=pxH;
+    }
     this.renderer.shadowMap.enabled=!this.opt.power&&this.opt.render!=='low'&&this.autoScale>.74;
     this.renderer.shadowMap.needsUpdate=true;this.ui.apply();this.panel?.resize?.();
   }
