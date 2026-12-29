@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DUELISTS, DUEL_ATTACKS, castTime } from './boss-duels.js';
 import { authoredHitRig, authoredRayHit } from './authored-hit-regions.js';
+import { flightPose } from './flight-pose.js';
 import { tickDuel } from './duel-director.js';
 import { poseDuel, restoreDuelPose } from './duel-pose.js';
 import { orientWidow } from './duel-travel.js';
@@ -237,7 +238,7 @@ export class EnemyDirector {
     group.position.copy(p);
     const maxHealth = type === 'boss' ? Math.min(5200, 560 + wave * 68) : waveHealth(wave);
     const enemy = {
-      id: ++this.serial, type, position: p, group, rig, scale, nativeScale, hitFit, roofLimit: scale, nextRoofCheck: 0,
+      id: ++this.serial, type, position: p, group, rig, residentId, scale, nativeScale, hitFit, roofLimit: scale, nextRoofCheck: 0,
       name: type === 'boss' ? DUELISTS[species-1][0] : type === 'stalker' ? 'Stalker' : type === 'carrier' ? 'Carrier' : 'Resident', species,
       health: type === 'boss' && options.enraged ? maxHealth * .5 : maxHealth, maxHealth, alive: true, wave, ordinal, style, traits, mutations: [...traits],
       radius: options.practice && type === 'boss' ? .8 : .28, gait: gaitFor(wave, ordinal),
@@ -297,13 +298,14 @@ export class EnemyDirector {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (!e.alive) {
+        if(e.launchVelocity){this._tickLaunched(e,dt);e.group.position.copy(e.position);}
         this._animateCorpse(e);
         if (this.time - e.died > 6.5) this._removeEnemy(i);
         continue;
       }
       this._tickStatus(e);
       if (!e.alive) continue;
-      if (this.time >= e.nextMemory) {
+      if (!e.launchVelocity && !e.zipRide && this.time >= e.nextMemory) {
         e.past.push({ time: this.time, position: e.position.clone() });
         if (e.past.length > 13) e.past.shift();
         e.nextMemory = this.time + .4;
@@ -362,7 +364,7 @@ export class EnemyDirector {
     const before = e.health;
     const instant=ctx.instaKill&&(!this.crewDuel||e.type!=='boss'&&!e.hunt);
     e.health = instant ? 0 : Math.max(0, e.health - damage);
-    if (headshot && !knife && e.type !== 'boss') {
+    if (headshot && !knife && e.type !== 'boss' && !e.hunt) {
       e.headTrauma += raw;
       if (e.headTrauma >= 44 * (1 + Math.min(1.65, .065 * Math.max(0, e.wave - 1)))) e.health = 0;
     }
@@ -370,6 +372,7 @@ export class EnemyDirector {
     e.lastContext = ctx;
     e.hitAt = now;
     e.hitSide *= -1;
+    const injury = this.limbs?.strike(this, e, ctx, before - e.health);
     if (e.traits.has('Berserker') || (e.traits.has('Adrenal') && e.health < e.maxHealth * .4)) e.boostUntil = now + 1.8;
     if (e.attackAge >= 0 && e.attackAge < CONTACT[e.attackPattern] * .32 && now >= e.nextHurtInterrupt) {
       e.attackAge = -1;
@@ -381,7 +384,9 @@ export class EnemyDirector {
     const killed = e.health <= 0;
     if (killed) this._kill(e, ctx);
     else if ((ctx.tier || 0) > 0 && ctx.element !== 'Stock' && !(ctx.chainDepth > 0)) this._applyElement(e, raw, ctx);
-    return { hit: true, killed: !e.alive, damage: before - e.health, health: e.health, enemy: e };
+    const result = { hit: true, killed: !e.alive, damage: before - e.health, health: e.health, enemy: e };
+    if (injury && e.alive) result.injury = injury;
+    return result;
   }
 
   /** Sorted geometric hits, capped at the first opaque world surface. */
@@ -444,26 +449,49 @@ export class EnemyDirector {
 
   launch(enemy, velocity) {
     if (!enemy?.alive || enemy.zipRide?.riding) return false;
-    const priorY = enemy.launchVelocity?.y || 0;
-    enemy.launchVelocity = vec(velocity); enemy.launchVelocity.y += priorY;
-    enemy.attackAge = -1; enemy.path = []; enemy.nextPlan = 0;
+    if(!enemy.launchVelocity){
+      enemy.launchOrigin=enemy.position.clone();
+      enemy.launchAge=enemy.launchBlocked=0;
+    }
+    const priorY=enemy.launchVelocity?.y||0;
+    enemy.launchVelocity=vec(velocity);
+    if(priorY>0)enemy.launchVelocity.y=Math.max(enemy.launchVelocity.y,priorY);
+    enemy.attackAge=-1;enemy.path=[];enemy.nextPlan=0;
     return true;
   }
 
   _tickLaunched(e, dt) {
-    const velocity = e.launchVelocity, before = e.position.clone();
-    velocity.y -= 9.8 * dt;
-    const steps = Math.max(1, Math.ceil(Math.hypot(velocity.x, velocity.z) * dt / .14));
-    for (let i = 0; i < steps; i++) {
-      const x = e.position.x + velocity.x * dt / steps, z = e.position.z + velocity.z * dt / steps;
-      if (this._insidePatrol(e,x,z)&&(this.world.canMove?.(x, z, e.position.y, e.radius) ?? true)) { e.position.x = x; e.position.z = z; }
-      else { velocity.x = velocity.z = 0; break; }
+    const v=e.launchVelocity,p=e.position,before=p.clone(),w=this.world;
+    e.launchAge+=dt;
+    v.y-=9.8*dt;
+    const steps=Math.max(1,Math.ceil(v.length()*dt/.14)),step=dt/steps;
+    for(let i=0;i<steps;i++){
+      const x=p.x+v.x*step,z=p.z+v.z*step;
+      if(this._insidePatrol(e,x,z)&&(w.canMove?.(x,z,p.y,e.radius)??true)){
+        p.x=x;p.z=z;
+      }else v.x=v.z=0;
+      const floor=w.groundY?.(p.x,p.z,p.y),y=p.y+v.y*step;
+      if(v.y<=0&&Number.isFinite(floor)&&y<=floor&&(w.canMove?.(p.x,p.z,floor,e.radius)??true)){
+        p.y=floor;e.launchVelocity=null;e.launchOrigin=null;e.nextPlan=0;break;
+      }
+      if(w.canMove?.(p.x,p.z,y,e.radius)??true){p.y=y;e.launchBlocked=0;}
+      else if(v.y>0)v.y=0;
+      else e.launchBlocked+=step;
     }
-    const floor = this.world.groundY?.(e.position.x, e.position.z, e.position.y), y = e.position.y + velocity.y * dt;
-    if (velocity.y <= 0 && Number.isFinite(floor) && y <= floor) { e.position.y = floor; e.launchVelocity = null; e.nextPlan = 0; }
-    else if (this.world.canMove?.(e.position.x, e.position.z, y, e.radius) ?? true) e.position.y = y;
-    else velocity.y = Math.min(0, velocity.y);
-    e.velocity.copy(e.position).sub(before).divideScalar(Math.max(.001, dt));
+    // A void or a gate closing around the feet must never leave one flying
+    // resident outside the pursuit system and lock the crew out of a clear.
+    if(e.launchVelocity&&(e.launchAge>4||e.launchBlocked>.21||p.y<(w.bounds?.min?.y??e.launchOrigin.y-40)-2)){
+      let back=e.launchOrigin;
+      if(!this._valid(back,e.radius)){
+        for(let i=e.past.length-1;i>=0;i--){
+          const q=e.past[i].position;
+          if(this._valid(q,e.radius)&&this._insidePatrol(e,q.x,q.z)){back=q;break;}
+        }
+      }
+      p.copy(back);e.launchVelocity=null;e.launchOrigin=null;e.nextPlan=0;
+      e.velocity.set(0,0,0);return;
+    }
+    e.velocity.copy(p).sub(before).divideScalar(Math.max(.001,dt));
   }
 
   rewind(enemy, seconds = 3) {
@@ -483,9 +511,12 @@ export class EnemyDirector {
     return true;
   }
 
-  convert(enemy, seconds = 6) {
+  convert(enemy, seconds = 6, owner = {}) {
     if (!enemy?.alive || enemy.type === 'boss') return false;
     enemy.convertedUntil = this.time + THREE.MathUtils.clamp(seconds, 1, 10);
+    this.paintStatus(enemy);
+    enemy.allyContext={attacker:owner.attacker,weaponId:owner.weaponId||'Hijacker'};
+    enemy.allyTargetId=null;enemy.unreachable=null;enemy.allyNextAttack=0;
     enemy.attackAge = -1;
     enemy.nextPlan = 0;
     this._burst(enemy.position.clone().add(new THREE.Vector3(0, 1, 0)), 0x7de8fa, .65);
@@ -700,21 +731,23 @@ export class EnemyDirector {
     if(this.time < e.stunUntil) return;
     if(e.practice&&e.type==='boss'&&!e.castCount&&this.time-e.born<1.3)return;
     if (this.time < e.convertedUntil) { this._tickAlly(e, dt); return; }
-    if (e.allyTargetId !== null) { e.allyTargetId = null; e.nextPlan = 0; e.attackAge = -1; }
+    if (e.allyContext || e.allyTargetId !== null) {
+      e.allyContext = null; e.allyTargetId = null; e.nextPlan = 0; e.attackAge = -1;
+    }
     const bounds=e.patrolBounds,p=player.position;
     if(bounds&&(p.x<=bounds.min.x||p.x>=bounds.max.x||p.z<=bounds.min.z||p.z>=bounds.max.z)){
       this._tickPatrol(e,dt,previousSpeed,player.chaseScale??1);return;
     }
     if (e.type === 'boss' && this._tickBoss(e, dt, player)) return;
-    const mirror = this._followMirror(e, player);
+    const mirror = e.hunt ? null : this._followMirror(e, player);
     if (mirror?.delivered) return;
     const lure = !e.practice && e.type !== 'boss' && e.type !== 'stalker' && this.world.phoneLure?.until > this.time ? this.world.phoneLure : null;
     if (e.phoneLure !== lure) { e.phoneLure = lure; e.nextPlan = 0; }
     if (lure && e.attackAge < 0 && e.position.distanceToSquared(lure.position) < 1.12 ** 2) return;
-    const landing = player.transit?.kind === 'zipline' && player.transit.riding ? player.transit.route[player.transit.route.length - 1] : player.position;
+    const landing = e.huntHome || (player.transit?.kind === 'zipline' && player.transit.riding ? player.transit.route[player.transit.route.length - 1] : player.position);
     const cable = this._ziplineGoal(e, mirror?.goal || lure?.position || landing);
     if (cable?.riding) return;
-    const distanceSq = dist2(e.position, player.position);
+    const distanceSq = e.huntHome ? Infinity : dist2(e.position, player.position);
     const standoff=this.crewDuel&&e.type==='boss'?THREE.MathUtils.clamp(.87*e.scale,.91,1.8):.68;
     const startMelee=standoff+.42;
     if (e.attackAge >= 0) {
@@ -734,6 +767,7 @@ export class EnemyDirector {
     }
     if (distanceSq < startMelee ** 2 && Math.abs(e.position.y - player.position.y) < .7 && this.time >= e.nextAttack && this._lineClear(e.position, player.position, .05)) {
       e.attackPattern = (e.attackCount++ + e.style) % 3;
+      if (e.injury) this.limbs?.attack(e);
       e.attackAge = 0;
       e.strikeDone = false;
       e.strikeYaw = Math.atan2(player.position.x - e.position.x, player.position.z - e.position.z);
@@ -928,6 +962,11 @@ export class EnemyDirector {
       this.damage(e, e.burnDamage * (e.traits.has('Resilient') ? .78 : 1), { ...e.burnContext, element: 'Stock', chainDepth: 1, headshot: false, kind: 'burn' });
     }
     if (this.time >= e.burnUntil) e.burnDamage = 0;
+    this.paintStatus(e);
+  }
+
+  // Guests can paint a replicated effect without ticking burns or healing.
+  paintStatus(e) {
     const status = this.time < e.convertedUntil ? 'ally' : this.time < e.frozenUntil ? 'ice' : this.time < e.burnUntil ? 'fire' : this.time < e.chillUntil ? 'chill' : this.time < e.boostUntil ? 'rage' : '';
     if (status !== e.statusArt) {
       e.statusArt = status;
@@ -987,7 +1026,7 @@ export class EnemyDirector {
     if (!e.alive) return;
     e.alive = false; e.health = 0; e.died = this.time; e.attackAge = -1;
     e.velocity.set(0, 0, 0);
-    e.zipRide?.dispose(); e.zipRide = null; e.launchVelocity = null;
+    e.zipRide?.dispose(); e.zipRide = null;
     if (e.bossAction?.marker) this._destroyMarker(e.bossAction.marker);
     e.bossAction = null;
     if (ctx.credited !== false) this.kills++;
@@ -1024,24 +1063,66 @@ export class EnemyDirector {
     this.killsUntilDrop = 15 + Math.floor(this.random() * 13);
   }
 
-  _tickAlly(e, dt) {
-    const target = this.enemies.filter(n => n !== e && n.alive && this.time >= n.convertedUntil).sort((a, b) => dist2(a.position, e.position) - dist2(b.position, e.position))[0];
-    if (!target || e.position.distanceTo(target.position) > 10) return;
-    if (e.allyTargetId !== target.id) { e.allyTargetId = target.id; e.nextPlan = 0; }
-    const d = vec(target.position).sub(e.position).setY(0), distance = d.length();
-    if (distance < 1.35 && this._lineClear(e.position, target.position, .05)) {
-      if (this.time >= e.allyNextAttack) { e.allyNextAttack = this.time + .72; e.attackAge = 0; this.damage(target, 55 + e.wave * 2, { weaponId: 'Hijacker', chainDepth: 1 }); this._arc(e, target); }
-    } else {
-      if (this.time >= e.nextPlan) {
-        e.path = this._lineClear(e.position, target.position, e.radius) ? [target.position.clone()] : this.world.path?.(e.position, target.position) || [];
-        e.pathIndex = 0;
-        e.nextPlan = this.time + .5;
-      }
-      let goal = e.path[e.pathIndex];
-      while (goal && e.position.distanceTo(goal) < (e.path===e.localDetour ? .14 : .4) && e.pathIndex < e.path.length - 1) goal = e.path[++e.pathIndex];
-      if (goal) { const before = e.position.clone(), move = vec(goal).sub(e.position).setY(0).normalize(); this._move(e, move.x * e.speed * (this.player?.chaseScale??1) * dt, move.z * e.speed * (this.player?.chaseScale??1) * dt, dt); e.velocity.copy(e.position).sub(before).divideScalar(Math.max(dt, .001)); e.group.rotation.y = angleLerp(e.group.rotation.y, Math.atan2(move.x, move.z), dt * 8); e.walked += e.velocity.length() * dt; }
+  _allyTarget(e) {
+    // Do not retarget in the middle of a planted swing. Outside the swing,
+    // prefer a resident on this floor and avoid the last unreachable goal.
+    const now=this.time;
+    let best=null, score=Infinity;
+    for(const n of this.enemies){
+      if(n===e||!n.alive||n.convertedUntil>now||n.wakeUntil>now||n.entering||n.zipRide)continue;
+      if(e.attackAge>=0&&e.allyTargetId!==n.id)continue;
+      const d=n.position.distanceToSquared(e.position);
+      if(d>100)continue;
+      const delta=Math.abs(n.position.y-e.position.y);
+      const cost=d+(delta>1.25?100:0)+(n.id===e.unreachable&&now<e.retryAt?220:0)-(n.id===e.allyTargetId?.72:0);
+      if(cost<score){best=n;score=cost;}
     }
-    if (e.attackAge >= 0) { e.attackAge += dt; if (e.attackAge > .6) e.attackAge = -1; }
+    return best;
+  }
+
+  _tickAlly(e, dt) {
+    const target=this._allyTarget(e);
+    if(!target){e.attackAge=-1;e.allyTargetId=null;return;}
+    if(e.allyTargetId!==target.id){e.allyTargetId=target.id;e.nextPlan=0;}
+    const a=e.position,b=target.position;
+    const near=Math.abs(a.y-b.y)<.8;
+    const d=dist2(a,b);
+    if(e.attackAge>=0){
+      e.attackAge+=dt;
+      if(!e.strikeDone&&e.attackAge>=CONTACT[e.attackPattern]){
+        e.strikeDone=true;
+        const forward=(b.x-a.x)*Math.sin(e.strikeYaw)+(b.z-a.z)*Math.cos(e.strikeYaw);
+        if(near&&d<1.56**2&&forward>=Math.sqrt(d)*.3&&this._lineClear(a,b,.05)){
+          this.damage(target,55+e.wave*2,{...e.allyContext,chainDepth:1});
+          this._arc(e,target);
+          this.callbacks.onEvent({type:'ally-hit',enemy:e,target,position:a.clone(),sound:'slap',volume:.43,pitch:.87});
+        }
+      }
+      if(e.attackAge>=ATTACK_LENGTH[e.attackPattern]){e.attackAge=-1;e.nextPlan=0;}
+      return;
+    }
+    if(near&&d<1.31**2&&this._lineClear(a,b,.05)){
+      if(this.time<e.allyNextAttack)return;
+      e.attackPattern=0;e.attackCount++;
+      if(e.injury)this.limbs?.attack(e);
+      e.attackAge=0;e.strikeDone=false;e.allyNextAttack=this.time+.91;
+      e.group.rotation.y=e.strikeYaw=Math.atan2(b.x-a.x,b.z-a.z);
+      return;
+    }
+    if(this.time>=e.nextPlan){
+      e.path=this._lineClear(a,b,e.radius)?[b.clone()]:this.world.path?.(a,b)||[];
+      e.pathIndex=0;e.nextPlan=this.time+.47;
+      if(!e.path.length){e.unreachable=target.id;e.retryAt=this.time+1.47;return;}
+    }
+    let goal=e.path[e.pathIndex];
+    while(goal&&a.distanceTo(goal)<(e.path===e.localDetour?.14:.4)&&e.pathIndex<e.path.length-1)goal=e.path[++e.pathIndex];
+    if(!goal)return;
+    const before=a.clone(),move=vec(goal).sub(a).setY(0).normalize();
+    const step=e.speed*(this.player?.chaseScale??1)*dt;
+    this._move(e,move.x*step,move.z*step,dt);
+    e.velocity.copy(e.position).sub(before).divideScalar(Math.max(dt,.001));
+    e.group.rotation.y=angleLerp(e.group.rotation.y,Math.atan2(move.x,move.z),dt*8);
+    e.walked+=e.velocity.length()*dt;
   }
 
   _bossSpecies(species) {
@@ -1150,6 +1231,8 @@ export class EnemyDirector {
     e.group.rotation.z = moving * Math.sin(stride) * .012;
     if (this.time < e.frozenUntil) { if (limbs.leftArm) limbs.leftArm.rotation.x = -.7; if (limbs.rightArm) limbs.rightArm.rotation.x = -.5; }
     e.rig.animateCreature?.(creatureFrame);
+    if(e.launchVelocity||e.airPose||Number.isFinite(e.remoteRise))flightPose(e,dt);
+    if (e.injury) this.limbs?.pose(e, moving, stride, slash);
     if(e.bossAction){
       const elapsed=castTime(e.bossAction,now);
       poseDuel(e,elapsed);

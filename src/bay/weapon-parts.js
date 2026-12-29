@@ -86,15 +86,23 @@ export function rigWeapon(gun,id,optics='Iron'){
   return {kind,action,magazine,grip,pivot,slideRest:action?.position.clone(),magRest:magazine?.position.clone()};
 }
 
+// Distance down from each model's top to the receiver under the optic.
+// On some originals the tallest point is a coil well ahead of the saddle.
+const saddle={
+  Carbine:.038,SMG:.023,Magnum:.016,Coach:.017,Plasma:.036,Relay:.029,
+  Singularity:.072,Rewind:.021,Hijacker:.043,Harvester:.022,Fracture:.059,
+  RealityFracture:.045,GravityBreaker:.031,Railstorm:.058,PatientZero:.044
+};
+export const railDepth=id=>saddle[id]||.015;
 // The original optic frame sits above the highest point of the weapon.
 // Fit the saddle to the rail underneath it without altering the VR model.
-export function opticMount(gun,id,sight,detailed){
-  if(sight==='Iron'||id==='Marksman'&&detailed&&sight==='Magnified')return null;
+export function opticMount(gun,id,sight){
+  if(sight==='Iron'||id==='Marksman'&&sight==='Magnified')return null;
   const optic=gun.userData.optic;
   const x=id==='Pistol'?-.04:-.1,rail=optic.userData.rail;
   const high=rail+.002;
   const base=group(gun);
-  const drop=detailed?({Carbine:.046,SMG:.028,Pistol:.012,MachinePistol:.018,Magnum:.023,Marksman:.014})[id]||.056:.038;
+  const drop=railDepth(id);
   const dark='#242933',black='#121820',steel='#576270';
   box(base,0,high-drop/2,x,.031,drop,.044,dark);
   box(base,0,high-.004,x,.049,.009,.047,steel);

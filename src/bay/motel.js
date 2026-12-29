@@ -1,24 +1,33 @@
 import * as T from 'three';
+import {seatTarget} from './seating.js';
 import {Space} from './space.js';
-import {group,box,cyl,rod,ring,label,soft,glass,lit,glow,bake,dispose,blob,paint} from './kit.js';
-import {cream,ink,brass,wood,oak,rug,table,crate,computer,lamp,seat,shelf,plant} from './props.js';
-import {arms,showParts,canBuy} from './economy.js';
+import {group,box,cyl,rod,label,soft,lit,dispose,blob} from './kit.js';
+import {cream,ink,brass,wood,oak,rug,table,crate,computer,lamp,seat,plant} from './props.js';
+import {gunWall} from './armory-hooks.js';
+import {packingDesk} from './packing-desk.js';
+import {showParts} from './economy.js';
+import {plateBoard} from './plate-board.js';
+import {officeBack} from './plate-round.js';
 import {gunArt,rangeArt} from './arsenal.js';
 import {poseGear,showGear} from './crew-weapons.js';
-import {clamp,rng,dist,range,esc,money,clone,hash,id} from './math.js';
-import {el,button,title,bodyText,row,line,tabs,action,slider,icon} from './interface.js';
-import {destinations,venueInfo,freshPlan,lockReason,reserveTrip,settleTrip} from './survival-data.js';
+import {rng,esc,money,clone,id} from './math.js';
+import {el,button,bodyText,row,line,tabs,slider} from './interface.js';
+import {destinations,venueInfo,freshPlan,lockReason,settleTrip} from './survival-data.js';
 import {success,fail} from './net.js';
-import {ticketKey,tripResult,verifiesTrip} from './settlement.js';
+import {knownPlan} from './field-data.js';
+import {ticketKey,tripResult,verifiesTrip,coversProgress} from './settlement.js';
+import {paintFor,displayGun} from './career.js';
+import {viewReport} from './field-journal.js';
+import {installGalleryRange} from './quarantine.js';
+import {officeShell,rangeRooms} from './quarantine-room.js';
 
-const H=Math.PI/2,red='#a33637',wine='#672e35',tile='#28414a',ivory='#ffe2ad',oak2='#875741';
+const H=Math.PI/2,red='#a33637',wine='#672e35',tile='#28414a',ivory='#ffe2ad';
 const warming='Checking the route…';
 const planKey=p=>p.venue+'/'+p.seed+'/'+Number(p.chaos);
-const nextFrame=()=>new Promise(ok=>requestAnimationFrame(ok));
 
 function motel(g){
   const desk=g.motel,w=new Space(g,'motel'),a=w.fixed;
-  w.bounds=[-7.13,12.89,-7.68,7.54];w.spawn={x:0,y:0,z:6.321,yaw:0,pitch:-.084};
+  w.bounds=[-10.12,12.89,-22.61,7.54];w.spawn={x:0,y:0,z:6.321,yaw:0,pitch:-.084};
   w.lights.hemi.intensity=1.542;w.lights.sun.intensity=1.18;
   const wall='#3b5151';
   for(let i=-7;i<=12;i++)for(let j=-7;j<=6;j++)box(a,i+.5,-.08,j+.5,.998,.16,.998,(i+j)%2?'#895a48':'#714536');
@@ -27,14 +36,8 @@ function motel(g){
     box(a,i*3+.3,3.489,0,.17,.221,13.94,wood);
     box(a,i*3+.3,3.36,.61,.086,.047,7.467,lit('#ffe4ba'));
   }
-  for(const s of [-1,1]){
-    for(const [x,d] of [[-4.101,6.034],[7.156,12.121]]){
-      w.block(x,1.85,s*6.99,d,3.7,.289,wall);
-      for(const y of [.132,.988,3.38])box(a,x,y,s*6.816,d,y>1?.156:.106,.124,oak2);
-      box(a,x,.552,s*6.832,d,.799,.098,wine);
-    }
-    box(a,0,3.134,s*6.987,2.22,1.11,.283,wall);
-  }
+  officeShell(g,w,wall);
+  rangeRooms(g,w);
   w.block(-7.035,1.8,0,.252,3.6,14.14,wall);
   w.block(12.772,1.8,0,.258,3.6,14.14,wall);
   for(const s of [-1,1]){
@@ -90,24 +93,21 @@ function motel(g){
     }
     w.focus(key,x,1.195,z+.41,i?'Optics shelf':'Tuning bench',i?()=>g.supply(true,2):()=>g.tune(),{r:2.542,size:.664});
   }
-  const crates=group(a,-2.806,0,5.758);
-  for(let i=0;i<6;i++)crate(crates,(i%3-1)*.885,Math.floor(i/3)*.606,0,1.27);
-  w.solid(-2.806,.706,5.758,2.684,1.381,.815);
-  label(a,'LOADOUTS',-2.807,1.934,6.768,2.365,.346,ivory,wine,Math.PI);
-  w.focus('packed',-2.806,1.096,5.319,'Pack a loadout',()=>g.loadout(),{r:2.754,size:1.103});
+  packingDesk(g,w);
   for(const x of [2.482,3.528]){
-    seat(a,x,5.967,Math.PI,'chair',wine);w.solid(x,.484,5.967,.853,1.02,.737);
-    w.focus('wait'+x,x,.838,5.699,'Sit',()=>g.sit('wait'+x,x,0,5.951,0),{r:1.925});
+    seat(a,x,5.967,Math.PI,'chair',wine);w.solid(x,.484,5.967,.853,1.02,.737,{owner:'wait'+x});
+    seatTarget(g,w,'wait'+x,x,.838,5.699,'Sit',[x,0,5.951,0],{r:1.925});
   }
   plant(a,4.579,0,5.942,1.51);w.solid(4.579,.486,5.942,.69,1.12,.71);
   // Adjustable steel wall hooks display the actual equipped state.
-  rangeArt(w,group(a,9.051,0,0,-H),9.051,0,H,'motel');
+  const rangeWall=group(a,officeBack,0,0,-H);
+  rangeArt(w,rangeWall,officeBack,0,H,'motel');plateBoard(w,rangeWall);
   label(a,'PRACTICE',5.376,3.165,0,3.174,.481,ivory,wine,-H);
-  w.focus('practiceWall',6.45,1.164,0,'Practice range',()=>g.pickRange(),{r:3.05,size:1.484});
+  w.focus('practiceWall',6.45,1.164,0,'Practice range',()=>g.pickRange(),{r:3.05,size:1.484,sub:()=>g.plateNotice('motel')});
   gunWall(g,w);
   rug(a,0,3.828,2.105,4.668,red);rug(a,0,-3.582,2.111,5.657,wine);
   for(let j=0;j<3;j++)for(const t of [-1,1])box(a,t*.121,.041,-1.548-j*1.286,.318,.018,.054,'#f8cf87',t*-.47);
-  const back=w.door('motelExit',0,0,6.816,Math.PI,{width:2.146,height:2.596,portal:'foyer',exit:{x:-3.04,y:0,z:-3.382,dir:Math.PI},name:'Back to Foyer',badge:'Foyer',color:red});
+  w.door('motelExit',0,0,6.816,Math.PI,{width:2.146,height:2.596,portal:'foyer',exit:{x:-3.04,y:0,z:-3.44,dir:Math.PI},name:'Back to Foyer',badge:'Foyer',color:red});
   const gate=w.gate=w.door('departure',0,0,-6.838,0,{width:2.146,height:2.596,portal:'survival',exit:{x:0,y:0,z:0,dir:0},
     name:'Open the back door',color:wine,badge:'Depart',trim:brass,auto:8,
     locked:()=>!desk.ready||desk.blocked(),before:()=>{
@@ -123,50 +123,6 @@ function motel(g){
   }
   return w.finish();
 }
-function gunWall(g,w){
-  const a=group(w.fixed,-6.872,0,0,H),hooks=[];
-  box(a,0,1.719,0,11.375,2.734,.078,'#26343c');
-  for(let i=0;i<33;i++)box(a,0,.43+i*.078,.048,11.334,.029,.037,'#35464b');
-  for(let i=0;i<9;i++)box(a,(i-4)*1.393,1.584,.069,.044,2.489,.028,oak);
-  label(a,'ARMORY',0,2.938,.069,3.094,.37,ivory);
-  for(const [i,item] of arms.entries()){
-    const x=((i%8)-3.5)*1.393,y=2.252-Math.floor(i/8)*.703;
-    for(const s of [-1,1])box(a,x+s*.107,y-.016,.123,.031,.143,.152,brass);
-    const gun=gunArt(item.sku);
-    const slot=group(w.dynamic,-6.647,y,-x,H);slot.add(gun);gun.rotation.y=H;gun.position.x=gun.userData.barrel*.315;
-    hooks.push({slot,gun,item});
-    label(a,item.name,x,y-.277,.077,1.195,.133,'#f5d59f');
-    const owned=()=>g.s.guns.includes(item.sku);
-    w.focus('gun'+item.sku,-6.612,y,-x,()=>item.name,()=>{
-      if(!owned())g.inspectWeapon(item);
-      else if(g.s.loadout.includes(item.sku))g.loadout(g.s.loadout.indexOf(item.sku));
-      else{
-        const p=g.open(item.name,{label:'Owned'});
-        for(let j=0;j<2;j++)p.body.append(line('Slot '+(j+1),g.gunName(g.s.loadout[j])||'Empty',()=>{
-          g.s.loadout[j]=item.sku;g.save();g.close();g.sound.play('drawer');g.tell(item.name+' equipped');
-        },'Equip'));
-        p.footer.append(button('Inspect',()=>g.inspectWeapon(item)));
-      }
-    },{r:2.477,size:.279,sub:()=>owned()?(g.s.loadout.includes(item.sku)?'Equipped':'Equip'):canBuy(g.s,item,[],true)||money(item.price)});
-  }
-  let last='';
-  w.update.push(()=>{
-    const s=g.s,key=s.cash+'/'+s.xp+'/'+s.guns.length+'/'+s.loadout.join('/')+'/'+s.parts.core;
-    if(key===last)return;last=key;
-    for(const h of hooks){
-      const k=h.item.sku,owned=s.guns.includes(k);
-      h.slot.visible=!s.loadout.includes(k);
-      const why=canBuy(s,h.item,[],true);
-      h.gun.traverse(n=>{
-        if(!n.isMesh)return;
-        n.userData.original??=n.material;
-        n.material=owned?n.userData.original:glass(why?'#ff6655':'#6ddcfe');
-      });
-    }
-  });
-  w.solid(-6.791,1.392,0,.413,2.77,11.414,{noSight:true});
-}
-
 class Office{
   constructor(g){
     this.g=g;this.ready=false;this.preparing=null;this.room='';this.status=warming;this.error='';this.queued=new Map();
@@ -181,9 +137,10 @@ class Office{
     if(this.trip&&!this.trip.done)return;
     if(!remote){
       if(g.net.guest)return g.tell('The host is choosing our route');
-      if(this.queued.size)return g.tell('Bring the group back to the office first');
+      if(this.queued.size||g.net.host&&g.net.people('survival').length)return g.tell('Bring the group back to the office first');
       const reason=lockReason(g.s,plan.venue,plan.chaos);if(reason)return g.tell(reason);
     }
+    if(g.activity?.id==='entry')g.activity.back();
     this.unload();this.plan=plan;this.session=session;
     if(this.visited())this.prepare();
     if(!remote)g.net.setup();
@@ -286,11 +243,22 @@ class Office{
       this.unload();this.releaseAt=0;
     }
   }
+  stage(t,final=false){
+    const g=this.g,prior=g.s.lv.pending;
+    if(!t||Object.hasOwn(g.s.receipts,ticketKey(t)))return false;
+    const same=prior?.run===t.run;
+    const ticket=this.trip?.ticket;
+    if(ticket&&!verifiesTrip(t,ticket,g.s.id))return false;
+    if(!ticket&&g.net.guest&&this.trip&&!verifiesTrip(t,this.trip.mine,g.s.id))return false;
+    if(same&&(prior.completed&&!final||!coversProgress(t,prior)))return false;
+    g.s.lv.pending=tripResult(t);
+    const issued=ticket?.issued||(same&&prior.issued);
+    if(issued)g.s.lv.pending.issued=issued;
+    if(final)g.s.lv.pending.completed=true;
+    return true;
+  }
   checkpoint(t,final=false){
-    const g=this.g;if(!t||g.s.receipts[ticketKey(t)])return;
-    if(g.net.guest&&this.trip&&!verifiesTrip(t,this.trip.mine,g.s.id))return;
-    g.s.lv.pending=tripResult(t);if(final)g.s.lv.pending.completed=true;
-    return g.save();
+    if(this.stage(t,final))return this.g.save();
   }
   sendResult(member,reason){
     if(member.settled)return;
@@ -302,8 +270,10 @@ class Office{
     if(!key.startsWith('lv/')||!body.t||key!==ticketKey(body.t)||!key.endsWith('-'+g.s.id))return false;
     if(Object.hasOwn(g.s.receipts,key))return g.store.reward(key,()=>false);
     const active=this.trip?.mine||this.resume?.t;
-    const source=active?.run===body.t.run?active:g.s.lv.pending;
-    if(!verifiesTrip(body.t,source,g.s.id))return false;
+    const pending=g.s.lv.pending;
+    const source=this.trip?.ticket?.run===body.t.run?this.trip.ticket:
+      pending?.run===body.t.run?pending:active;
+    if(!verifiesTrip(body.t,source,g.s.id)||!coversProgress(body.t,pending))return false;
     const reason=body.reason==='Crew down'?'Crew down':'Retreated';
     const t=tripResult(body.t);
     if(active?.run===t.run)return this.home(t,reason);
@@ -322,7 +292,7 @@ class Office{
   }
   follow(route,initial=false){
     const g=this.g;
-    if(!route?.plan||!Object.hasOwn(venueInfo,route.plan.venue))return;
+    if(!knownPlan(route?.plan)||typeof route.session!=='string'||!/^[a-zA-Z0-9_-]{1,76}$/.test(route.session))return;
     if(this.returning||this.trip&&this.session!==route.session){this.upcoming=route;return;}
     this.upcoming=null;
     if(initial||this.session!==route.session)this.configure(route.plan,true,route.session);
@@ -350,7 +320,7 @@ class Office{
       trip.done=true;this.trip=null;
       if(trip.started||g.s.lv.pending?.run===trip.mine.run){
         const checkpoint=g.s.lv.pending;
-        const latest=checkpoint?.run===trip.mine.run&&checkpoint.cleared>trip.mine.cleared?checkpoint:trip.mine;
+        const latest=checkpoint?.run===trip.mine.run&&!coversProgress(trip.mine,checkpoint)?checkpoint:trip.mine;
         this.resume={t:tripResult(latest),...context,session:this.session};
       }
     }
@@ -398,7 +368,9 @@ class Office{
     const saved=await settleTrip(g.store,t,reason);
     this.unload();
     if(!g.net.guest){
-      this.plan=freshPlan(this.plan.venue,this.plan.chaos);this.session=id();g.net.setup();
+      this.plan=freshPlan(this.plan.venue,this.plan.chaos);this.session=id();
+      if(t.trophies.length&&g.s.home.additions.includes('trophy'))g.homeChanged();
+      else g.net.setup();
     }
     this.returning=false;
     if(this.upcoming&&g.net.guest)this.follow(this.upcoming);
@@ -409,15 +381,31 @@ class Office{
       line('Taken home',showParts(t.parts)||'Equipment checked',null,'+'+money(t.cash)));
     if(!saved)p.body.append(bodyText('Storage unavailable. Keep this tab open and export a backup.'));
     if(report?.unlock)p.body.append(line('Route available',report.unlock));
+    if(report?.overflow)p.body.append(line('Overflow · Personal bag',showParts(report.overflow)));
+    if(report?.newPlan)p.body.append(line('New plan · '+report.newPlan,'Rebuild at Second Tide in town'));
     if(t.trophies.length)p.body.append(line('Trophies',t.trophies.join(' · ')));
+    if(report?.field){
+      const f=report.field;
+      if(f.marks.length)p.body.append(line('Achievements',f.marks.join(' · ')));
+      if(f.unlocks.length)p.body.append(line('New finishes',f.unlocks.map(([key,k])=>paintFor(key).name+' · '+(k==='all'?'All equipment':displayGun(k))).join(' / '),()=>g.report(3),'Mastery'));
+      p.body.append(line('Trip report',f.stats.headshots+' lethal headshots · '+f.stats.revives+' revivals',()=>viewReport(g,report),'Details'));
+    }
     p.footer.append(button('Stay home',()=>g.close()),button('Back to the office',()=>g.go('motel'),'primary'));
     return saved;
   }
-  enter(w){
+  enter(w,old,door){
     const g=this.g;
     g.renderer.toneMapping=w.native?T.ACESFilmicToneMapping:T.NoToneMapping;
     g.renderer.toneMappingExposure=w.native?1.19:1;
     if(w.id!=='survival')return;
+    if(w.hasEntry&&old?.id==='motel'&&door===old.gate){
+      g.begin(new this.module.EntryStep(g,this,w,old));return;
+    }
+    this.commit(w);
+  }
+  commit(w){
+    const g=this.g;
+    if(g.activity?.id==='entry')g.endActivity(true);
     const trip=this.trip=new this.module.Trip(g,w,this);
     g.begin(trip);
     if(!g.net.guest){
@@ -426,6 +414,17 @@ class Office{
     }
     g.net.announce();
   }
+}
+// Requests and the host's own step through the door can cross in flight.
+// Resolve the guest against the current roster, never against a stale pose.
+export function cancelWaiting(desk,actor,session){
+  const trip=desk.trip;
+  if(actor.space!=='survival'||session!==desk.session)return fail('The group has changed routes');
+  if(trip?.started)return fail('The trip has begun · Leave from the field menu');
+  if(trip?.myId===actor.id)return fail('Return with the crew');
+  desk.queued.delete(actor.id);
+  if(trip?.members.has(actor.id))trip.depart(actor.id);
+  return success({office:true});
 }
 export function tripForPeer(frame,id){
   if(!frame?.roster?.some(a=>a.id===id))return;
@@ -439,6 +438,7 @@ export function tripForPeer(frame,id){
   return {...frame,roster};
 }
 export function installMotel(g){
+  installGalleryRange(g);
   const desk=g.motel=new Office(g);
   g.factories.motel=motel;
   g.factories.survival=async()=>{
@@ -459,6 +459,7 @@ export function installMotel(g){
     leave:(k,how)=>{if(how!=='away')desk.queued.delete(k);desk.trip?.depart(k,how);},
     closed:(guest,context)=>{if(guest)desk.interrupted(context);},
     prop:showGear,
+    previewPose:(a,rig)=>a.space==='survival'?poseGear(rig,a,desk.trip||{time:g.elapsed}):null,
     pose:(a,rig)=>{
       if(a.space!=='survival'||!a.held?.startsWith('lv/')||!desk.trip)return;
       const travel=desk.trip.site?.travel,boarding=travel?.pose(a.id,rig);if(boarding)return boarding;
@@ -470,15 +471,20 @@ export function installMotel(g){
     if(!desk.trip){desk.queued.set(a.id,data);return success({waiting:true});}
     return desk.trip.join(a.id,data);
   });
+  net.handle('lvWait',(a,data)=>cancelWaiting(desk,a,data.session));
   net.handle('lv',(a,data)=>{
     if(!desk.trip||desk.trip.done||!desk.trip.members.has(a.id)||a.space!=='survival')return fail('Waiting for the crew');
     return desk.trip.request(a,data);
   });
-  net.on('lvEvent',data=>{if(data.session===desk.session)desk.trip?.event(data);});
+  net.on('lvEvent',data=>{
+    if(data.session!==desk.session)return;
+    if(data.kind==='withdraw'&&g.net.guest&&g.activity?.id==='entry')g.activity.back();
+    else desk.trip?.event(data);
+  });
   g.systems.push({
-    enter:(w,old)=>{
+    enter:(w,old,door)=>{
       if(old?.id==='practice'&&w!==old)g.travel.drop('practice');
-      desk.enter(w);
+      desk.enter(w,old,door);
       if(w.id==='practice')w.startDrill();
     },tick:dt=>desk.step(dt),
     loaded:async()=>{

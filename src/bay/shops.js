@@ -1,20 +1,41 @@
-import {itemFor,arms,supplyItems,canBuy,buy,receiveItem,partsLabels,partValue,craft,recipes,daily,showParts,craftReason,tune,tuneCost,ammoTypes,caliber} from './economy.js';
-import {PRODUCTS,product,finishes,additions} from './catalogue.js';
+import {MeshBasicMaterial} from 'three';
+import {mountHook} from './armory-hooks.js';
+import {workroom} from './workrooms.js';
+import {tideline} from './tideline.js';
+import {chooseField} from './field-lesson.js';
+import {fieldDescription} from './field-rules.js';
+import {secondTide} from './second-tide.js';
+import {installBenches} from './workbench.js';
+import {handling,stockStats} from './weapon-notes.js';
+import {itemFor,arms,supplyItems,canBuy,buy,stow,priceLine,retailPrice,cartPrice,partsLabels,partValue,craft,recipes,daily,showParts,craftReason,tune,tuneCost,ammoTypes,caliber} from './economy.js';
+import {PRODUCTS,product,finishes,additions,shelfStatus} from './catalogue.js';
 import {furniture} from './furniture.js';
 import {displayGarment,clothes,Person} from './people.js';
-import {art,table,seat,plant,lamp,crate,shelf,wood,oak,cream,maple,pine,brass,ink,wine} from './props.js';
-import {box,soft,cyl,rod,label,blob,ring,lit,group,bake,paint,shadow,dispose} from './kit.js';
-import {el,row,button,title,bodyText,line,grid,tabs,action,slider} from './interface.js';
-import {preview,swatches} from './studio.js';
-import {clamp,dist,within,money,id,esc,clone,offset} from './math.js';
-import {day,recordCash,level} from './save.js';
+import {art,table,seat,plant,lamp,wood,oak,cream,maple,pine,brass,ink,wine} from './props.js';
+import {box,soft,cyl,rod,label,blob,lit,group,bake,paint,dispose} from './kit.js';
+import {el,row,button,title,bodyText,line,grid,tabs,action} from './interface.js';
+import {preview} from './studio.js';
+import {furniturePreview,viewButtons} from './furniture-preview.js';
+import {clamp,dist,within,money} from './math.js';
+import {day,recordCash} from './save.js';
 import {place} from './geography.js';
+import {takeShelfItem} from './shelf-grid.js';
 import {reloadHome} from './home.js';
-import {validateLayout} from './plan.js';
 import {WEAPON_BY_ID} from '../data.js';
+import {venueInfo} from './survival-data.js';
+import {loadout} from './field-loadout.js';
+import {powerOptions} from './kit-state.js';
+import {finishFor,paintFor} from './career.js';
+import {viewMastery,weaponStand} from './mastery-studio.js';
+import {installUnpacking} from './unpack.js';
+import {installShelfStock,openDisplay} from './stock.js';
+import {supplyPicker} from './supply-picker.js';
+import {reserves,refillMaterials} from './salvage.js';
+import {counterRows} from './supply-order.js';
 
 const H=Math.PI/2,finishTabs={Walls:'paint',Flooring:'floor',Exterior:'outside'};
 export function installShops(g){
+  installShelfStock(g);installUnpacking(g);installBenches(g);
   g.cart=[];g.lastShop=null;
   g.gunName=id=>WEAPON_BY_ID[id]?.name||id;
   g.inventory=(index=0)=>inventory(g,index);
@@ -31,7 +52,8 @@ export function installShops(g){
     if(['lamp','foundry','tide','second'].includes(id))return crafting(g,id);
     if(id==='pizza')return g.pizzaMenu?.();
   };
-  g.inspectWeapon=item=>inspect(g,item,true,()=>g.supply(true));
+  g.inspectWeapon=item=>inspect(g,item,true,()=>g.close());
+  g.recipe=r=>inspectRecipe(g,r,()=>g.close(),()=>crafting(g,r.shop));
   g.tune=()=>crafting(g,'foundry',1);
   g.homeChanged=(rebuild=false)=>{
     if(g.net.guest)return;
@@ -43,7 +65,17 @@ export function installShops(g){
     interior(w,l,p){
       if(l.id==='west'){westRoom(g,w,l,p);return true;}
       if(l.id==='hearth'){hearth(g,w,l,p);return true;}
-      return false;
+      if(l.id==='tide'){
+        tideline(g,w,l,p,{open:tab=>crafting(g,l.id,tab),
+          inspect:r=>inspectRecipe(g,r,()=>g.close(),()=>g.close())});
+        return true;
+      }
+      if(l.id==='second'){
+        secondTide(g,w,l,p,{open:tab=>crafting(g,l.id,tab),
+          inspect:r=>inspectRecipe(g,r,()=>g.close(),()=>g.close())});
+        return true;
+      }
+      return workroom(g,w,l,p);
     },
     tick(){
       if(!g.cart.length||!g.lastShop)return;
@@ -54,8 +86,7 @@ export function installShops(g){
   });
 }
 function invoice(g){
-  const value=g.cart.reduce((a,b)=>a+b.price,0);
-  return g.cart.length+' in bag · '+money(value);
+  return g.cart.length+' in bag · '+cartPrice(g.cart);
 }
 function add(g,shop,item){
   const why=canBuy(g.s,item,g.cart);
@@ -65,9 +96,19 @@ function add(g,shop,item){
 function checkout(g){
   const p=g.open('Checkout',{label:money(g.s.cash)});
   if(!g.cart.length){p.body.append(bodyText('Pick something from the shelves first.'));return;}
-  for(const b of g.cart)p.body.append(line(b.name,b.kind==='home'?'Garage':'Armoury',null,money(b.price)));
-  p.footer.append(button('Undo last',()=>{g.cart.pop();g.cart.length?checkout(g):g.close();}),
-    button('Pay '+money(g.cart.reduce((a,b)=>a+b.price,0)),()=>{
+  for(const b of counterRows(g.cart)){
+    const unit=b.count>1?b.count+' parcels · '+money(b.price)+' each':b.destination;
+    p.body.append(line(b.label,unit,null,retailPrice(b.total,b.cores)));
+  }
+  p.footer.append(button('Undo last',()=>{
+    if(g.panel!==p)return;
+    g.cart.pop();g.cart.length?checkout(g):g.close();
+  }));
+  if(atCounter(g)&&['hearth','west'].includes(g.lastShop))p.footer.append(button('Keep shopping',()=>{
+    if(g.panel===p&&atCounter(g))g.shop(g.lastShop);
+  }));
+  p.footer.append(
+    button('Pay '+cartPrice(g.cart),()=>{
       if(!g.cart.length||g.panel!==p)return;
       if(!g.lastShop||!atCounter(g)){g.tell('Bring your bag to the counter');return;}
       const reason=buy(g.s,g.cart);if(reason)return g.tell(reason);
@@ -90,22 +131,39 @@ function inventory(g,index){
     p.body.append(title('Paid parcels'),line(item.name,target,null,(index+1)+' / '+s.parcels.length),
       row(button('Previous',()=>inventory(g,(index+s.parcels.length-1)%s.parcels.length),'','left'),
       button('Stow',()=>{
-        if(!receiveItem(s,item))return g.tell('That crate is full. Kept in your bag.');
-        s.parcels.splice(index,1);g.sound.play('drawer');g.save();g.homeChanged();inventory(g,index);
+        if(g.panel!==p)return;
+        if(!stow(s,item))return g.tell('That crate is full. Kept in your bag.');
+        g.sound.play('drawer');g.save();if(item.kind==='home')g.homeChanged();inventory(g,index);
       },'primary','bag'),button('Next',()=>inventory(g,(index+1)%s.parcels.length),'','right')),
       button('Stow all that fit',()=>{
-        s.parcels=s.parcels.filter(a=>!receiveItem(s,a));g.save();g.homeChanged();inventory(g,0);g.tell(s.parcels.length?'Extra boxes left in your bag':'Delivered to storage');
+        if(g.panel!==p)return;
+        let refresh=false;
+        for(const a of [...s.parcels])if(stow(s,a)&&a.kind==='home')refresh=true;
+        g.save();if(refresh)g.homeChanged();inventory(g,0);g.tell(s.parcels.length?'Extra boxes left in your bag':'Delivered to storage');
       }));
   }else if(!g.cart.length)p.body.append(bodyText('No parcels. Your garage has '+s.home.storage.length+' boxes.'));
-  p.body.append(title('Materials'),materialList(s),line('Arcade tickets','Spend at Pixel Tide',null,String(s.tickets)));
-  if(s.lv.salvage.length)p.body.append(line('Overflow salvage','Kept separately until there is room',()=>{
-    for(const b of s.lv.salvage){const q=Math.min(99-s.parts[b.kind],b.amount);b.amount-=q;s.parts[b.kind]+=q;}
-    s.lv.salvage=s.lv.salvage.filter(b=>b.amount>0);g.save();inventory(g,0);
-  },'Stow'));
+  p.body.append(title('Materials'));
+  materialList(g,p,()=>inventory(g,index));
+  p.body.append(line('Arcade tickets','Spend at Pixel Tide',null,String(s.tickets)));
   p.body.append(title('Supply crates'),grid(...Object.entries(s.supply).filter(([k])=>k!=='ammo').map(([k,v])=>line(k,'',null,''+v))),
     ...Object.entries(s.supply.ammo).map(([k,v])=>line(ammoTypes[k].name,'rounds',null,''+v)));
 }
-function materialList(s){return grid(...Object.entries(s.parts).map(([k,v])=>line(partsLabels[k],'',null,String(v))));}
+function materialList(g,p,refresh){
+  const s=g.s,{stored,fit,space}=reserves(s);
+  if(Object.keys(stored).length){
+    const take=()=>{
+      if(g.panel!==p)return;
+      if(g.store.blocked||!g.store.checkCurrent())return g.tell('Reopen your household to refill supplies');
+      const moved=refillMaterials(s);
+      if(!Object.keys(moved).length)return;
+      g.save();g.sound.play('drawer');refresh();g.tell('Refilled · '+showParts(moved));
+    };
+    p.body.append(line('Overflow salvage',space?'Ready to move · '+showParts(fit):'Kept until you have room',
+      space?take:null,space?'Refill · '+space:'Full',space?'selected':''));
+  }
+  p.body.append(grid(...Object.entries(s.parts).map(([k,v])=>line(partsLabels[k],
+    stored[k]?stored[k]+' boxed':'',null,String(v)))));
+}
 function catalogue(g,shop=false,tab=0){
   const items=['Furniture','Décor','Lighting','Walls','Flooring','Exterior','Additions'],category=items[tab],s=g.s;
   const p=g.open(shop?'Hearth & Hem':'Home catalogue',{label:money(s.cash)});
@@ -133,18 +191,10 @@ function catalogue(g,shop=false,tab=0){
   }
   if(shop&&g.cart.length)p.footer.append(button(invoice(g),()=>checkout(g),'primary','bag'));
 }
-function viewButtons(v,fn){
-  const buttons=['Daylight','Evening','My home'].map((label,i)=>button(label,()=>{
-    v.mode(i);buttons.forEach((b,j)=>b.classList.toggle('selected',j===i));fn?.();
-  },i===0?'selected':''));
-  v.buttons.append(...buttons);
-}
 function productPreview(g,item,shop,back){
-  const prod=product[item.sku],v=preview(g,prod.name,{label:money(item.price),back,focus:prod.h*.46,range:Math.max(2.36,prod.w*1.715,prod.h*2.21),pitch:prod.type==='rug'?.82:.168,plain:true});
-  const p=v.panel;
-  v.set(bake(furniture(null,item.sku)));v.tag(prod.w.toFixed(2)+' × '+prod.d.toFixed(2)+' m');viewButtons(v);
+  const p=furniturePreview(g,{kind:item.sku},back,money(item.price)).panel;
   const reason=canBuy(g.s,item,shop?g.cart:[],!shop);
-  p.body.append(line('Available funds','',null,money(g.s.cash)),line('Garage shelves','',null,g.s.home.storage.length+' / 48'),bodyText(reason||(shop?'Bring your bag to the checkout.':'Delivered as a sealed carton to your garage.')));
+  p.body.append(line('Available funds','',null,money(g.s.cash)),line('Garage shelves','',null,shelfStatus(g.s)),bodyText(reason||(shop?'Bring your bag to the checkout.':'Delivered as a sealed carton to your garage.')));
   p.footer.append(button('Back',()=>g.back()),button(shop?'Bag item':'Buy '+money(item.price),()=>{
     if(g.panel!==p)return;
     if(shop)return add(g,'hearth',item);
@@ -185,7 +235,7 @@ function crafting(g,id,tab=0){
   const list=id==='second'?['Finds','Plans','Sell','Parts']:id==='foundry'?['Refine','Tune','Parts']:id==='tide'?['Powers','Doses','Parts']:['Craft','Parts'];
   p.body.append(tabs(list,tab,i=>crafting(g,id,i)));
   const key=list[tab];
-  if(key==='Parts')p.body.append(materialList(s));
+  if(key==='Parts')materialList(g,p,()=>crafting(g,id,tab));
   else if(key==='Tune'){
     for(const gun of s.guns){
       const q=tuneCost(s,gun);
@@ -205,8 +255,8 @@ function crafting(g,id,tab=0){
       },money(q.cost)));
     }
   }else if(key==='Powers'){
-    for(const [name,desc] of [['Overdrive','Free firing for 12 seconds'],['Cold front','Freeze nearby pursuers'],['Live wire','Discharge an electrical pulse']]){
-      p.body.append(line(name,desc+' · '+s.supply[name]+' ready',()=>{s.power=name;g.save();crafting(g,id,tab);},s.power===name?'Chosen':'Select'));
+    for(const [name,desc] of powerOptions){
+      p.body.append(line(name,desc+' · '+s.supply[name]+' ready',()=>{if(chooseField(g,name))crafting(g,id,tab);},s.power===name?'Chosen':'Select'));
     }
   }else if(key==='Sell'){
     for(const [k,value] of Object.entries(partValue)){
@@ -217,30 +267,51 @@ function crafting(g,id,tab=0){
     for(const b of s.home.storage.filter(x=>x.sealed)){
       const prod=product[b.kind],price=Math.floor(prod.price*.52);if(!price)continue;
       p.body.append(line(prod.name,'Sealed carton · garage',()=>g.confirm('Sell '+prod.name+'?','Ada offers '+money(price)+' for this sealed item.',()=>{
-        const i=s.home.storage.findIndex(a=>a.id===b.id);if(i<0)return;
-        s.home.storage.splice(i,1);recordCash(s,price,'Second Tide · '+prod.name);g.save();g.homeChanged();crafting(g,id,tab);
+        if(!b.sealed||!takeShelfItem(s.home,b))return;
+        recordCash(s,price,'Second Tide · '+prod.name);g.save();g.homeChanged();crafting(g,id,tab);
       },'Sell',()=>crafting(g,id,tab)),money(price)));
     }
   }else{
-    if(key==='Finds')p.body.append(bodyText('Ada’s four finds · Day '+day(s)));
-    const offers=key==='Finds'?daily(s):recipes.filter(r=>r.shop===id);
+    const today=day({time:g.clock()});
+    if(key==='Finds')p.body.append(bodyText('Ada’s four finds · Day '+today));
+    const offers=key==='Finds'?daily(s,today):recipes.filter(r=>r.shop===id);
     for(const r of offers){
-      const reason=craftReason(s,r);
-      p.body.append(line(r.name,[showParts(r.parts),reason].filter(Boolean).join(' · '),()=>{
-        const cancel=()=>crafting(g,id,tab);
-        const commit=()=>{
-          const why=craft(s,r);if(why){g.tell(why,2,'warn');return;}
-          g.sound.play('clank');g.save();if(r.home)g.homeChanged();
-          g.tell(r.name+(r.home?' · Garage shelf':' · Made'),2,'reward');crafting(g,id,tab);
-        };
-        if(r.home){
-          const v=preview(g,r.name,{back:cancel,focus:product[r.home].h*.479,range:Math.max(3,product[r.home].h*2.25),pitch:.27});
-          v.set(bake(furniture(null,r.home)));v.panel.body.append(bodyText(showParts(r.parts)+' · '+money(r.cost)),bodyText(reason||'Rebuild and send to your garage.'));
-          v.panel.footer.append(button('Cancel',()=>g.back()),button('Make',commit,'primary'));
-        }else g.confirm(r.name,showParts(r.parts)+' · '+money(r.cost),commit,'Make',cancel);
+      const reason=r.venue&&!s.plans.includes(r.venue)?'Open an amber case at '+venueInfo[r.venue].name:craftReason(s,r,today);
+      const requirements=reason?.startsWith('Missing ')?reason:[showParts(r.parts),reason].filter(Boolean).join(' · ');
+      p.body.append(line(r.name,requirements,()=>{
+        const back=()=>crafting(g,id,tab);
+        inspectRecipe(g,r,back,back);
       },r.cost?money(r.cost):'Craft'));
     }
   }
+}
+function inspectRecipe(g,r,cancel,after){
+  const s=g.s,reason=craftReason(s,r,day({time:g.clock()}));
+  const label=money(s.cash);
+  const panel=r.home?furniturePreview(g,{kind:r.home},cancel,label,r.name).panel:g.open(r.name,{label,back:cancel});
+  panel.body.append(line('Parts needed',Object.entries(r.parts).map(([k,n])=>partsLabels[k]+' '+s.parts[k]+' / '+n).join(' · '),null,money(r.cost)));
+  if(r.shop==='tide'){
+    const chosen=s.power===r.gear;
+    panel.body.append(line(r.gear+' · '+s.supply[r.gear]+' ready',fieldDescription(r.gear),
+      chosen?null:()=>{if(g.panel===panel&&chooseField(g,r.gear))inspectRecipe(g,r,cancel,after);},
+      chosen?'Chosen':'Choose'));
+    panel.body.append(bodyText('Try the practice table by the right wall for free. Take up to three doses of your chosen power through the red door.'));
+  }
+  if(r.home==='cabinet')panel.body.append(bodyText('For hands-on repair, use the Pixel Tide bench to Ada’s right.'));
+  if(reason)panel.body.append(bodyText(reason));
+  else if(r.home)panel.body.append(bodyText('Rebuild and send to your garage.'));
+  else if(r.out)panel.body.append(bodyText('Make '+showParts(r.out)));
+  const make=button('Make',()=>{
+    if(g.panel!==panel||make.disabled)return;
+    if(g.store.blocked||!g.store.checkCurrent())return g.tell('Reopen your household before crafting');
+    const why=craft(s,r,day({time:g.clock()}));
+    if(why){g.tell(why,2,'warn');return;}
+    make.disabled=true;
+    g.sound.play('clank');g.save();if(r.home)g.homeChanged();
+    g.tell(r.out?showParts(r.out)+' · Made':r.name+(r.home?' · Garage shelf':' · Made'),2,'reward');after();
+  },'primary');
+  make.disabled=!!reason;
+  panel.footer.append(button('Cancel',()=>g.back()),make);
 }
 function westMenu(g){
   const p=g.open('West End Outfitters',{label:money(g.s.cash)});
@@ -271,63 +342,63 @@ function supply(g,direct=false,tab=0){
   const list=tab===0?arms:supplyItems.filter(a=>(a.kind==='sight')===(tab===2));
   for(const a of list){
     const reason=canBuy(g.s,a,direct?[]:g.cart,direct);
-    const details=a.weapon?(a.weapon.magazine+' rounds · '+a.weapon.damage+' damage · Level '+a.level):a.kind==='ammo'?(g.s.supply.ammo[a.sku]||0)+' in stock':a.kind==='gear'?g.s.supply[a.sku]+' packed':'Permanent mount';
-    p.body.append(line(a.name,[details,reason].filter(Boolean).join(' · '),()=>inspect(g,a,direct,()=>supply(g,direct,tab)),reason==='Owned'?'Owned':money(a.price)));
+    const details=a.weapon?(a.weapon.magazine+' rounds · '+a.weapon.damage+' damage · Level '+a.level):a.kind==='ammo'?(g.s.supply.ammo[a.sku]||0)+' in stock':a.kind==='gear'?g.s.supply[a.sku]+' in stock':'Permanent mount';
+    p.body.append(line(a.name,[details,reason].filter(Boolean).join(' · '),()=>inspect(g,a,direct,()=>supply(g,direct,tab)),reason==='Owned'?'Owned':retailPrice(a.price,a.core)));
   }
   if(!direct&&g.cart.length)p.footer.append(button(invoice(g),()=>checkout(g),'primary'));
 }
 function inspect(g,a,direct,back){
-  const view=preview(g,a.name,{back,focus:.12,range:a.weapon?1.38:1.6,pitch:.269,label:money(a.price)});
+  const view=preview(g,a.name,{back,focus:a.weapon?.447:.12,range:a.weapon?1.72:1.6,pitch:a.weapon?.158:.269,label:retailPrice(a.price,a.core),plain:!!a.weapon});
+  if(a.kind==='gear'||a.kind==='ammo'){
+    return supplyPicker(g,view,a,direct,items=>{
+      const label=a.kind==='ammo'?ammoTypes[a.sku].name+' × '+(items.length*ammoTypes[a.sku].size):
+        (items.length>1?items.length+' × ':'')+a.name;
+      if(!direct){
+        g.lastShop='west';g.cart.push(...items);g.sound.play('drawer');
+        g.tell(label+' · In bag');g.close();return;
+      }
+      const why=buy(g.s,items,true);if(why)return g.tell(why);
+      g.sound.play('coin');g.save();g.tell('Stored · '+label);back();
+    });
+  }
   const p=view.panel,o=group(null);
-  if(a.weapon){const gun=g.gunArt(a.sku);gun.position.set(0,.121,0);gun.rotation.y=H;o.add(gun);}
+  if(a.weapon)weaponStand(g,view,a.sku)(finishFor(g.s,a.sku));
   else if(a.kind==='sight'){
     box(o,0,.079,0,.35,.106,.18,ink);cyl(o,0,.186,0,.092,.297,ink,12,1,0,H);cyl(o,-.151,.186,0,.083,.017,pine,12,1,0,H);
-  }else if(a.sku==='grenade'){blob(o,0,.123,0,.091,.131,.091,pine);box(o,0,.262,0,.123,.063,.041,ink);}
-  else{crate(o,0,0,0,.64);box(o,0,.161,.174,.306,.168,.016,a.sku==='aid'?wine:pine);label(o,a.name,0,.168,.186,.29,.1,cream);}
-  view.set(bake(o));const reason=canBuy(g.s,a,direct?[]:g.cart,direct);
-  p.body.append(line('Available','',null,money(g.s.cash)));
+  }
+  if(!a.weapon)view.set(bake(o));
+  const why=()=>canBuy(g.s,a,direct?[]:g.cart,direct);
+  const funds=reason=>{
+    const balance=money(g.s.cash)+(a.core?' · '+g.s.parts.core+(g.s.parts.core===1?' core':' cores'):'');
+    return line('Wallet',reason,null,balance,reason&&reason!=='Owned'?'bad':'');
+  };
+  const reason=why();
+  p.body.append(funds(reason));
   if(a.weapon){
-    const w=a.weapon;
-    p.body.append(line('Magazine',ammoTypes[caliber(w.id)].name,null,String(w.magazine)),
-      line('Firing cycle',w.automatic?'Automatic':w.burst>1?'Burst':'Single',null,Math.round(60/w.interval)+' rpm'),
-      line('Reload','',null,w.reload+' s'),bodyText('Level '+a.level+(a.core?' · '+a.core+' core':'')));
+    const w=a.weapon,spec=stockStats(w);
+    p.body.append(line('Field notes',handling[w.id],()=>g.pickTrials(w.id,()=>inspect(g,a,direct,back)),'Live test'),line('Mastery',paintFor(finishFor(g.s,a.sku)).name,()=>viewMastery(g,a.sku,()=>inspect(g,a,direct,back)),(g.s.mastery[a.sku]||0)+' kills'),
+      line('Magazine',ammoTypes[caliber(w.id)].name,null,String(w.magazine)),
+      line('Base damage',spec.damage),line('Firing cycle',spec.fire,null,spec.rate),
+      line('Reload','',null,w.reload+' s'),bodyText('Level '+a.level));
   }
-  if(reason)p.body.append(bodyText(reason));
   if(a.weapon&&g.s.guns.includes(a.sku))p.footer.append(button('Equip',()=>loadout(g)));
-  else if(reason!=='Owned')p.footer.append(button(direct?'Buy':'Put in bag',()=>{
-    if(g.panel!==p)return;
-    if(!direct)return add(g,'west',a);
-    const why=buy(g.s,[a],true);if(why)return g.tell(why);
-    g.sound.play('coin');g.save();g.tell('Stored · '+a.name);back();
-  },'primary','bag'));
-  if(a.weapon&&g.startRange)p.footer.append(button('Try free',()=>{g.close();g.startRange(a.sku);},'','aim'));
-}
-function loadout(g,slot=0){
-  const s=g.s,p=g.open('Pack a loadout',{label:'Service knife included'});
-  p.body.append(tabs(['Gun I','Gun II','Presets'],slot,i=>loadout(g,i)));
-  if(slot<2){
-    const gun=s.loadout[slot];
-    p.body.append(title('Select weapon'));
-    if(slot===1&&gun)p.body.append(line('Leave slot empty','',()=>{s.loadout.length=1;g.save();loadout(g,1);}));
-    for(const key of s.guns){
-      p.body.append(line(g.gunName(key),ammoTypes[caliber(key)].name+' · Tune '+(s.tuning[key]||0),()=>{
-        if(s.loadout[1-slot]===key){
-          if(s.loadout[slot])s.loadout.reverse();else return g.tell('Already in the other slot');
-        }else s.loadout[slot]=key;
-        g.save();loadout(g,slot);
-      },key===gun?'Equipped':key===s.loadout[1-slot]?'Other slot':'Equip',key===gun?'selected':''));
-    }
-    if(gun)p.body.append(title('Sight'),row(...s.lenses.map(k=>button(k,()=>{s.sights[gun]=k;g.save();loadout(g,slot);},(s.sights[gun]||'Iron')===k?'selected':''))));
-  }else{
-    for(let i=0;i<4;i++){
-      const saved=s.presets[i];
-      if(saved)p.body.append(line('Kit '+(i+1),saved.guns.map(g.gunName).join(' & ')+' · '+saved.power,()=>{
-        s.loadout=[...saved.guns];s.power=saved.power;s.sights={...saved.sights};g.save();loadout(g,0);
-      },'Equip'));
-      p.body.append(button((saved?'Replace':'Save')+' kit '+(i+1),()=>{s.presets[i]={guns:[...s.loadout],power:s.power,sights:{...s.sights}};g.save();loadout(g,2);}));
-    }
+  else if(reason!=='Owned'){
+    const purchase=button(direct?'Buy':'Put in bag',()=>{
+      if(g.panel!==p)return;
+      if(!direct)return add(g,'west',a);
+      const fail=buy(g.s,[a],true);if(fail)return g.tell(fail);
+      g.sound.play('coin');g.save();g.tell('Stored · '+a.name);back();
+    },'primary','bag');
+    purchase.disabled=!!reason;p.footer.append(purchase);
+    // A shared order or deferred payout may land while inspecting this item.
+    let cash=g.s.cash,core=g.s.parts.core,xp=g.s.xp;
+    p.tick=()=>{
+      if(g.s.cash===cash&&g.s.parts.core===core&&g.s.xp===xp)return;
+      cash=g.s.cash;core=g.s.parts.core;xp=g.s.xp;
+      const next=why();p.body.firstElementChild.replaceWith(funds(next));purchase.disabled=!!next;
+    };
   }
-  p.footer.append(button('Done',()=>g.close(),'primary','check'));
+  if(a.weapon&&g.startRange)p.footer.append(button('Try free',()=>{g.close();g.startRange(a.sku);},'','aim'));
 }
 function till(g,w,l,p,x,z,clerk){
   const X=l.x+l.front*x,Z=l.z+l.front*z;
@@ -338,7 +409,7 @@ function till(g,w,l,p,x,z,clerk){
   w.solid(X,.55,Z,3.823,1.12,1.197,{owner:l.id+'Desk'});
   const person=new Person(p,{hair:clerk==='Russ'?2:6,beard:clerk==='Russ'?1:0,dye:2,skin:3},{top:'polo',outer:clerk==='Russ'?'jacket':'',bottom:'jeans'});
   person.root.userData.mobile=true;person.root.position.set(x-.451,0,z-1.16);
-  w.update.push(()=>{if(p.visible)person.animate({t:g.elapsed,headYaw:Math.cos(g.elapsed*.7)*.264});});
+  w.update.push(()=>{if(p.visible)person.animate({free:true,t:g.elapsed,headYaw:Math.cos(g.elapsed*.7)*.264});});
   w.focus(l.id+'Desk',X,1.164,Z+l.front*.657,()=>g.cart.length?'Checkout · '+invoice(g):'Talk to '+clerk,()=>g.cart.length?checkout(g):g.shop(l.id),{r:2.8,size:1.1});
 }
 function hearth(g,w,l,p){
@@ -352,7 +423,7 @@ function hearth(g,w,l,p){
     const x=l.x+l.front*cx,zz=l.z+l.front*z,key='sample'+i;
     w.solid(x,.716,zz,1.508,1.42,1.768,{owner:key});
     w.focus(key,x-l.front*s*.817,1.075,zz,prod.name,()=>productPreview(g,itemFor(prod.id),true,()=>g.shop('hearth')),
-      {size:.632,r:2.609,sub:()=>canBuy(g.s,itemFor(prod.id),g.cart)||money(prod.price)});
+      {size:.632,r:2.609,sub:()=>priceLine(g.s,itemFor(prod.id),g.cart)});
   }
   for(const s of [-1,1]){
     const a=table(p,s*2.64,3.742,1.534,.832,.79);booksOfSamples(a);
@@ -363,49 +434,85 @@ function hearth(g,w,l,p){
 function booksOfSamples(a){
   for(let i=0;i<6;i++)box(a,(i-2.5)*.209,.868,0,.18,.124,.497,[cream,wine,brass,pine,maple,ink][i]);
 }
+function weaponDisplay(parent,gun,x,z){
+  const stand=group(parent,x,1.01,z);
+  box(stand,0,.019,0,.735,.039,.394,oak);
+  box(stand,0,.224,-.103,.731,.401,.051,ink);
+  box(stand,0,.415,-.071,.731,.016,.024,brass);
+  for(const side of [-1,1]){
+    box(stand,side*.086,.221,-.031,.017,.017,.147,brass);
+    box(stand,side*.086,.243,.039,.022,.054,.014,brass);
+  }
+  const display=group(stand,0,.212,0);
+  display.scale.setScalar(.619);display.add(mountHook(gun));
+}
 function westRoom(g,w,l,p){
   till(g,w,l,p,0,1.1,'Russ');
   const frame=group(p,-9.1,0,3.4,H);
   box(frame,0,1.428,0,2.44,2.858,.232,pine);
-  box(frame,0,1.447,.135,2.25,2.592,.118,'#9dbbc6');
+  box(frame,0,1.447,.135,2.25,2.592,.118,brass);
+  const pane=box(frame,0,1.447,.205,2.166,2.508,.016,new MeshBasicMaterial({color:0x9dbbc6}));
+  w.fittingMirror={x:l.x-8.887,z:l.z+3.4,pane};
+  for(const i of [-1,1]){
+    for(const h of [.461,1.1,1.746,2.386])blob(frame,i*1.163,h,.155,.057,.068,.046,lit('#fff0b7'));
+  }
+  const rug=group(p,-8.08,.001,3.388);
+  box(rug,0,.003,0,1.462,.007,2.192,pine);
+  for(const side of [-1,1]){
+    box(rug,side*.661,.008,0,.029,.003,2.077,brass);
+    box(rug,0,.008,side*1.026,1.314,.003,.029,brass);
+    for(let j=0;j<7;j++)box(rug,side*.583,.009,(j-3)*.275,.071,.003,.071,cream,Math.PI/4);
+  }
   label(frame,'FITTING',0,2.903,.155,2.5,.331,cream,pine);
   w.solid(l.x-9.1,1.37,l.z+3.4,.385,2.78,2.53,{owner:'fit'});
   w.focus('fit',l.x-8.83,1.404,l.z+3.392,'Fitting room',()=>g.mirror({store:true}),{size:.819});
+  const hanging=clothes.filter(a=>['outer','top','bottom'].includes(a.slot));
+  const dressing=clothes.filter(a=>!hanging.includes(a));
+  function tryClothes(item,x,y,z,size){
+    w.focus('try'+item.id,l.x+x,y+.052,l.z+z,'Try '+item.name,()=>g.mirror({store:true,item:item.id}),
+      {size,occlusion:.433,r:2.021,cone:.156,sub:()=>g.s.closet.includes(item.id)?'Owned':
+        money(item.price)+(g.s.cash<item.price?' · Need '+money(item.price-g.s.cash)+' more':'')});
+  }
   for(const s of [-1,1]){
-    const rack=group(p,-5.802,0,2.671+s*2.145);
+    const rowZ=2.671+s*2.145;
+    const rack=group(p,-5.802,0,rowZ);
     for(const j of [-1,1]){box(rack,2.026*j,.931,0,.082,1.89,.079,ink);box(rack,2.026*j,.078,0,.126,.086,.834,ink);}
     box(rack,0,1.887,0,4.112,.083,.078,brass);
     w.solid(l.x-5.802,.871,l.z+2.671+s*2.145,4.097,1.735,.543);
-    for(let i=0;i<6;i++){
-      const item=clothes.filter(a=>['outer','top','bottom'].includes(a.slot))[(s>0?6:0)+i];
-      const x=(i-2.5)*.634,holder=group(rack,x,1.329,0,-.431);
+    for(let i=0;i<7;i++){
+      const item=hanging[(s>0?7:0)+i];
+      const x=(i-3)*.553,holder=group(rack,x,1.329,0,-.867);
       rod(holder,[0,.569,0],[0,.399,0],.014,brass);rod(holder,[-.224,.243,0],[0,.426,0],.022,oak);rod(holder,[0,.426,0],[.224,.243,0],.022,oak);
       displayGarment(holder,item);
-      w.focus('try'+item.id,l.x-5.802+x,1.389,l.z+2.671+s*2.145,'Try '+item.name,()=>g.mirror({store:true,item:item.id}),{size:.226,occlusion:.433,r:2.001,sub:()=>g.s.closet.includes(item.id)?'Owned':money(item.price)});
+      tryClothes(item,-5.802+x,item.slot==='bottom'?1.228:1.329,rowZ,.22);
     }
+  }
+  table(p,-5.802,8.155,6.276,.884,.911,wood);
+  w.solid(l.x-5.802,.479,l.z+8.155,6.276,.957,.884);
+  for(const [i,item] of dressing.entries()){
+    const x=-5.802+(i-3)*.866;
+    const holder=group(p,x,.918,8.135,Math.PI);
+    const riser=item.slot==='shoes'?.117:.235;
+    box(holder,0,riser/2,0,.683,riser,.517,pine);
+    const a=displayGarment(holder,item);
+    a.position.y=riser+(item.slot==='shoes'?0:.089);
+    if(item.slot==='wrist')a.rotation.y=-Math.PI/2;
+    if(item.slot==='face')a.rotation.x=-.208;
+    label(holder,item.name,0,.07,.264,.653,.107,cream,pine);
+    tryClothes(item,x,.921+riser+.08,8.135,.194);
   }
   for(const s of [-1,1]){
     const z=2.87+s*2.271;table(p,6.76,z,5.69,1.038,1.009);
-    w.solid(l.x+6.76,.626,l.z+z,5.739,1.25,1.022);
-    const samples=s>0?arms.slice(0,7):supplyItems.slice(0,7);
+    const counter=w.solid(l.x+6.76,.532,l.z+z,5.69,1.064,1.038);
+    const rack=s<0?openDisplay(g,w,p,counter,.052):null;
+    const samples=s>0?arms.slice(0,7):supplyItems.slice(0,8);
     samples.forEach((a,i)=>{
-      const x=4.398+i*.794;
-      if(s<0){const box=group(w.dynamic,l.x+x,1.05,l.z+z);crate(box,0,0,0,.78);bake(box);looseStock(g,w,box);}
-      else if(g.gunArt){const model=g.gunArt(a.sku);model.position.set(x,1.217,z);model.rotation.y=H;model.scale.setScalar(.672);p.add(model);}
-      label(p,a.name,x,.744,z+.529,.762,.171,cream,pine);
-      w.focus('inspect'+s+i,l.x+x,1.227,l.z+z+.158,a.name,()=>inspect(g,a,false,()=>westMenu(g)),{size:.213,occlusion:.53,r:2.134,sub:()=>canBuy(g.s,a,g.cart)||money(a.price)});
+      const x=s>0?4.398+i*.794:6.76+(i-3.5)*.686;
+      if(s>0&&g.gunArt)weaponDisplay(p,g.gunArt(a.sku),x,z);
+      label(p,a.name,x,.846,z+.529,s>0?.762:.659,.154,cream,pine);
+      const hot=w.focus('inspect'+s+i,l.x+x,1.227,l.z+z+.158,a.name,()=>inspect(g,a,false,()=>westMenu(g)),{size:.209,occlusion:s>0?.53:.092,r:2.134,sub:()=>priceLine(g.s,a,g.cart)});
+      rack?.(l.x+x,l.z+z,a,hot);
     });
   }
   g.rangeRoom?.(w,p,l);
-}
-function looseStock(g,w,box){
-  const rest=box.position.clone(),v={x:0,z:0};let t=0;
-  w.update.push(dt=>{
-    if(dist(g.p,rest)>12&&t<=0)return;
-    if(!t&&dist(g.p,rest)<1.019&&Math.hypot(g.p.vx,g.p.vz)>2.767){v.x=g.p.vx*.26;v.z=g.p.vz*.26;t=10;}
-    if(!t)return;
-    t=Math.max(0,t-dt);box.position.x+=v.x*dt;box.position.z+=v.z*dt;v.x*=.96;v.z*=.96;
-    box.rotation.z=Math.sin(t*12)*Math.max(0,t-9.3)*.37;
-    if(!t)box.position.copy(rest);
-  });
 }

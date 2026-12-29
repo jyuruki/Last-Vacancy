@@ -1,8 +1,11 @@
-import {clamp,damp,mix,offset,dist,range,bearing,wrap,TAU,within,hash,id,rng,clone,hitCircleBox} from './math.js';
+import {DiningRoom,collectSpot,departSpot} from './pizza-visitors.js';
+import {clamp,dist,bearing,wrap,hash,id,rng,clone} from './math.js';
 import {residences} from './geography.js';
-import {menu,food,ingredients,emptyPie,nextTicket,radii,stretch,sweep,tossDough,evaluate,nextStep,payment,discovery} from './pizza-food.js';
-import {kitchen as K,firstBoard,nextPad,nextBox,reaches,nearPizza,byOrder,occupied,boardOrder,holding,beltTime,spacing,patronSpot,heldPoint,standAt,seatKeys} from './pizza-plan.js';
-import {droneAt,flightStep,startDelivery,cleanStick,recall,takePilot,inCockpit,hover,deliver,returnHome} from './drone-flight.js';
+import {menu,food,emptyPie,nextTicket,radii,stretch,sweep,tossDough,evaluate,nextStep,payment} from './pizza-food.js';
+import {passClear,pickupClear,receiveZone,sailing} from './tray-reach.js';
+import {releaseTray,trayStep} from './tray-flight.js';
+import {kitchen as K,firstBoard,nextPad,reaches,nearPizza,byOrder,occupied,beltTime,spacing,patronSpot,outputRack,doughSlots} from './pizza-plan.js';
+import {droneAt,flightStep,startDelivery,cleanStick,recall,takePilot,inCockpit,hover,deliver,returnHome,pilotToken} from './drone-flight.js';
 
 const ok=data=>({ok:true,data}),no=reason=>({ok:false,reason}),one=(o,i)=>Number.isInteger(i)&&i>=0&&i<o.length;
 const names=['Lee','Sky','Trudy','Max','Brook','Sal','Nia','Tom','Rae','Jade','Mac','Kim','Pip','Val','Jo','Tess','Kit','Rory','Sol','Mae'];
@@ -13,6 +16,7 @@ export const customer=(s,o)=>s.people.find(p=>p.id===o.customer);
 export const counterNext=s=>s.people.find(p=>p.step==='order');
 export const onlineOrder=s=>s.online?s.offer:null;
 const count=(s,kind)=>s.orders.filter(o=>o.kind===kind).length;
+const pilotOps=new Set(['pilot','recall','pause','fly','deliver']);
 const atWork=(s,id)=>occupied(s.orders,id)||inCockpit(s,id);
 const queue=(s)=>s.people.filter(p=>['arrive','enter','line','order'].includes(p.step));
 const keyFor=(s)=>s.session+'-'+(++s.issued).toString(36);
@@ -21,16 +25,29 @@ export function newKitchen(){
    offer:null,people:[],orders:[],pads:[0,1,2].map(droneAt),nextGuest:0,lastGuest:0,arrivals:0,served:0,
    kitchens:[0,0,0],history:[],revision:0};
 }
+function putToolsAway(o){
+ // Once a catch has been accepted it should still count if a cook leaves
+ // before the little landing animation finishes.
+ if(o.stage==='board'&&o.toss&&o.caught)tossDough(o.pie,true);
+ o.owner='';o.offer='';o.tool='';o.toss=0;o.caught=false;o.drawer=false;o.wanted=false;
+ o.cursor=null;o.touchUntil=0;o.erasing=false;
+}
 export function saveKitchen(raw){
  const s=raw?.version===1&&Array.isArray(raw.orders)&&Array.isArray(raw.pads)&&Array.isArray(raw.people)?raw:newKitchen();
  // Existing customers, ovens and aircraft survive closure. Nobody owns a
  // physical tool until a body returns. Avoid inventing offline elapsed time.
+ const occupiedSlots=new Set();
  for(const o of s.orders){
-   o.owner='';o.offer='';o.tool='';o.toss=0;o.drawer=false;o.wanted=false;
+   putToolsAway(o);
    if(o.stage==='held'||o.stage==='throw'||o.stage==='set')recover(s,o);
+   if(o.stage==='rack'){
+     if(!int(o.rack,0,outputRack.rows*2-1)||occupiedSlots.has(o.rack))o.rack=freeRack(s,o);
+     occupiedSlots.add(o.rack);
+   }
  }
- for(const p of s.pads)if(p.pilot){
-   if(p.state==='deliver')p.pilot='';else hover(p);
+ for(const p of s.pads){
+   if(p.state==='launch'||p.state==='fly'||p.state==='hover'&&p.pilot)hover(p);
+   else p.pilot='';
  }
  return s;
 }
@@ -38,7 +55,7 @@ function recover(s,o){
  o.owner='';o.drop=null;o.offer='';o.tool='';o.fly=null;o.drawer=false;o.wanted=false;o.toss=0;
  if(o.form==='raw')o.stage='board';
  else{
-   o.stage='rack';o.rack=freeRack(s,o);o.since=s.t;
+   o.stage='rack';o.rack=freeRack(s,o);o.since=s.t;o.fromOven=false;
  }
 }
 function freeRack(s,o){
@@ -64,14 +81,6 @@ export function publicKitchen(s){
  const {t,orders,pads,people,revision,served,offer,online,walk}=s;
  return {t,orders:orders.map(o=>{const {effort,...shared}=o;return shared;}),pads,people,revision,served,offer,online,walk};
 }
-function customerMove(p,goal,dt,speed=1.667){
- const d=dist(p,goal);
- if(d<.053){p.walk=damp(p.walk,0,19,dt);return true;}
- const dir=bearing(p,goal),step=Math.min(d,speed*dt);
- p.x+=Math.sin(dir)*step;p.z-=Math.cos(dir)*step;p.yaw=wrap(p.yaw+wrap(dir-p.yaw)*clamp(dt*11.8));
- p.walk=damp(p.walk,.714,19,dt);p.phase+=step*4.472;
- return false;
-}
 function apply(o,a,kind){
  const parts=o.effort[a.id]??=[];if(!parts.includes(kind))parts.push(kind);
 }
@@ -90,11 +99,14 @@ function nextOffer(s){
  const home=destination(s);
  s.offer={id:keyFor(s),recipe:nextTicket(s.deck),home,express:(hash(s.session+s.issued)%3)===1};
 }
-function customerSpawn(s){
- const seq=++s.arrivals,side=seq%2===1?-1:1;
+function customerSpawn(s,room){
+ const seq=s.arrivals+1,side=seq%2===1?-1:1;
+ const origin=room.arrival(34.8+side*5.427,21.23);
+ if(!origin)return;
+ s.arrivals=seq;
  const who=hash(s.session+seq)%names.length;
  const p={id:keyFor(s),name:names[who],recipe:nextTicket(s.deck),look:who,step:'arrive',clock:0,seq,
-   x:34.8+side*3.167,y:0,z:21.23,yaw:side===1?-Math.PI*.5:Math.PI*.5,walk:0,phase:0,order:'',number:0,wait:-1};
+   ...origin,y:0,yaw:side===1?-Math.PI*.5:Math.PI*.5,walk:0,phase:0,order:'',number:0,wait:-1};
  s.people.push(p);s.nextGuest=s.t+7.127;
 }
 function makeOrder(s,kind,board,a,from){
@@ -122,23 +134,22 @@ const outOfReach='Move a little closer';
 const reserved='That station is in use';
 const noWork='Your hands are full';
 const noop='That ticket has moved';
-const already='You already have the goggles';
 function staff(a,point,r){return reaches(a,point,r)&&nearPizza(a,1.869);}
 export class Kitchen{
  constructor(s,io={}){
    this.s=s;this.io=io;this.sticks=new Map();this.actors=new Map();this.autosave=0;this.lastDoor=0;
-   this.world=null;
+   this.world=null;this.dining=new DiningRoom();this.reaching=new Map();
  }
  effect(kind,pt,o=null,who=''){this.io.fx?.({kind,x:pt.x,z:pt.z,y:pt.y||0,number:o?.number,who});}
  changed(save=true){this.s.revision++;if(save)this.io.save?.();}
  release(who){
+   this.reaching.delete(who);
    const s=this.s,p=inCockpit(s,who);
    if(p){if(p.state==='deliver')p.pilot='';else hover(p);this.sticks.delete(p.index);}
    const o=occupied(s.orders,who);
    if(o){
      if(o.stage==='held')recover(s,o);
-     if(o.tool==='ball')o.wanted=false;
-     o.owner='';o.tool='';o.drawer=false;o.cursor=null;o.toss=0;o.offer='';
+     putToolsAway(o);
    }
    if(p||o)this.changed();
  }
@@ -147,6 +158,11 @@ export class Kitchen{
    const s=this.s,p=byOrder(s,d.id),kind=d.type,who=a.id;
    let value=null;
    const own=occupied(s.orders,who),flying=inCockpit(s,who);
+   if(pilotOps.has(kind)){
+     if(!one(s.pads,d.pad))return no(noop);
+     const target=s.pads[d.pad];
+     if(!target.order||pilotToken(target)!==d.token||kind!=='pilot'&&kind!=='recall'&&target!==flying)return no(kind==='fly'?'':'Flight changed · check the pad');
+   }
    if(kind==='sign'||kind==='online'){
      const outside=kind==='sign';
      if(!reaches(a,outside?K.sign:K.switch,2.657)||outside&&a.z>23.916)return no(outOfReach);
@@ -189,7 +205,7 @@ export class Kitchen{
      value=copyTicket(p);
    }else if(kind==='leave'){
      if(own&&own.id===d.id&&['fold','board'].includes(own.stage)){
-       own.owner='';own.tool='';own.cursor=null;own.drawer=false;own.wanted=false;own.toss=0;
+       putToolsAway(own);
      }else return no('');
    }else if(kind==='report'){
      if(!p||!nearPizza(a,1.27))return no(noop);
@@ -212,7 +228,8 @@ export class Kitchen{
        p.drawer=!p.drawer;this.effect('drawer',pt,p);
      }else if(kind==='ball'){
        if(!p.drawer||pie.placed||p.wanted)return no('Open the drawer and lift one dough ball');
-       p.tool='ball';p.wanted=true;this.effect('lift',pt,p);
+       if(d.slot!=null&&!one(doughSlots,d.slot))return no('Choose a dough ball');
+       p.slot=d.slot??1;p.tool='ball';p.wanted=true;this.effect('lift',pt,p);
      }else if(kind==='place'){
        if(!p.wanted||p.tool!=='ball'||pie.placed)return no('Take a ball from the drawer first');
        pie.placed=true;p.wanted=false;p.drawer=false;p.tool='stretch';apply(p,a,'dough');this.effect('pat',pt,p);
@@ -220,10 +237,11 @@ export class Kitchen{
        if(!pie.placed||!Object.hasOwn(food,d.tool)&&d.tool!=='stretch')return no('Put the dough on the board');
        if(d.tool!=='stretch'&&!radii(pie).stretched)return no('Stretch the dough out first');
        if(d.tool==='stretch'&&pie.layers.some(Boolean))return no('Clear the toppings before stretching');
-       p.tool=d.tool;p.cursor=null;this.effect('pick',pt,p);
+       p.tool=d.tool;p.cursor=null;p.erasing=false;p.touchUntil=0;this.effect('pick',pt,p);
      }else if(kind==='draw'){
        if(d.tool!==p.tool||!pie.placed)return no('');
        const changed=prepStroke(p,p.tool,d.pts,d.erase);
+       p.touchUntil=d.end?0:s.t+.19;
        if(changed&&!d.erase)apply(p,a,p.tool);
        if(changed||d.end)this.changed(!!d.end);
        return ok({v:s.revision,pie:clone(p.pie)});
@@ -262,17 +280,25 @@ export class Kitchen{
      if(p.stage==='rack'){
        if(!reaches(a,K.ready,3.043))return no(outOfReach);
      }else if(p.stage==='set'||p.stage==='throw'){
-       if(!p.drop||range({...a,y:a.y+1.139},p.drop)>2.556)return no(outOfReach);
+       if(d.flight!=null&&d.flight!==p.since)return no(noop);
+       if(p.stage==='throw'&&sailing(p.drop,a)){
+         const zone=receiveZone(this.world,a,p.drop);
+         if(!zone)return no(outOfReach);
+         if(zone==='near'){
+           this.reaching.set(who,{order:p,drop:p.drop,until:s.t+.512});
+           this.effect('reach',a,p,who);
+           return ok({reaching:true});
+         }
+       }else if(!pickupClear(this.world,a,p.drop))return no(outOfReach);
      }else if(p.stage==='held'&&p.offer===who&&p.offerUntil>=s.t){
        const giver=this.actors.get(p.owner);
-       if(!giver||dist(giver,a)>2.616)return no('Offer expired');
+       if(!passClear(this.world,giver,a))return no('Stand beside the other cook');
      }else return no(noop);
-     Object.assign(p,{stage:'held',owner:who,offer:'',drop:null,rack:-1,since:s.t});
-     this.effect('lift',a,p);value=copyTicket(p);
+     this.takeInHand(p,a);value=copyTicket(p);
    }else if(kind==='offer'){
      if(!sameHand(s,a,p))return no(noop);
      const mate=this.actors.get(d.player);
-     if(!mate||mate.id===who||mate.away||mate.space!=='town'||dist(mate,a)>2.593||atWork(s,mate.id))return no('Move beside a free friend');
+     if(!passClear(this.world,a,mate,2.593)||atWork(s,mate.id))return no('Move beside a free friend');
      p.offer=mate.id;p.offerUntil=s.t+6.867;this.io.invite?.(mate.id,p.number,a.name);
    }else if(kind==='throw'||kind==='set'){
      if(!sameHand(s,a,p))return no(noop);
@@ -315,7 +341,8 @@ export class Kitchen{
    }else if(kind==='slice'){
      if(!p||p.stage!=='meal'||p.slices<=0||!reaches(a,K.tables[p.table],2.216))return no(noop);
      if(own||flying)return no(noWork);
-     p.slices--;apply(p,a,'taste');p.since=s.t;this.effect('eat',a,p,who);
+     p.slices--;apply(p,a,'taste');p.since=s.t;
+     this.io.fx?.({kind:'eat',x:a.x,y:a.y,z:a.z,number:p.number,who,table:p.table,slice:p.slices,layers:[...p.pie.layers]});
      if(!p.slices)this.pay(p,true);
    }else if(kind==='pad'){
      if(!sameHand(s,a,p)||p.form!=='boxed'||p.kind!=='online'||p.pad!==d.pad)return no('Check the pad number on the box');
@@ -325,9 +352,11 @@ export class Kitchen{
      this.effect('clasp',drone,p);value={pad:p.pad};
    }else if(kind==='pilot'){
      if(own||flying||a.seat)return no(noWork);
-     if(!one(K.pads,d.pad))return no(noop);
-     const drone=s.pads[d.pad],result=takePilot(drone,a);
-     if(!result.ok)return result;this.sticks.delete(d.pad);value=result.data;
+     const drone=s.pads[d.pad],o=byOrder(s,drone.order);
+     if(!o||o.stage!=='cargo'||o.pad!==d.pad||o.home!==drone.home)return no(noop);
+     const result=takePilot(drone,a);
+     if(!result.ok)return result;
+     drone.stamp=s.t;this.sticks.delete(d.pad);value={...drone};
    }else if(kind==='pause'){
      if(!flying||flying.state==='deliver')return no('');
      hover(flying);this.sticks.delete(flying.index);
@@ -337,16 +366,19 @@ export class Kitchen{
      if(u.seq<=flying.seq)return no('');
      flying.seq=u.seq;flying.stamp=s.t;this.sticks.set(flying.index,u);return ok();
    }else if(kind==='recall'){
-     if(!one(K.pads,d.pad)||!nearPizza(a,2.753))return no(outOfReach);
+     if(!nearPizza(a,2.753))return no(outOfReach);
      const result=recall(s.pads[d.pad],who);if(!result.ok)return result;
      this.sticks.delete(d.pad);
    }else if(kind==='deliver'){
      if(!flying||!nearPizza(a,2.725))return no('No flight');
+     const order=byOrder(s,flying.order);
+     if(!order||order.stage!=='cargo'||order.pad!==d.pad||order.home!==flying.home)return no(noop);
      const result=deliver(flying,who);if(!result.ok)return result;
-     const order=byOrder(s,flying.order);if(!order)return no(noop);
      apply(order,a,'deliver');this.sticks.delete(flying.index);this.effect('welcome',patronSpot(order.home),order);
    }else return no('Unknown kitchen action');
-   this.changed();return ok(value);
+   this.changed();
+   if(value?.pie)value.v=s.revision;
+   return ok(value);
  }
  pay(o,table=false){
    const s=this.s;
@@ -365,18 +397,30 @@ export class Kitchen{
    if(!table)s.served++;
    s.history.unshift({id:o.id,number:o.number,name:orderName(o),cash,stars:result.stars,kind:o.kind});
    s.history.length=Math.min(s.history.length,12);
-   for(const player of who)this.io.pay?.(player,'pier/'+o.id,body);
+   if(this.io.payTogether)this.io.payTogether(who,'pier/'+o.id,body);
+   else for(const player of who)this.io.pay?.(player,'pier/'+o.id,body);
    this.changed();
  }
- toss(o,a,power){
-   const yaw=a.yaw,pitch=clamp(a.pitch,-.771,.914),speed=power?(3.147+power*5.327)*Math.cos(pitch):.042;
-   const origin=heldPoint(a,o.form==='boxed');
-   const d={...origin,yaw,tilt:0,spin:power*TAU,vy:power?2.756+Math.sin(pitch)*4.775:0,
-     vx:Math.sin(yaw)*speed,vz:-Math.cos(yaw)*speed,t:0};
-   if(this.world){
-     const eye={x:a.x,y:a.y+1.261,z:a.z};
-     if(this.world.sight(eye,origin,.19)<.879)Object.assign(d,{x:a.x,z:a.z,y:Math.max(1.318,a.y+1.257)});
+ takeInHand(o,a){
+   this.reaching.delete(a.id);
+   Object.assign(o,{stage:'held',owner:a.id,offer:'',drop:null,rack:-1,since:this.s.t});
+   this.effect('lift',a,o);
+ }
+ receive(){
+   const s=this.s;
+   for(const [id,{order,drop,until}] of this.reaching){
+     const a=this.actors.get(id);
+     if(!a||a.away||a.space!=='town'||a.seat||a.down||a.held||atWork(s,id)||s.t>until||
+       order.stage!=='throw'||order.drop!==drop||!s.orders.includes(order)){
+       this.reaching.delete(id);continue;
+     }
+     if(receiveZone(this.world,a,drop)==='touch'){
+       this.takeInHand(order,a);this.changed();
+     }
    }
+ }
+ toss(o,a,power){
+   const d=releaseTray(this.world,a,o.form==='boxed',power);
    o.stage='throw';o.offer='';o.owner='';o.since=this.s.t;o.drop=d;
  }
  settle(o,dt){
@@ -386,71 +430,57 @@ export class Kitchen{
      this.changed();return;
    }
    if(o.stage==='set')return;
-   d.t+=dt;
-   const n=Math.ceil(Math.hypot(d.vx,d.vz,d.vy)*dt/.115)||1;
-   for(let i=0;i<n&&o.stage==='throw';i++){
-     const old={x:d.x,y:d.y,z:d.z},t=dt/n;
-     d.vy-=10.43*t;d.x+=d.vx*t;d.z+=d.vz*t;d.y+=d.vy*t;
-     d.yaw+=d.spin*t;d.tilt=.174*Math.sin(d.t*7.136);
-     let floor=w?w.ground(d.x,d.z,d.y+.36):.064;
-     const rad=.319;
-     if(w)for(const b of w.nearby(d.x,d.z,rad)){
-       if(b.disabled||b.pass||!within(d,b,rad))continue;
-       const top=b.y+b.h*.5,bot=b.y-b.h*.5;
-       if(old.y>=top-.033){if(within(d,b,.062))floor=Math.max(floor,top);continue;}
-       if(d.y+.13<bot||d.y>=top)continue;
-       const x=d.x,z=d.z;
-       if(hitCircleBox(d,rad,b)){
-         if(Math.abs(x-d.x)>.0001)d.vx*=-.377;
-         if(Math.abs(z-d.z)>.0001)d.vz*=-.377;
-       }
-     }
-     if(d.y<=floor+.054&&d.vy<0){
-       d.y=floor+.054;d.tilt=0;d.vy*=-.147;d.vx*=.53;d.vz*=.53;d.spin*=.576;
-       if(d.vy<.37&&Math.hypot(d.vx,d.vz)<.566){o.stage='set';this.changed();}
-       if(d.vy>.196||o.stage==='set')this.effect('pat',d,o);
-     }
-   }
+   let heard=false;
+   const stopped=trayStep(w,d,o.form==='boxed',dt,()=>{
+     if(!heard)this.effect('pat',d,o);
+     heard=true;
+   });
+   if(stopped){o.stage='set';this.changed();}
  }
- patrons(dt,near){
+ patrons(dt,near,town){
    const s=this.s,t=s.t;
-   if(near&&s.walk&&queue(s).length<3&&t>=s.nextGuest&&s.people.length<8){
-     customerSpawn(s);this.changed(false);
+   const room=this.dining;
+   room.begin(s.people,town);
+   if(near&&s.walk&&t>=s.nextGuest&&s.people.length<8&&queue(s).length<3){
+     customerSpawn(s,room);room.begin(s.people,town);this.changed(false);
    }
    let open=false;
-   const line=queue(s);
+   const line=queue(s),door=this.world?.pierEntry;
    for(let i=s.people.length-1;i>=0;i--){
      const p=s.people[i],o=byOrder(s,p.order);
      p.clock+=dt;
      const go=(step)=>{p.step=step;p.clock=0;};
-     if(['enter','leave'].includes(p.step)||dist(p,K.front)<2.904)open=true;
+     const crossing=p.step==='enter'||p.step==='out';
+     if(crossing||p.step==='leave'||dist(p,K.front)<2.904)open=true;
+     if(crossing&&door&&door.t<.88&&Math.abs(p.z-24)<1.16){
+       p.walk*=.781;continue;
+     }
      if(p.step==='arrive'){
-       if(customerMove(p,K.arrive,dt))go('enter');
+       if(room.move(p,K.arrive,dt))go('enter');
      }else if(p.step==='enter'){
-       if(customerMove(p,K.inside,dt))go('line');
+       if(room.move(p,K.inside,dt))go('line');
      }else if(p.step==='line'){
        const n=line.indexOf(p),spot=K.line[Math.min(2,Math.max(n,0))];
-       if(customerMove(p,spot,dt)){
+       if(room.move(p,spot,dt)){
          p.yaw=wrap(p.yaw+wrap(Math.PI-p.yaw)*clamp(dt*7));
          if(n===0){go('order');this.effect('hello',p);}
        }
      }else if(p.step==='order'){
-       p.yaw=wrap(p.yaw+wrap(Math.PI-p.yaw)*clamp(dt*7));p.walk=damp(p.walk,0,11,dt);
+       if(room.move(p,K.line[0],dt))p.yaw=wrap(p.yaw+wrap(bearing(p,K.till)-p.yaw)*clamp(dt*7));
      }else if(p.step==='waiting'){
        const spot=K.waits[p.wait];
        if(!o||!spot){go('leave');continue;}
-       if(customerMove(p,spot,dt))p.yaw=wrap(p.yaw+wrap(bearing(p,K.pickup)-p.yaw)*clamp(dt*5));
+       if(room.move(p,spot,dt))p.yaw=wrap(p.yaw+wrap(bearing(p,K.pickup)-p.yaw)*clamp(dt*5));
      }else if(p.step==='collect'){
-       if(customerMove(p,{x:K.pickup.x,z:30.731},dt,2.184)){go('receive');p.yaw=Math.PI;p.walk=0;}
+       if(room.move(p,collectSpot,dt,2.184)){go('receive');p.yaw=bearing(p,K.pickup);p.walk=0;}
      }else if(p.step==='receive'){
        if(p.clock>.786){go('leave');p.box=true;if(o)this.pay(o);}
      }else if(p.step==='leave'){
-       const goal={x:34.361,z:25.631};
-       if(p.z<25.724||customerMove(p,goal,dt,1.964))go('out');
+       if(p.z<25.724||room.move(p,departSpot,dt,1.964))go('out');
      }else if(p.step==='out'){
-       if(customerMove(p,K.exit,dt,1.957))go('street');
+       if(room.move(p,K.exit,dt,1.957))go('street');
      }else if(p.step==='street'){
-       if(customerMove(p,{x:34.891+(p.seq%2?1:-1)*9.778,z:21.072},dt,2.001)){s.people.splice(i,1);this.changed(false);}
+       if(room.move(p,{x:34.891+(p.seq%2?1:-1)*9.778,z:21.072},dt,2.001)){s.people.splice(i,1);this.changed(false);}
      }
    }
    if(open&&t>this.lastDoor+.368){
@@ -461,7 +491,7 @@ export class Kitchen{
    this.world=world;this.actors=new Map(players.map(a=>[a.id,a]));
    const s=this.s;
    const town=players.filter(p=>p.space==='town'&&!p.away);
-   if(!town.length)return;
+   if(!town.length)return this.aircraft(dt,world);
    s.t+=dt;
    const near=town.some(p=>nearPizza(p,6.853));
    if(near)s.lastGuest=s.t;
@@ -470,7 +500,7 @@ export class Kitchen{
      for(const visitor of waiting)Object.assign(visitor,{step:visitor.z>=23.981?'leave':'out',clock:0});
      if(waiting.length)this.changed(false);
    }
-   if(near||s.people.length)this.patrons(dt,near);
+   if(near||s.people.length)this.patrons(dt,near,town);
    for(const o of [...s.orders]){
      const actor=this.actors.get(o.owner);
      if(o.owner&&(!actor||actor.space!=='town'||actor.away||!nearPizza(actor,o.stage==='held'?11.553:2.482)||
@@ -482,15 +512,21 @@ export class Kitchen{
        tossDough(o.pie,o.caught);o.toss=0;o.caught=false;this.effect('pat',K.prep[o.board],o);this.changed();
      }
      if(o.stage==='oven'&&s.t-o.start>=beltTime){
-       o.stage='rack';o.form='baked';o.since=s.t;o.rack=freeRack(s,o);
+       o.stage='rack';o.form='baked';o.since=s.t;o.rack=freeRack(s,o);o.fromOven=true;
        this.effect('ready',K.ready,o);this.changed();
      }
      if(o.stage==='throw'||o.stage==='set')this.settle(o,dt);
    }
+   if(this.reaching.size)this.receive();
+   this.aircraft(dt,world);
+   if(near&&s.online&&!s.offer)nextOffer(s);
+ }
+ aircraft(dt,world){
+   const s=this.s;
    for(const p of s.pads){
      if(p.state==='rest'||p.state==='armed'||p.state==='hover')continue;
      const pilot=this.actors.get(p.pilot),prior=p.state;
-     if(p.pilot&&p.state!=='deliver'&&(!pilot||pilot.space!=='town'||pilot.away||!nearPizza(pilot,3))){this.release(p.pilot);continue;}
+     if(p.pilot&&p.state!=='deliver'&&(!pilot||pilot.space!=='town'||pilot.away||!nearPizza(pilot,3)||s.t-p.stamp>3.66)){this.release(p.pilot);continue;}
      const u=s.t-p.stamp<.414?this.sticks.get(p.index):null;
      const hit=p.bumped;
      flightStep(p,u,dt,world);
@@ -503,7 +539,6 @@ export class Kitchen{
      }
      if(prior!==p.state){nextOffer(s);this.changed();}
    }
-   if(near&&s.online&&!s.offer)nextOffer(s);
  }
 }
 export function copyTicket(o){const {effort,...shared}=o;return clone(shared);}

@@ -1,5 +1,5 @@
 import {dist,clone,within,hash} from './math.js';
-import {additions,finishes,product} from './catalogue.js';
+import {additions,finishes,product,reservedShelves,garageRecord} from './catalogue.js';
 import {extensionBays,extension,validateLayout,shellPlan} from './plan.js';
 import {lampStyles,survey} from './survey.js';
 import {recordCash} from './save.js';
@@ -38,6 +38,7 @@ export function transition(base,h,people=[]){
     if(occupied.some(p=>Math.abs((d.y||0)-p.y)<1.79&&dist(p,d)<d.w*.74))return 'Wait for the new doorway to clear';
   }
   for(const p of occupied){
+    if(p.seat==='gardenSeat'&&!same(was.garden?.bench,plan.garden?.bench))return 'The garden bench is in use';
     if(p.seat?.startsWith('item:')){
       const key=p.seat.slice(5),existing=base.items.find(o=>o.id===key),now=h.items.find(o=>o.id===key);
       if(!now||!same(existing,now))return 'The seat is in use';
@@ -186,8 +187,8 @@ export class Draft{
 // Recheck old floor plans on load. Keep an intact house byte-for-byte. When
 // a permanent fixture has moved in an update, only rebox the affected pieces.
 // Keep fish, IDs and variants with their item even if the shelves are full.
-export function collectRepairs(h){
-  const n=Math.min(h.setAside?.length||0,Math.max(0,48-h.storage.length));
+export function collectRepairs(h,reserved=0){
+  const n=Math.min(h.setAside?.length||0,Math.max(0,48-h.storage.length-reserved));
   if(n)h.storage.push(...h.setAside.splice(0,n));
   return n;
 }
@@ -233,11 +234,9 @@ export function refitHome(p){
     const why=Object.hasOwn(product,raw.kind)?validateLayout(candidate):'Unknown furniture';
     if(!why){ready.items=candidate.items;continue;}
     report.reason||=why;
-    const carton={...raw,sealed:false};
-    for(const k of ['x','y','z','parent','rot'])delete carton[k];
-    ready.setAside.push(carton);report.packed++;
+    ready.setAside.push(garageRecord(raw));report.packed++;
   }
-  collectRepairs(ready);
+  collectRepairs(ready,reservedShelves(p));
   if(report.credit)recordCash(p,report.credit,'House refit');
   p.home=ready;
   return report;

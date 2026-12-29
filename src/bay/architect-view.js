@@ -6,6 +6,8 @@ import {group,box,bake,dispose,lit} from './kit.js';
 import {dist,offset,damp,clamp} from './math.js';
 import {homeSpawn,stairs} from './plan.js';
 import {el} from './interface.js';
+import {handMeter,tapeMarks} from './wall-meter.js';
+import {gripHeight} from './wall-grip.js';
 
 const ground='#204c52',ink='#0d2734',butter='#ffce7f',green='#7beabb',red='#ff826a';
 const HALF=Math.PI/2;
@@ -54,7 +56,7 @@ export class ArchitectStage{
       if(!w.doors.some(d=>!d.portal&&o.id===d.id)&&!['garageGate','garageSwitch5.71','garageSwitch6.26'].includes(o.id))o.disabled=true;
     }
     w.finish();
-    this.person=new Person(w.dynamic,g.s.body,g.s.clothes);
+    this.person=new Person(w.dynamic,g.s.body,g.s.clothes);this.meter=null;
     this.lawn=group(w.dynamic);
     box(this.lawn,0,-.15,-5.98,41,.281,34,'#74916d');
     box(this.lawn,0,-.031,9.521,49,.059,1.891,'#b3aea0');
@@ -115,11 +117,21 @@ export class ArchitectStage{
   updateGhost(){
     const w=this.w,a=this.edit.pending;
     if(!w)return;
+    this.dirty=true;this.needsFrame=true;
+    const color=this.edit.issue?red:green;
+    const shape=a&&this.edit.walk?[a.len,a.kind,a.vertical,a.offset].join('/'):'';
+    if(w.ghost&&shape===w.ghostShape){
+      w.ghost.position.set(a.x,.04+a.y,a.z);
+      w.ghost.face.color.set(color);
+      for(const end of w.ghost.posts)end.material=lit(color);
+      return;
+    }
     if(w.ghost)dispose(w.ghost);
-    w.ghost=null;this.dirty=true;this.needsFrame=true;
-    if(!a||!this.edit.walk)return;
+    w.ghost=null;w.ghostShape=shape;
+    if(!shape)return;
     const ghost=w.ghost=group(w.dynamic,a.x,.04+a.y,a.z,a.vertical?-HALF:0);
-    const m=new T.MeshBasicMaterial({transparent:true,opacity:.42,color:this.edit.issue?red:green,depthWrite:false});
+    tapeMarks(ghost,a.len);
+    const m=ghost.face=new T.MeshBasicMaterial({transparent:true,opacity:.42,color,depthWrite:false});
     const len=a.kind==='door'?Math.min(1.42,a.len-.496):a.kind==='window'?Math.min(2,a.len-.496):0;
     const left=(a.offset||0)-len/2,right=(a.offset||0)+len/2;
     const line=(x,y,s,t)=>box(ghost,x,y,0,s,t,.157,m);
@@ -129,7 +141,7 @@ export class ArchitectStage{
       line(a.offset||0,2.718,len,.456);
       if(a.kind==='window')line(a.offset||0,.432,len,.864);
     }else line(0,1.473,a.len,2.946);
-    for(const s of [-1,1])box(ghost,s*a.len*.5,1.481,0,.044,2.96,.221,lit(this.edit.issue?red:green));
+    ghost.posts=[-1,1].map(s=>box(ghost,s*a.len*.5,1.481,0,.044,2.96,.221,lit(color)));
   }
   aim(){
     const p=this.walker;
@@ -189,7 +201,11 @@ export class ArchitectStage{
         c.updateProjectionMatrix();
         c.position.copy(offset(p,p.yaw,0,.094,1.588+.023*p.walk*Math.abs(Math.sin(p.phase))));
         c.rotation.set(p.pitch,-p.yaw,0,'YXZ');
-        this.person.root.visible=true;this.person.place(p);this.person.animate({t:g.elapsed,first:true,pitch:p.pitch,walk:p.walk,phase:p.phase});
+        this.person.root.visible=true;this.person.place(p);
+        const held=e.grip&&e.pending;
+        this.person.animate({t:g.elapsed,first:true,pitch:p.pitch,walk:p.walk,phase:p.phase,hands:held?[gripHeight(p)]:null});
+        if(held)this.meter??=handMeter(this.person,w);
+        this.meter?.(p,held);
         r.render(w.scene,c);
       }else{
         this.person.root.visible=false;

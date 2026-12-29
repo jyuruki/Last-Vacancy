@@ -204,9 +204,9 @@ export class NativeWorld extends World {
   const uv=raw.uvArray||Float32Array.from(raw.uv?.flat()||[]),colors=raw.colorArray||Float32Array.from(raw.colors?.flat()||[]),vertices=source.length/3;
   if(uv.length===vertices*2)geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
   const hasColors=colors.length===vertices*4||colors.length===vertices*3;
-  if(hasColors)geometry.setAttribute('color',new THREE.BufferAttribute(colors,colors.length/vertices,!!(raw.cityCells||raw.trailCells)));
+  if(hasColors)geometry.setAttribute('color',new THREE.BufferAttribute(colors,colors.length/vertices,!!(raw.cityCells||raw.trailCells||raw.bayStreet)));
   if(raw.normalArray)geometry.setAttribute('normal',new THREE.BufferAttribute(raw.normalArray,3,true));
-  else if(!raw.cityCells)geometry.computeVertexNormals();
+  else if(!raw.cityCells&&raw.bayStreet!=='emissive')geometry.computeVertexNormals();
   geometry.computeBoundingSphere();this._geometries.add(geometry);
   const textureKey=raw.texture?.split('/').pop()?.split('.')[0],sky=typeof document!=='undefined'?nativeSkyMaterial(textureKey,this.venue):null;
   let material=sky;
@@ -252,7 +252,7 @@ export class NativeWorld extends World {
   this.materials.set(`native-mesh-${material.id}`,material);
   const mesh=new THREE.Mesh(geometry,material);mesh.name=raw.tag||textureKey||'Native procedural surface';mesh.visible=raw.visible!==false;mesh.userData.nativeSource=raw;
   // Three.js reverses front-face winding for a reflected object transform.
-  const local=raw.trailOrigin||ZERO,unit=local.step??.01;
+  const local=raw.trailOrigin||raw.renderOrigin||ZERO,unit=local.step??.01;
   mesh.matrix.set(unit,0,0,local.x-origin.x,0,0,unit,local.y-origin.y,0,unit,0,local.z-origin.z,0,0,0,1);mesh.matrix.decompose(mesh.position,mesh.quaternion,mesh.scale);mesh.matrixAutoUpdate=false;
   if(sky){mesh.renderOrder=100000;mesh.frustumCulled=false;}
   parent.add(mesh);return mesh;

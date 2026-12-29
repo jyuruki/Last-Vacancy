@@ -1,4 +1,4 @@
-import {clamp,dist,range,wrap,offset,bearing,TAU,mix} from './math.js';
+import {clamp,dist,wrap,bearing,mix} from './math.js';
 
 // Court markings, collision and the scoring referee all use these same metres.
 export const court={x:53,z:38,y:.074,w:19,d:32,playW:15,playD:28,gate:46,gateWidth:2.018,front:22,
@@ -144,6 +144,8 @@ function contact(b,h,events){
  if(dn>.336){
    b.last=h.kind;
    events?.({kind:h.kind,speed:dn,x:b.x,y:b.y,z:b.z});
+ }else if(h.kind==='rim'||h.kind==='glass'){
+   events?.({kind:h.kind,speed:dn,x:b.x,y:b.y,z:b.z,quiet:true});
  }
 }
 function netDrag(b,t){

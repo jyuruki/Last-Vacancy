@@ -70,3 +70,19 @@ test('equipment can move between tracked and flat views without retaining fixtur
   material.dispose();
   model.geometry.dispose();
 });
+
+test('mobile characters keep readable highlights without changing the room or original headset shaders',()=>{
+  for(const softActors of [true,false]){
+    const field=new FixtureLighting([lamp(0)],{softActors});
+    for(const Model of [THREE.SkinnedMesh,THREE.Mesh]){
+      const node=new Model(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial());
+      const shader={uniforms:{},vertexShader:'#include <project_vertex>',fragmentShader:'#include <lights_fragment_end>'};
+      field.apply(node);node.material.onBeforeCompile(shader);
+      const soft=!!(node.isSkinnedMesh&&softActors);
+      assert.equal(shader.fragmentShader.includes('#define LV_SOFT_ACTORS'),soft);
+      assert.equal(node.material.customProgramCacheKey().endsWith('/actor-1'),soft);
+      node.material.dispose();node.geometry.dispose();
+    }
+    assert.equal(field.materials.size,0);field.dispose();
+  }
+});

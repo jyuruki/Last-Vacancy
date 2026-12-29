@@ -1,9 +1,10 @@
-import {group,box,soft,cyl,blob,ring,rod,lit,glass,paint,bake,label,shadow,canvasMat,print,motile} from './kit.js';
-import {plant,flowerBox,cream,bone,brass,ink,oak,maple,pine,wood,wine} from './props.js';
-import {kitchen as K,seatKeys,containers,counterHeight} from './pizza-plan.js';
-import {red,teal,milk,sauce,board,boxcard,boxpaper,steel,rail,emblemPizza,doughBall,scattered} from './pizza-art.js';
+import {seatTarget} from './seating.js';
+import {group,box,soft,cyl,blob,ring,rod,lit,glass,bake,label} from './kit.js';
+import {plant,flowerBox,cream,brass,ink,oak,maple,wood} from './props.js';
+import {kitchen as K,seatKeys,containers,outputRack,doughSlots} from './pizza-plan.js';
+import {red,teal,milk,board,boxcard,boxpaper,steel,rail,emblemPizza,doughBall,scattered} from './pizza-art.js';
 import {food} from './pizza-food.js';
-import {TAU,rng} from './math.js';
+
 
 const H=Math.PI/2,R=Math.PI,creamTile='#f1dbb2',darkRed='#8e2c28',jade='#367674',gold='#ffd27f';
 const fromTop=(p,text,x,y,z,w,h,c,bg=null)=>label(p,text,x,y,z,w,h,c,bg,0,'Bay',-H);
@@ -11,6 +12,7 @@ const checks=(p,x,y,z,n,length,h,w=red,b=cream)=>{
  for(let i=0;i<n;i++)for(let k=0;k<2;k++)
    box(p,x-length*.5+(i+.5)*length/n,y+h*(k-.5),z,length/n,h,.034,(k+i)%2?w:b);
 };
+const pierHandles=[[null,1.428,.135],[.224,1.314,.118]];
 function pierDoor(leaf,width,h){
  for(const s of [-1,1]){
    box(leaf,s*(width/2-.08),h*.5,0,.134,h-.036,.141,teal);
@@ -42,7 +44,7 @@ function shell(w,p){
  }
  // Cream flooring, red inlays in the dining room and cool tile at the stoves.
  for(let n=0;n<2;n++){
-   const [base,x1,z1,c,r,sw,sd]=n?[31.674,28.049,41.937,19,15,13.493,10.263]:[24.084,28.016,31.674,17,11,11.337,7.59];
+   const [base,x1,,c,r,sw,sd]=n?[31.674,28.049,41.937,19,15,13.493,10.263]:[24.084,28.016,31.674,17,11,11.337,7.59];
    for(let i=0;i<c;i++)for(let j=0;j<r;j++){
      const x=x1+(i+.5)*sw/c,z=base+(j+.5)*sd/r;
      const color=(i+j)%2?n?'#90b4a6':'#edc48d':n?'#c2cec0':creamTile;
@@ -55,8 +57,8 @@ function shell(w,p){
  side(30.841,24,5.758);side(37.644,24,3.516);side(39.39,26.454,4.9,-H);
  box(a,34.8,3.377,24,2.185,1.197,.243,wall);
  box(a,39.39,3.35,29.797,.221,1.263,1.9,wall);
- w.pierEntry=w.door('pizzaEntry',34.8,.048,24,R,{width:2.16,height:2.71,draw:pierDoor,auto:4,name:'Open · Pier Pizza'});
- w.door('pizzaPatio',39.39,.044,29.79,H,{width:1.82,height:2.71,draw:pierDoor,auto:4,name:'Open patio door'});
+ w.pierEntry=w.door('pizzaEntry',34.8,.048,24,R,{width:2.16,height:2.71,draw:pierDoor,pulls:pierHandles,auto:4,name:'Open · Pier Pizza'});
+ w.door('pizzaPatio',39.39,.044,29.79,H,{width:1.82,height:2.71,draw:pierDoor,pulls:pierHandles,auto:4,name:'Open patio door'});
  for(const [x,z,b,d] of [[33.741,33,12.095,18.341],[39.749,27.836,.031,7.703],[40.839,33.439,2.124,3.892],[40.839,40.931,2.124,2.464]]){
    box(a,x,3.972,z,b,.212,d,cream);
    box(a,x,4.134,z,b,.142,d,teal);
@@ -161,26 +163,30 @@ function dinner(g,w,p,hot){
      }
      w.solid(bx,.499,zz,patio?.491:1.94,patio?.63:1.049,patio?.505:.729,{owner:seat});
      const px=bx+(!patio?(i===2?-.346:.346):0);
-     w.focus(seat,px,.764,zz,patio?'Sit on patio':'Sit in booth',()=>g.sit(seat,px,.064,zz,s>0?0:R),{size:patio?.481:.622,r:2.307});
+     seatTarget(g,w,seat,px,.764,zz,patio?'Sit on patio':'Sit in booth',[px,.064,zz,s>0?0:R,-.368],{size:patio?.481:.622,r:2.307});
    }
  }
  plant(p,38.754,.065,24.742,1.672,teal,true);
  plant(p,42.366,.069,30.769,1.542,red,true);
 }
 function counter(w,p,hot){
- const z=K.staff.z;
- w.block(28.222,1.94,z,.527,3.871,.237,teal,{root:p});
- w.block(29.371,3.277,z,1.808,1.164,.227,cream,{root:p});
- w.pierStaff=w.door('pizzaStaff',K.staff.x,.061,z,R,{width:1.757,height:2.602,auto:5,name:'Staff door',color:teal,badge:'KITCHEN',bias:-.045});
- const front=group(p,29.371,2.966,z-.184,R);
- label(front,'KITCHEN',0,0,0,1.761,.348,cream,teal);
- box(p,35.928,.516,z,11.343,.949,.77,teal);
- checks(p,35.914,.464,z-.394,47,11.309,.239);
- box(p,35.93,1.033,z,11.411,.134,.989,cream);
- box(p,35.93,.938,z-.442,11.438,.063,.061,brass);
- box(p,35.963,3.221,z,11.358,1.238,.299,teal);
- w.solid(35.928,.561,z,11.341,1.096,.927,{owner:'service'});
- for(const [x,width] of [[30.537,.477],[34.438,.323],[39.676,3.874]]){
+ // Keep the whole swing beside the aisle. A door in front of the rack can
+ // open fully and still trap the cook in the space between leaf and pans.
+ const {x:door,z,width:gap,dir}=K.staff;
+ const west=27.959,left=door-gap/2,right=door+gap/2,east=41.599;
+ const span=east-right,mid=(right+east)/2;
+ w.block((west+left)/2,1.94,z,left-west,3.871,.237,teal,{root:p});
+ w.block(door,3.277,z,gap+.047,1.164,.227,cream,{root:p});
+ w.pierStaff=w.door('pizzaStaff',door,.061,z,dir,{width:gap,height:2.602,auto:5,name:'Staff door',color:teal,badge:'DINING',bias:-.045});
+ const front=group(p,door,2.966,z-.184,R);
+ label(front,'KITCHEN',0,0,0,gap,.348,cream,teal);
+ box(p,mid,.516,z,span,.949,.77,teal);
+ checks(p,mid,.464,z-.394,41,span-.039,.239);
+ box(p,mid,1.033,z,span+.051,.134,.989,cream);
+ box(p,mid,.938,z-.442,span+.081,.063,.061,brass);
+ box(p,mid,3.221,z,span+.039,1.238,.299,teal);
+ w.solid(mid,.561,z,span,1.096,.927,{owner:'service'});
+ for(const [x,width] of [[right+.118,.236],[34.438,.323],[39.676,3.874]]){
    box(p,x,1.858,z,width,1.678,.257,teal);
    w.solid(x,1.865,z,width,1.694,.207);
  }
@@ -188,9 +194,9 @@ function counter(w,p,hot){
    const x=spot.x;
    for(const s of [-1,1]){
      const f=group(p,x,2.948,z+.215*s,s>0?0:R);
-     soft(f,0,0,0,2.64,.578,.146,red);
-     label(f,i?'PICKUP':'ORDER',0,.01,.083,2.433,.427,cream,null,0,'Headland');
-     for(const v of [-1,1])blob(f,v*1.191,0,.079,.042,.042,.043,lit(gold),true);
+     soft(f,0,0,0,i?2.64:2.173,.578,.146,red);
+     label(f,i?'PICKUP':'ORDER',0,.01,.083,i?2.433:1.941,.427,cream,null,0,'Headland');
+     for(const v of [-1,1])blob(f,v*(i?1.191:.977),0,.079,.042,.042,.043,lit(gold),true);
    }
    hot(i?'pickup':'till',spot,0,{size:.892,r:2.828,owner:'service',bias:-.093});
  }
@@ -213,7 +219,7 @@ function counter(w,p,hot){
    box(p,38.778,1.205+i*.084,z+.237,.935,.027,.498,boxpaper);
  }
  for(let i=0;i<4;i++){
-   const a=group(p,31.107,1.106,z-.246+i*.166);
+   const a=group(p,34.104,1.106,z-.246+i*.166);
    cyl(a,0,.123,0,.074,.247,i%2?cream:red,9,1.134);cyl(a,0,.224,0,.091,.025,cream,10);
  }
 }
@@ -238,7 +244,7 @@ function boardFurniture(w,p,hot){
      box(a,0,y+.036,dz,Math.sqrt(radius*radius-dz*dz)*1.93,.015,.121,i%2?'#dc9959':'#e7a860');
    }
    ring(a,0,y+.045,0,.684,.012,cream,H,0,0,36);
-   const bins=group(w.dynamic,x,0,z,R);
+   const bins=group(w.dynamic,x,0,z,R);let ladle;
    for(const [j,v] of containers.entries()){
      const part=group(bins,v.x,y+.038,-v.z);
      if(v.id==='sauce'){
@@ -247,8 +253,10 @@ function boardFurniture(w,p,hot){
        ring(part,0,.126,0,.322,.026,cream,H,0,0,20);
        scattered(part,v.id,0,.124,0,.591,v.d,44);
        for(const s of [-1,1])box(part,s*.39,.092,0,.138,.059,.156,rail);
-       rod(part,[.124,.143,.069],[.354,.231,.16],.023,steel);
-       rod(part,[.346,.224,.156],[.433,.264,.197],.033,wood);
+       ladle=group(part);
+       rod(ladle,[.124,.143,.069],[.354,.231,.16],.023,steel);
+       rod(ladle,[.346,.224,.156],[.433,.264,.197],.033,wood);
+       bake(ladle);ladle.userData.mobile=true;
      }else{
        const w=v.w-.022,d=v.d-.026;
        box(part,0,.032,0,w,.126,d,rail);
@@ -270,7 +278,7 @@ function boardFurniture(w,p,hot){
    box(draw,0,.033,1.124,.813,.092,.062,brass);
    box(draw,0,.151,1.061,2.031,.037,.132,boxpaper);
    const balls=[];
-   for(const dx of [-.596,0,.596]){
+   for(const dx of doughSlots){
      const ball=doughBall(draw,dx,-.047,.778,.202);bake(ball);ball.userData.mobile=true;balls.push(ball);
    }
    bake(draw);
@@ -291,18 +299,24 @@ function boardFurniture(w,p,hot){
    const ticket=group(w.dynamic,x,1.51,z+.899,R);
    box(a,0,1.49,-.931,1.714,.366,.047,rail);
    hot('prep',pos,n,{z:z-.607,size:1.096,r:2.733,y:1.326,bias:-.179,front:q=>q.z<40.058});
-   work.push({pos,draw,balls,bins,ticket});
+   work.push({pos,draw,balls,bins,ladle,ticket});
  }
  return work;
 }
 function tunnel(w,p,hot){
  const {x,z}=K.load;
- const hotBrick='#bb5b36',cold='#445c64';
- box(p,28.96,.554,36.537,1.827,.809,5.991,cold);
+ const cold='#445c64';
+ box(p,28.96,.554,37.274,1.827,.809,4.517,cold);
+ // Open transfer bay under the moving fork, including the two low shelves.
+ box(p,29.111,.133,34.518,2.059,.181,1.065,cold);
+ for(const side of [-1,1]){
+   box(p,29.11+side*1.009,.984,34.097,.048,1.684,.069,brass);
+   box(p,29.11+side*1.009,.295,34.527,.087,.179,1.091,teal);
+ }
  w.solid(28.916,.478,36.676,1.739,.966,5.805,{owner:'load0'});
- for(let j=0;j<31;j++)cyl(p,x,.912,33.698+.187*j,.088,1.356,j%2?'#777f7e':steel,8,1,0,H);
+ for(let j=0;j<24;j++)cyl(p,x,.912,35.053+.187*j,.088,1.356,j%2?'#777f7e':steel,8,1,0,H);
  for(const a of [-1,1]){
-   box(p,x+a*.717,1.003,36.551,.067,.155,5.923,steel);
+   box(p,x+a*.717,1.003,37.269,.067,.155,4.487,steel);
    box(p,x+a*.758,.793,36.853,.057,.127,4.873,brass);
  }
  box(p,x,1.844,36.197,1.758,.395,3.304,red);
@@ -332,15 +346,21 @@ function tunnel(w,p,hot){
    for(const s of [-1,1])box(p,x+s*.179,1.009,zz,.416,.021,.055,red,-s*.541);
  }
  hot('load',K.load,0,{size:.893,r:2.81,y:1.263,bias:-.127});
- const r=K.ready;
- box(p,29.076,.488,33.503,1.925,.878,.962,teal);
- w.solid(29.047,.534,33.526,1.944,1.052,1.014,{owner:'ready0'});
- for(let j=0;j<3;j++)box(p,29.068,.975+j*.301,33.501,1.891,.055,.948,steel);
- for(const s of [-1,1])for(const k of [-1,1])box(p,29.066+s*.91,1.504,33.502+k*.433,.046,1.292,.046,brass);
- box(p,29.068,2.004,33.501,1.902,.359,.947,teal);
- label(p,'READY',30.038,2.004,33.501,.918,.281,milk,null,H);
- label(p,'READY',29.082,2.004,33.991,1.734,.325,milk);
- hot('ready',r,0,{r:2.98,size:.813,y:1.383,bias:-.147});
+ const r=outputRack;
+ box(p,r.x,.188,r.z,2.068,.279,1.016,teal);
+ w.solid(r.x,1.12,r.z,2.078,2.141,1.014,{owner:'ready0'});
+ for(let j=0;j<r.rows;j++){
+   const y=r.top-j*r.gap;
+   box(p,r.x,y-.077,r.z,2.068,.047,1.019,steel);
+   box(p,r.x,y-.079,r.z+.512,2.071,.064,.029,j%2?teal:rail);
+   box(p,r.x+1.037,y-.079,r.z,.028,.064,1.036,j%2?teal:rail);
+   label(p,'ABCDE'[j],r.x+1.067,y+.057,r.z-.452,.149,.169,milk,teal,H);
+ }
+ for(const s of [-1,1])for(const k of [-1,1])box(p,r.x+s*1.029,1.12,r.z+k*.496,.033,1.858,.041,brass);
+ box(p,r.x,2.115,r.z,2.091,.302,1.042,teal);
+ label(p,'READY',r.x+1.052,2.115,r.z,.923,.266,milk,null,H);
+ label(p,'READY',r.x,2.115,r.z+.531,1.726,.292,milk);
+ hot('ready',K.ready,0,{r:2.98,size:.876,y:1.295,bias:-.147});
 }
 function packing(w,p,hot){
  box(p,34.381,.516,35.709,4.074,.814,1.296,teal);
@@ -385,7 +405,7 @@ function dispatch(w,p,hot){
  hot('online',v,0,{r:2.761,size:.581,owner:'dispatch'});
  hot('switch',K.switch,0,{r:2.622,size:.285,bias:-.074,owner:'dispatch'});
  for(const [j,pos] of K.pads.entries()){
-   const {x,y,z}=pos;
+   const {x,z}=pos;
    cyl(p,x,.524,z,.509,.883,teal,9,.726);
    cyl(p,x,.874,z,.642,.189,rail,16);cyl(p,x,.986,z,.606,.055,steel,16);
    ring(p,x,1.024,z,.491,.022,lit('#ffe395'),H,0,0,20);

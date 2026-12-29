@@ -1,5 +1,6 @@
-import {within} from './math.js';
+import {within,clamp} from './math.js';
 import {product,boxSize} from './catalogue.js';
+import {gardenPlan,gardenFloor} from './garden.js';
 import {circulation} from './survey.js';
 
 const H=Math.PI/2;
@@ -11,13 +12,14 @@ export const homeDoors=[
  {id:'yardDoor',x:11,z:-6,w:1.58,h:2.36,dir:0,name:'Garden door'}
 ];
 const access=(name,x,z,radius=.254,y=.04)=>({name,x,z,y,radius});
+const approach=(key,...args)=>({...access(...args),key});
 export const essentials=[
- access('the mirror',-4.5,-1.23),access('the dresser',-1.98,-4.56),access('the wardrobe',-5.36,-1.513),
- access('the bedside report',-5.998,-2.585,.41),access('the house computer',-2.49,2.459,.443),
- access('the radio',1.92,4.575,.299),access('the street',0,8.26),
+ approach('mirror','the mirror',-4.5,-1.23),approach('dresser','the dresser',-1.98,-4.56),approach('wardrobe','the wardrobe',-5.36,-1.513),
+ approach('report','the bedside report',-5.998,-2.585,.41),approach('desk','the house computer',-2.49,2.459,.443),
+ approach('radio','the radio',1.92,4.575,.299),access('the street',0,8.26),
  access('the Impossible Door',0,-5.05),access('the garage',8.1,2.83),
- access('the parcel shelves',8.62,-3.5),access('the key rack',13.44,2.54),
- access('the garage switch',13.982,4.958),access('the garden door',11,-5.04)
+ approach('store','the parcel shelves',8.62,-3.5),approach('keyRack','the key rack',13.44,2.54),
+ approach('garageSwitch','the garage switch',13.982,4.958),access('the garden door',11,-5.04)
 ];
 export const floorZones=[
  {x:0,z:0,w:13.77,d:11.77,y:.04},{x:10.91,z:0,w:7.58,d:11.77,y:.04,id:'garage'}
@@ -78,6 +80,7 @@ export function shellPlan(h){
       west.push([-at,1.41,'door']);doors.push({id:id+'Door',x:-7,z:at,w:1.41,dir:-H,name});
       const room={...b,name,id,y:.04};rooms.push(room);wings.push(room);
       visit.push(access(name,b.x,b.z,.753));
+    if(id==='workshop')visit.push(approach('forge','the workbench',-10.99,3,.525));
     }else west.push([-n,2.28]);
   }
   outside(-7,0,12,H,west,-1,0);
@@ -97,7 +100,7 @@ export function shellPlan(h){
     for(const [x,z,width,dir] of [[0,-6,14,0],[0,6,14,Math.PI],[-7,0,12,H],[7,0,12,-H]])outside(x,z,width,dir,[[-3.45,2.62],[3.45,2.62]],Math.sign(x),Math.sign(z),3.21);
     span(0,0,12,H,[[1,1.92,'door']],3.25,2.91);
     doors.push({id:'guestRoom',x:0,z:-1,y:3.26,w:1.92,dir:H,name:'Guest suite'});
-    visit.push(access('the loft desk',3.26,1.482,.456,3.26),access('the guest bed',-3.827,-1.58,.48,3.26));
+    visit.push(approach('study','the loft desk',3.26,1.482,.456,3.26),access('the guest bed',-3.827,-1.58,.48,3.26));
   }
   for(const b of wings){
     const side=b.z<0?-1:1;
@@ -132,7 +135,7 @@ export function shellPlan(h){
     outside(14.8,-15,6,H,[[0,2.35]],1,0);
     outside(10.9,-18,7.8,0,[[0,3.86]],0,-1);
     doors.push({id:'labGarden',x:7,z:-15,w:1.38,dir:-H,name:'Garden door'});
-    visit.push(access('the lab',10.95,-16.041,.434));
+    visit.push(approach('lab','the lab',10.95,-16.041,.434));
   }
   for(const custom of h.walls){
     const {x,z,vertical,len,kind}=custom,dir=vertical?-H:0,y=custom.y||0;
@@ -168,7 +171,9 @@ export function shellPlan(h){
   if(has('trophy'))fixed('trophy',-12.32,-3,.756,4.492,1.46);
   if(has('research'))fixed('research',11,-17.26,4.86,.86,1.42);
   if(has('workshop'))fixed('workshop',-12.31,3,.783,4.307,1.143);
-  return {walls,doors,windows,fixtures,rooms,partitions,upper,stairs,thresholds,access:visit,spawn:homeSpawn};
+  const garden=gardenPlan(h);
+  if(garden)fixtures.push(...garden.rails,garden.bench,garden.border);
+  return {walls,doors,windows,fixtures,rooms,partitions,upper,stairs,thresholds,access:visit,spawn:homeSpawn,garden};
 }
 export function overlap(a,b,pad=0){
   return Math.abs(a.x-b.x)<(a.w+b.w)/2+pad-.0001&&Math.abs(a.z-b.z)<(a.d+b.d)/2+pad-.0001;
@@ -184,25 +189,52 @@ export function doorZones(plan){
   }).concat([{x:10.9,z:5.42,w:5.9,d:1.33,y:0,h:2.48},
     {x:10.9,z:1.14,w:3.82,d:7.41,y:0,h:1.91}]);
 }
+// The floor mesh is inset from the outside walls. A picture rests against
+// the plaster, with its ends kept inside the room and clear of window frames.
+export function mountWall(plan,spec,eye,aim,floor){
+  let best=null,distance=1.54;
+  for(const b of plan.walls){
+    const vertical=b.d>b.w,normal=vertical?'x':'z',along=vertical?'z':'x';
+    const width=vertical?b.d:b.w,depth=vertical?b.w:b.d;
+    if(width<spec.w||b.y+b.h/2<floor+1.9||b.y-b.h/2>floor+.76)continue;
+    const side=eye[normal]<b[normal]?-1:1;
+    const face=b[normal]+side*(depth/2+spec.d/2+.016);
+    if(Math.abs(aim[normal]-face)>=distance)continue;
+    for(const room of plan.rooms){
+      if(Math.abs(room.y-floor)>.2)continue;
+      const roomDepth=vertical?room.w:room.d,roomWidth=vertical?room.d:room.w;
+      if(Math.abs(face-room[normal])+spec.d/2>roomDepth/2+.046)continue;
+      const lo=Math.max(b[along]-width/2+.01,room[along]-roomWidth/2)+spec.w/2;
+      const hi=Math.min(b[along]+width/2-.01,room[along]+roomWidth/2)-spec.w/2;
+      if(lo>hi)continue;
+      const u=clamp(aim[along],lo,hi),d=Math.hypot(aim[normal]-face,aim[along]-u);
+      if(d>=distance)continue;
+      distance=d;
+      best={[normal]:face,[along]:u,rot:vertical?side*H:side===1?0:Math.PI};
+    }
+  }
+  return best;
+}
 export function placedValid(h,item,plan=shellPlan(h),people=[]){
   const spec=product[item.kind];if(!spec)return 'Unknown object';
   const rect=itemRect(item);
   if(![item.x,item.y,item.z,item.rot].every(Number.isFinite))return 'Choose a surface';
-  const floor=plan.rooms.find(b=>Math.abs(item.x-b.x)+rect.w/2<=b.w/2+.005&&Math.abs(item.z-b.z)+rect.d/2<=b.d/2+.005&&item.y+.05>=b.y&&item.y-b.y<2.62);
-  if(!floor)return 'Keep the footprint inside a room';
-  if(item.y+rect.h>floor.y+3.065)return 'Too close to the ceiling';
-  const wall=spec.type==='wall',rug=spec.type==='rug';
+  const wall=spec.type==='wall',rug=spec.type==='rug',side=Math.abs(Math.sin(item.rot))>.7;
+  const padX=wall&&side?.046:.005,padZ=wall&&!side?.046:.005;
+  const floor=plan.rooms.find(b=>Math.abs(item.x-b.x)+rect.w/2<=b.w/2+padX&&Math.abs(item.z-b.z)+rect.d/2<=b.d/2+padZ&&item.y+.05>=b.y&&item.y-b.y<2.62);
+  const baseArea=floor||(!wall&&gardenFloor(plan,rect));
+  if(!baseArea)return plan.garden?'Use a room or a clear spot in the garden':'Keep the footprint inside a room';
+  if(item.y+rect.h>baseArea.y+3.065)return 'Too close to the ceiling';
   if(wall){
-    const side=Math.abs(Math.sin(item.rot))>.7;
     const surface=plan.walls.find(b=>(b.d>b.w)===side&&overlap(rect,b,.095)&&b.y+b.h/2>item.y+rect.h-.015&&b.y-b.h/2<item.y+.015&&
       (side?Math.abs(item.z-b.z)+rect.d/2<=b.d/2+.012:Math.abs(item.x-b.x)+rect.w/2<=b.w/2+.012));
-    if(!surface)return 'Face a clear wall';
-  }else if(plan.walls.some(b=>overlap(rect,b,.02)&&b.y-b.h/2<item.y+rect.h-.01&&b.y+b.h/2>item.y+.02))return 'Touches a wall';
+    if(!surface||plan.walls.some(b=>overlap(rect,b)&&b.y-b.h/2<item.y+rect.h-.01&&b.y+b.h/2>item.y+.02))return 'Face a clear wall';
+  }else if(plan.walls.some(b=>overlap(rect,b,floor?.02:.095)&&b.y-b.h/2<item.y+rect.h-.01&&b.y+b.h/2>item.y+.02))return 'Touches a wall';
   if(item.parent){
     const base=h.items.find(x=>x.id===item.parent);if(!base||product[base.kind]?.type!=='surface'||spec.type!=='small')return 'Needs a table';
     const support=itemRect(base);
     if(Math.abs(item.x-base.x)+rect.w/2>support.w/2+.008||Math.abs(item.z-base.z)+rect.d/2>support.d/2+.008||Math.abs(item.y-base.y-support.h)>.03)return 'Centre it on the tabletop';
-  }else if(!wall&&Math.abs(item.y-floor.y)>.065)return 'Needs a level surface';
+  }else if(!wall&&Math.abs(item.y-baseArea.y)>.065)return 'Needs a level surface';
   if((!rug&&plan.fixtures.some(b=>overlap(rect,b,.022)&&item.y<b.y+b.h*.5&&item.y+rect.h>b.y-b.h/2))||
      doorZones(plan).some(b=>overlap(rect,b)&&item.y+rect.h>b.y+.01&&item.y<b.y+b.h))return 'Keep handles and fixtures clear';
   if(h.items.some(b=>b.id!==item.id&&b.id!==item.parent&&b.parent!==item.id&&overlap(rect,itemRect(b),.018)&&
@@ -254,19 +286,27 @@ export function wallValid(h,a,plan=shellPlan(h),people=[]){
   return '';
 }
 export function validateLayout(h,people=[],previous=h){
-  const plan=shellPlan(h),solids=[];
+  const plan=shellPlan(h),solids=[],targets=[];
+  for(const p of people)if(p.seat?.startsWith('item:')){
+    const id=p.seat.slice(5),now=h.items.find(o=>o.id===id),old=previous.items.find(o=>o.id===id);
+    if(!old||!now||['kind','x','y','z','rot'].some(k=>now[k]!==old[k]))return 'The seat is in use';
+  }
   for(const item of h.items){
     const reason=placedValid(h,item,plan,people.filter(p=>p.seat!=='item:'+item.id));
     if(reason)return (product[item.kind]?.name||'Furniture')+' · '+reason;
     const b=itemRect(item);
-    if(!['rug','wall'].includes(product[b.kind].type))solids.push({...b,y:b.y+b.h*.5});
+    const {type,name}=product[b.kind];
+    if(type==='rug')continue;
+    const box={...b,id:'item:'+item.id,name,type,rot:item.rot,y:b.y+b.h*.5,floor:item.y>3.16?3.26:.04};
+    if(type!=='wall')solids.push(box);
+    targets.push(box);
   }
   for(const a of h.walls){
     const existing=previous.walls.some(b=>b.id===a.id&&b.x===a.x&&b.z===a.z&&b.y===a.y&&b.kind===a.kind&&b.vertical===a.vertical&&b.len===a.len&&b.offset===a.offset);
     const error=wallValid(h,a,plan,existing?[]:people);if(error)return error;
   }
   if(h.zones.some(z=>z.bay==='garden'&&z.d>7.5&&z.w>3.75)&&h.additions.includes('research'))return 'Leave a path to the lab garden door';
-  return circulation(plan,solids,people);
+  return circulation(plan,solids,people,null,targets);
 }
 export function moveSet(items,old,next){
   const a=next.rot-old.rot,c=Math.cos(a),s=Math.sin(a);

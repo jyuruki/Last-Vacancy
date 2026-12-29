@@ -585,3 +585,96 @@ test('mutation marks follow the crawling torso and share one draw per strain', t
   mark.getMatrixAt(0,transform);
   assert.ok(mark.localToWorld(v().setFromMatrixPosition(transform)).y<.65);
 });
+
+test('a converted fighter holds its lunge, respects a shutter, a sidestep and a second conversion', t=>{
+  for(const change of ['closed','aside','charmed']){
+    let closed=false;
+    const {director:d}=fixture({raycastDistance:(a,b,m)=>closed?.15:m});
+    t.after(()=>d.dispose());
+    const fighter=d.spawn('normal',v(),{practice:true}),target=d.spawn('normal',v(0,0,1),{practice:true});
+    d.convert(fighter,4,{attacker:'guest',weaponId:'Hijacker'});
+    const hp=target.health;
+    d._tickAlly(fighter,.02);assert.equal(fighter.attackAge,0);
+    for(let j=1;j<=10;j++){d.time=j*.02;d._tickAlly(fighter,.02);}
+    assert.equal(target.health,hp);assert.ok(fighter.position.equals(v()));
+    if(change==='closed')closed=true;
+    if(change==='aside')target.position.set(1,0,0);
+    if(change==='charmed')d.convert(target,3);
+    for(let j=11;j<=30;j++){d.time=j*.02;d._tickAlly(fighter,.02);}
+    assert.equal(target.health,hp);assert.ok(fighter.position.equals(v()));
+  }
+});
+
+test('a charm prioritizes this floor, skips blocked goals and credits its owner once at contact',t=>{
+  const kills=[],arcs=[];
+  const {director:d}=fixture({path:()=>[],raycastDistance:(a,b,m)=>b.x>.8?.11:m},{
+    onKill:(e,c)=>kills.push(c),onEvent:e=>{if(e.type==='ally-hit')arcs.push(e);}
+  });
+  t.after(()=>d.dispose());
+  const fighter=d.spawn('normal',v(),{practice:true});
+  d.convert(fighter,5,{attacker:'tourist',weaponId:'MothLantern'});
+  const above=d.spawn('normal',v(0,2.7,0),{practice:true});
+  const blocked=d.spawn('normal',v(1.51,0,0),{practice:true});
+  const target=d.spawn('normal',v(0,0,3.6),{practice:true});
+  assert.equal(d._allyTarget(fighter),blocked);
+  d._tickAlly(fighter,1/60);assert.equal(d._allyTarget(fighter),target);
+  target.position.z=1;target.health=1;
+  for(let i=1;i<49;i++){d.time=i/60;d._tickAlly(fighter,1/60);}
+  assert.ok(!target.alive&&above.alive&&blocked.alive);
+  assert.equal(kills.length,1);assert.equal(arcs.length,1);
+  assert.equal(kills[0].attacker,'tourist');assert.equal(kills[0].weaponId,'MothLantern');
+});
+
+test('a launched resident lands on a real lower deck, stores no midair rewind and recovers from an unsupported edge',t=>{
+  for(const landing of [-3,-Infinity]){
+    const {director:d,player}=fixture({
+      bounds:new THREE.Box3(v(-10,-8,-10),v(10,6,10)),
+      groundY:x=>x<=.85?0:landing,
+      canMove:(x,z,y)=>Math.abs(x)<12&&y>=-10
+    });
+    t.after(()=>d.dispose());
+    const e=d.spawn('normal',v(0,0,4),{stationary:true,practice:true,mutations:[]});
+    d.launch(e,v(2.2,5,0));steps(d,player,0,.74);
+    assert.ok(e.position.x>.85&&e.position.y>0);assert.equal(e.past.length,0);
+    steps(d,player,.74,3);
+    assert.equal(e.launchVelocity,null);
+    if(Number.isFinite(landing))assert.ok(e.position.y===-3&&e.position.x>2);
+    else assert.ok(e.position.equals(v(0,0,4)));
+    assert.ok(e.past.every(s=>s.position.y===e.position.y));
+  }
+});
+test('coincident gravity launches respect a low ceiling even on a long display frame',t=>{
+  const {director:d,player}=fixture({canMove:(x,z,y)=>y>=0&&(y<.49||y>1.16)});
+  t.after(()=>d.dispose());
+  const e=d.spawn('normal',v(0,0,4),{stationary:true,practice:true,mutations:[]});
+  for(let i=0;i<4;i++)d.launch(e,v(0,12,0));
+  assert.equal(e.launchVelocity.y,12);
+  d._tickLaunched(e,.13);assert.ok(e.position.y>0&&e.position.y<.49);
+  steps(d,player,.13,1.21);assert.equal(e.launchVelocity,null);assert.equal(e.position.y,0);
+});
+
+test('an airborne defeat follows the remaining arc and pays only once',t=>{
+  const kills=[];
+  const {director:d,player}=fixture({canMove:(x,z,y)=>y>=0},{onKill:(e,c)=>kills.push(c)});
+  t.after(()=>d.dispose());
+  const e=d.spawn('normal',v(0,0,4),{stationary:true,practice:true,mutations:[]});
+  d.launch(e,v(1.46,5.41,0));steps(d,player,0,.24);
+  assert.ok(e.position.y>.8&&e.airPose.w>.9);
+  assert.ok(Math.abs(e.rig.limbs.leftArm.rotation.z)>.41);
+  d.damage(e,10000,{weaponId:'GravityBreaker',attacker:'one'});const at=e.position.clone();
+  steps(d,player,.24,.48);assert.ok(e.position.y>at.y&&e.position.x>at.x);
+  steps(d,player,.48,1.7);assert.equal(e.launchVelocity,null);assert.equal(e.position.y,0);
+  assert.equal(e.group.position.x,e.position.x);assert.ok(e.group.position.y<.2);
+  assert.equal(kills.length,1);assert.equal(kills[0].attacker,'one');
+});
+test('a guest flight pose releases both shoulders after touching down without an impulse simulation',t=>{
+  const {director:d}=fixture();t.after(()=>d.dispose());
+  const e=d.spawn('normal',v(),{practice:true,mutations:[]}),limbs=e.rig.limbs;
+  const rest=limbs.rightArm.rotation.z;
+  e.remoteRise=0;
+  for(let i=0;i<10;i++)d._animate(e,1/60);
+  assert.ok(Math.abs(limbs.rightArm.rotation.z-rest)>.6);
+  e.remoteRise=undefined;
+  for(let i=0;i<37;i++)d._animate(e,1/60);
+  assert.equal(limbs.rightArm.rotation.z,rest);assert.equal(e.airPose,null);assert.ok(!e.launchVelocity);
+});

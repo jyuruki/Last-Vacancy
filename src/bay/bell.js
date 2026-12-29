@@ -1,14 +1,17 @@
-import {clamp,dist,range,bearing,wrap,id,clone,esc} from './math.js';
-import {line,button,bodyText,title,grid,row} from './interface.js';
-import {dispose,group} from './kit.js';
+import {clamp,dist} from './math.js';
+import {cyl,lit} from './kit.js';
+import {actorWindow} from './passage.js';
+import {findLanding} from './bell-arrival.js';
+import {keepEvade} from './bell-evade.js';
+import {contact} from './bell-contact.js';
 import {success,fail,inRange} from './net.js';
 import {knightLook,knightPose} from './bell-arms.js';
 import {pourBowl} from './bell-devices.js';
 import {bellCity} from './bell-city.js';
 import {vault} from './bell-vault.js';
 import {BellArena,packetHero} from './bell-fight.js';
-import {ensureKnight,makeLoadout,readLoadout,awardBell,blueprint,rollFind,forge,legendaryChoice,choices,weapons,nameOf} from './bell-data.js';
-import {routes,rituals,roomById,publicCity,expedition,recordClear,layoutOK,cityExit,bellOpen,checkpoint,isBell,keyFor,roomAt} from './bell-routes.js';
+import {ensureKnight,makeLoadout,readLoadout,awardBell,rollFind,forge,legendaryChoice,weapons,nameOf} from './bell-data.js';
+import {routes,rituals,publicCity,expedition,recordClear,layoutOK,cityExit,bellOpen,isBell,keyFor} from './bell-routes.js';
 import {Knight} from './bell-mode.js';
 import {openBook,inspectStall,expeditionDoor} from './bell-book.js';
 
@@ -19,10 +22,28 @@ export function installBell(g){
   g.systems.push(bell);
 }
 const empty=()=>({time:0,heroes:[],foes:[],hazards:[],shots:[],states:{}});
+export function visibleKnights(view){
+  const out=empty();
+  out.heroes=view.heroes.map(({id,look,slot,action,swing,progress,hit,guard,down,wait,rising,drawing,draw,nock,wide,full,clash,plant,dodgeYaw,lead,flight})=>
+    ({id,look:look.map((item,i)=>i>=4||i===slot?item:[]),slot,action,swing,progress,hit,guard,down,wait,rising,drawing,draw,nock,wide:guard&&wide||undefined,full:guard&&full||undefined,
+      clash,plant,dodgeYaw:action==='evade'?dodgeYaw:undefined,lead,flight:action==='evade'?flight:undefined}));
+  return out;
+}
 const publicHero=h=>({items:h.look.map(([design,tier])=>({design,tier})),slot:h.slot});
-export function ladle(rig,h){
-  if(h?.carry&&!rig.bowl)rig.bowl=pourBowl(rig.rig);
-  if(rig.bowl){rig.bowl.visible=!!h?.carry;rig.bowl.position.set(.037,1.054,.546);}
+export function ladle(rig,h,subject){
+  const pour=subject?.type==='mould',take=subject?.type==='pot';
+  const show=!!h?.carry||pour&&h.progress<.841;
+  if(!show){if(rig.bowl){rig.bowl.visible=false;rig.brass.visible=false;}return;}
+  if(!rig.bowl){
+    rig.silhouette?.(false);
+    rig.bowl=pourBowl(rig.rig);rig.brass=cyl(rig.rig,0,0,0,.034,.296,lit('#ffb32e'),7,.765);
+  }
+  const v=h.progress||0,tilt=pour?clamp((v-.182)*3.472)*clamp((.842-v)*4.124):0;
+  const lift=pour?1:take?clamp((1-v)*2.324):0;
+  rig.bowl.visible=true;rig.bowl.position.set(.037,1.054+lift*.223,.546+lift*.187);
+  rig.bowl.rotation.x=tilt*1.037;
+  rig.brass.visible=tilt>.482;
+  if(rig.brass.visible){rig.brass.position.set(.119,1.13,.923);rig.brass.scale.y=.208*tilt;}
 }
 class Campaign{
   constructor(g){
@@ -30,6 +51,7 @@ class Campaign{
     this.zones=new Map();this.views={};this.crossings=new Map();this.dirty=false;this.retired=[];
     this.shared=null;this.local=readLoadout(makeLoadout(g.s.bell));this.blank=empty();
     this.io={
+      remote:id=>id!==g.s.id,
       effect:(area,e)=>{if(!n.host){if(g.world?.id===area)this.effect(e);return;}
         for(const a of this.inArea(area))if(dist(a,e)<41)n.event('bfx',e,a.id);},
       hint:(who,text)=>n.event('bmsg',text,who),
@@ -49,13 +71,34 @@ class Campaign{
     n.handle('claimBlade',(a,d)=>this.takeLegend(a,d));
     n.channel('bell',{
       setup:()=>publicCity(this.city),load:(p,initial)=>{if(initial)this.purge();this.sync(p);},
-      write:()=>this.views,read:views=>{this.views=views||{};},
+      write:()=>this.views,
+      intent:()=>g.activity?.id==='knight'&&g.activity.evade?.pin?1:undefined,
+      anchor:(a,next,rolling)=>keepEvade(this.zones.get(a.space)?.heroes.get(a.id),a,next,rolling),
+      forPeer:(v,k)=>{
+        const a=n.actors.get(k);
+        if(!a||a.away)return {};
+        if(v[a.space])return {[a.space]:v[a.space]};
+        if(a.space==='foyer'&&v.bell){
+          const w=g.travel.spaces.get('foyer');
+          const heroes=w&&v.bell.heroes.filter(h=>actorWindow({world:w,p:a},n.actor(h.id)));
+          if(heroes?.length)return {bell:visibleKnights({heroes})};
+        }
+        return {};
+      },
+      read:views=>{this.views=views||{};},
       leave:who=>{this.crossings.delete(who);const a=n.actors.get(who);if(a?.away)return;for(const z of this.zones.values())z.heroes.delete(who);},
-      closed:wasGuest=>{if(wasGuest){this.shared=null;this.purge();}},
-      outfit:a=>{const h=this.heroFor(a);return h?.look?knightLook(publicHero(h)):null;},
+      closed:wasGuest=>{
+        if(wasGuest){this.shared=null;this.purge();}
+        else if(g.avatar?.kind==='bell')g.makePlayer();
+      },
+      outfit:a=>{const h=this.heroFor(a);return h?.look?knightLook(publicHero(h),n.members.get(a.id)?.crest):null;},
+      previewPose:(a,rig)=>{
+        const h=this.heroFor(a);if(h?.look)return knightPose(rig,h,g.elapsed,{...a,...rig.loc},publicHero(h));
+      },
       pose:(a,rig)=>{
         const h=this.heroFor(a);if(!h)return;
-        ladle(rig,h);return knightPose(rig,h,g.elapsed,a,publicHero(h));
+        const o=contact(g,h);ladle(rig,h,o);
+        return knightPose(rig,h,g.elapsed,{...a,...rig.loc},publicHero(h),o);
       }
     });
   }
@@ -65,7 +108,7 @@ class Campaign{
   live(space=this.g.world?.id){return this.views[space]||this.blank;}
   heroFor(a){return isBell(a.space)?this.live(a.space).heroes.find(h=>h.id===a.id):null;}
   me(){return this.live().heroes.find(h=>h.id===this.g.s.id);}
-  dress(w){w.outfit=()=>knightLook(this.local);}
+  dress(w){w.outfit=()=>knightLook(this.local,this.g.net.members.get(this.g.s.id)?.crest);}
   inArea(space){return this.g.net.roster().filter(a=>a.space===space);}
   busy(key){
     const now=performance.now();
@@ -73,7 +116,7 @@ class Campaign{
     return this.inArea('route:'+key).length>0||[...this.crossings.values()].some(t=>t.key===key);
   }
   purge(){
-    this.zones.clear();this.views={};this.crossings.clear();
+    this.bookmark='';this.zones.clear();this.views={};this.crossings.clear();
     for(const k of [...this.g.travel.spaces.keys()])if(isBell(k)&&this.g.world?.id!==k)this.g.travel.drop(k);
   }
   sync(s){
@@ -185,7 +228,7 @@ class Campaign{
     if(outcome.ok)this.views[a.space]=z.state();
     return outcome;
   }
-  depart(a,{key,reset=false,resume=false}){
+  depart(a,{key,reset=false,resume=false,expected}){
     if(!Object.hasOwn(routes,key)||a.space!=='bell')return fail('Enter Cathedral Square first');
     const g=this.g,c=this.city,z=this.zones.get('bell'),h=z?.heroes.get(a.id),s=routes[key].side;
     if(!h||h.down||h.carry||h.action||!h.safe)return fail('Reach a safe position');
@@ -193,29 +236,39 @@ class Campaign{
     const near=dist(a,s?{x:s*51.94,z:0}:{x:0,z:-11.053})<4.227;
     if(!near&&(!resume||!this.route(key)))return fail('Visit the expedition door');
     let r=this.route(key);
+    if(expected!==undefined&&r?.id!==expected)return fail('The expedition has changed. Check the book again.');
     if(r&&!layoutOK(r))return fail('This saved layout needs recovery. A fresh route has not replaced it.');
     if(reset){
       if(!r?.victory||a.id!==g.s.id||this.busy(key))return fail('The host can start a fresh route once everyone leaves');
       this.unload(key);delete c.routes[key];r=null;
     }
     if(!r){r=c.routes[key]=expedition(key);this.changeState();}
-    this.crossings.set(a.id,{key,until:performance.now()+13000});
-    const mate=this.inArea('route:'+key).find(p=>!p.away&&!p.down);
-    const dest=checkpoint(r);
-    const w=g.travel.spaces.get('route:'+key);
-    if(mate&&w){
-      for(const side of [-1,1])for(const shift of [1,-1]){
-        const aim={x:mate.x+side*.832,y:mate.y,z:mate.z+shift*.51,yaw:mate.yaw,pitch:-.096};
-        if(w.safe(aim)&&w.sight({...mate,y:mate.y+1},{...aim,y:aim.y+1},.185)>.971)Object.assign(dest,aim);
-      }
-    }
-    return success({key,route:r.id,dest});
+    this.busy(key);
+    const hold={key,until:performance.now()+13000},area='route:'+key;
+    this.crossings.set(a.id,hold);
+    const cancel=text=>{
+      if(this.crossings.get(a.id)===hold)this.crossings.delete(a.id);
+      return fail(text);
+    };
+    const prepare=w=>{
+      if(!w||this.route(key)!==r||w.routeId!==r.id||this.crossings.get(a.id)!==hold||
+        g.net.actor(a.id)?.space!=='bell')return cancel('The expedition has changed. Check the book again.');
+      const reserved=[];
+      for(const t of this.crossings.values())if(t.key===key&&t.dest)reserved.push(t.dest);
+      const dest=findLanding(w,r,this.inArea(area),reserved,this.zones.get(area));
+      if(!dest)return cancel('The landing is crowded. Wait for a clear space.');
+      hold.dest=dest;
+      return success({key,route:r.id,dest});
+    };
+    const loaded=g.travel.spaces.get(area);
+    if(loaded)return prepare(loaded);
+    return g.travel.space(area).then(prepare).catch(()=>cancel('Could not prepare the expedition. Your route is saved.'));
   }
-  startRoute(key,reset=false,resume=false){
+  startRoute(key,reset=false,resume=false,expected=this.route(key)?.id){
     const g=this.g;
     if(this.transition)return;
     this.transition=true;
-    g.net.request('expedition',{key,reset,resume},async result=>{
+    g.net.request('expedition',{key,reset,resume,expected},async result=>{
       try{
         if(this.route(key)?.id!==result.route||g.world.id!=='bell')return g.tell('The route has changed. Open the door again.');
         g.close();await g.go('route:'+key,result.dest);
@@ -268,7 +321,12 @@ class Campaign{
       g.p.pitch=clamp(g.p.pitch,-.421,.28);
       if(door)g.p.pitch=-.073;
       g.begin(mode);
-      if(!g.net.guest){g.s.bell.location={area:w.id,route:w.routeId||'',time:Date.now()};g.save();}
+      if(w.routeId)this.bookmark=w.routeId;
+      if(!g.net.guest){
+        const book=g.s.bell;
+        book.bookmark=w.routeId||book.bookmark||book.location?.route||'';
+        book.location={area:w.id,route:w.routeId||'',time:Date.now()};g.save();
+      }
     }
     if(prev&&isBell(prev.id)&&w!==prev){
       const z=this.zones.get(prev.id);z?.heroes.delete(g.s.id);

@@ -1,5 +1,5 @@
 import {Vector3,CatmullRomCurve3} from 'three';
-import {clamp,dist,mix,project,rng,within} from './math.js';
+import {clamp,dist,range,mix,project,rng,within} from './math.js';
 
 export const X=[-105,-63,-21,21,69,105],Z=[-69,-27,15,61,99],ROAD=9,SIDE=6.05;
 export const townBounds=[-132,124,-95,123];
@@ -62,8 +62,8 @@ const ease=t=>clamp(t)**2*(3-2*clamp(t));
 for(const branch of ['ridge','narrows']){
   const path=coast[branch],n=path.length-1;
   for(const [i,p] of path.entries()){
-    if(i<11)p.y=mix(8,p.y,ease((i-4)/7));
-    if(n-i<9)p.y=mix(13,p.y,ease((n-i-2)/7));
+    if(i<14)p.y=mix(8,p.y,ease((i-7)/7));
+    if(n-i<12)p.y=mix(13,p.y,ease((n-i-5)/7));
   }
 }
 for(const p of [...coast.start,...coast.end])p.y=Math.max(0,p.y);
@@ -102,12 +102,16 @@ export function roadAt(p,altitude=p.y,prefer=''){
       cost=score;best={...q,seg,lateral,y:q.y+bank(seg)*lateral};
     }
   }
+  if(best&&best.d<7.53){
+    const surface=deckAt(p.x,p.z,altitude,prefer);
+    if(surface&&surface.seg.name===best.seg.name)best.y=surface.y;
+  }
   return best;
 }
 export function bank(s){
   if(s.bridge||s.name==='start'&&s.i<10||s.name==='end'&&s.a.z<175)return 0;
   const n=coast[s.name].length-1;
-  const fade=s.name==='ridge'||s.name==='narrows'?clamp((Math.min(s.i,n-s.i)-4)/4):clamp(Math.min(s.i,n-s.i)/5);
+  const fade=s.name==='ridge'||s.name==='narrows'?clamp(Math.min(s.i-7,n-s.i-4)/4):clamp(Math.min(s.i,n-s.i)/5);
   return Math.sin(s.i*.27)*.036*fade;
 }
 export function shoulder(s,side){
@@ -118,24 +122,124 @@ export function shoulder(s,side){
   if(n-s.i<5&&side===(s.name==='ridge'?-1:1))return false;
   return true;
 }
+// A section is shared by the road mesh, the two public paths and the
+// miniature. Average the tangents at a bend, with one tangent across a fork.
+const firstEnd=segments.find(s=>s.name==='end'),lastStart=segments.filter(s=>s.name==='start').at(-1);
+const sections=new Map();
+for(const [i,s] of segments.entries()){
+  const ends=[0,1].map(t=>{
+    const p=t?s.b:s.a,near=segments[i+(t?1:-1)],same=near?.name===s.name;
+    const edge=!same&&(s.name==='ridge'||s.name==='narrows')?(t?firstEnd:lastStart):s;
+    const dx=same?(s.dx+near.dx)/2:edge.dx,dz=same?(s.dz+near.dz)/2:edge.dz,f=Math.hypot(dx,dz);
+    const k=same?(bank(s)+bank(near))/2:bank(edge);
+    return (r,y=.029)=>[p.x+r*dz/f,p.y+y+k*r,p.z-r*dx/f];
+  });
+  sections.set(s,ends);
+}
+export const roadSection=(s,t)=>sections.get(s)[t];
+// Precompute affine height interpolation on the exact triangles used for
+// the banked road. Centre-line projection alone can jump at a sharp corner.
+const decks=new Map();
+function facet(a,b,c){
+  const bx=b[0]-a[0],bz=b[2]-a[2],cx=c[0]-a[0],cz=c[2]-a[2],d=bx*cz-bz*cx;
+  return {x:a[0],y:a[1],z:a[2],ux:cz/d,uz:-cx/d,vx:-bz/d,vz:bx/d,dy:b[1]-a[1],ey:c[1]-a[1]};
+}
+for(const s of segments){
+  const a=roadSection(s,0),b=roadSection(s,1),facets=[];
+  const add=(l,r)=>{
+    const p=a(l,0),q=b(l,0),t=b(r,0),u=a(r,0);
+    facets.push(facet(p,q,t),facet(p,t,u));
+  };
+  add(-.077,.077);
+  for(const side of [-1,1]){
+    const widths=shoulder(s,side)?[.077,4.713,4.827,5.122,7.16]:[.077,4.713,7.16];
+    for(let i=1;i<widths.length;i++)side>0?add(widths[i-1],widths[i]):add(-widths[i],-widths[i-1]);
+  }
+  const ends=[a(7.16),a(-7.16),b(7.16),b(-7.16)];
+  const x=ends.map(p=>p[0]),z=ends.map(p=>p[2]);
+  decks.set(s,{facets,x0:Math.min(...x)-.0001,x1:Math.max(...x)+.0001,z0:Math.min(...z)-.0001,z1:Math.max(...z)+.0001});
+}
+export function deckAt(x,z,altitude,prefer=''){
+  const list=segBins.get(Math.floor(x/32)*1024+Math.floor(z/32));
+  if(!list)return null;
+  let best=null,score=Infinity;
+  for(const seg of list){
+    const b=decks.get(seg);
+    if(x<b.x0||x>b.x1||z<b.z0||z>b.z1)continue;
+    for(const t of b.facets){
+      const dx=x-t.x,dz=z-t.z,u=t.ux*dx+t.uz*dz,v=t.vx*dx+t.vz*dz;
+      if(u<-.00001||v<-.00001||u+v>1.00001)continue;
+      const y=t.y+t.dy*u+t.ey*v;
+      const value=(Number.isFinite(altitude)?Math.abs(y-altitude):-y)+(prefer&&seg.name!==prefer?.04:0);
+      if(value<score){score=value;best={seg,y};}
+      break;
+    }
+  }
+  return best;
+}
+// Ray parameter is elevation above sea-level streets. Solve directly on
+// each candidate deck rather than assuming a tap lands on y=0. This also
+// handles the visible lower road just beyond the shadow of the overpass.
+export function castDeck(x,z,dx,dz){
+  let top=-Infinity;
+  const x0=Math.min(x,x+dx*36),x1=Math.max(x,x+dx*36),z0=Math.min(z,z+dz*36),z1=Math.max(z,z+dz*36);
+  for(const b of decks.values()){
+    if(x1<b.x0||x0>b.x1||z1<b.z0||z0>b.z1)continue;
+    for(const t of b.facets){
+      const u=t.ux*(x-t.x)+t.uz*(z-t.z),v=t.vx*(x-t.x)+t.vz*(z-t.z);
+      const du=t.ux*dx+t.uz*dz,dv=t.vx*dx+t.vz*dz;
+      const y=(t.y+t.dy*u+t.ey*v)/(1-t.dy*du-t.ey*dv);
+      if(!Number.isFinite(y)||y<=top)continue;
+      const a=u+y*du,c=v+y*dv;
+      if(a>=-.00001&&c>=-.00001&&a+c<=1.00001)top=y;
+    }
+  }
+  return Number.isFinite(top)?{x:x+dx*top,z:z+dz*top,y:top}:null;
+}
+export function coastalBluff(at,i,side){
+  const phase=i*.39+side,hard=.731*Math.sin(i*8.6914),height=at(0,0)[1];
+  const width=14.3+Math.sin(phase)*1.447+hard;
+  const grass=at(side*width,-1.73+.56*Math.cos(phase*1.432));
+  const ledge=at(side*(width+1.27+.581*hard),-2.65+.51*Math.cos(phase*1.432));
+  const mid=at(side*(width+2.47+hard),-3.48-.395*height);
+  const toe=at(side*(width+5.311+.63*hard),-height-2.673);
+  return [at(side*7.151,.016),grass,ledge,mid,toe];
+}
+export function headlandTree(s,at,side){
+  if(s.i%3!==0)return null;
+  const p=at(side*11.78,-1.24);
+  if(p[0]<=137&&p[2]<=147)return null;
+  return roadAt({x:p[0],z:p[2]},p[1])?.d>8.75?p:null;
+}
+export function coastCrossing(s){
+  const n=coast[s.name].length-1;
+  if(s.name==='start')return s.i===n-1||s.i===12;
+  if(s.name==='end')return s.i===3||s.i>7&&s.i<n-7&&s.i%18===0&&!s.bridge;
+  return s.i===9||s.i===n-6||s.i>12&&s.i<n-9&&s.i%18===0;
+}
 export function townGround(x,z,y){
   if(x>=-132&&x<=124&&z>=-95&&z<=123)return 0;
   if(x>=119&&x<=141&&Math.abs(z-37)<3.1)return .04;
   if(x>=119&&x<=134&&Math.abs(z+10)<3.1)return .04;
-  const a=roadAt({x,z},y);
-  return a&&a.d<7.12?a.y:-4;
+  return deckAt(x,z,y)?.y??-4;
 }
 // Top-down selection hits the deck seen from above. Walking, driving and
 // navigation below an overpass instead retain their own elevation.
 export function mapHeight(x,z){
-  let y=townGround(x,z);
-  if(x<300||x>380||z<74||z>151)return y;
-  const list=segBins.get(Math.floor(x/32)*1024+Math.floor(z/32));
-  if(list)for(const s of list){
-    const q=project({x,z},s.a,s.b);
-    if(q.d<7.12)y=Math.max(y,q.y+((x-q.x)*s.dz-(z-q.z)*s.dx)*bank(s));
+  return townGround(x,z);
+}
+// Party checks give a more useful destination than a broad district.
+// Keep precise interiors out of the ordinary walking clock.
+export function crewPlace(p){
+  if(Math.abs(p.x)<2.65&&p.z>6.08&&p.z<8.591)return 'Front porch';
+  if(p.x>7&&p.x<14.8&&Math.abs(p.z)<6.14)return 'Garage';
+  if(Math.abs(p.x)<7&&Math.abs(p.z)<6.12&&p.y>2.9)return 'Home · Upstairs';
+  for(const l of places){
+    if(!l.w||l.id==='home'||!within(p,l))continue;
+    if(l.id==='arcade')return p.y>2.15?'Arcade · Upstairs':'Pixel Tide Arcade';
+    return l.name;
   }
-  return y;
+  return district(p);
 }
 export function district(p){
   if(p.x>124||p.z>123){const a=roadAt(p);return a?.seg.bridge?'Bellwater Bridge':a?.seg.name==='ridge'?'Kite Ridge':a?.seg.name==='narrows'?'The Narrows':p.z>192?'South Point':'Saltglass Coast';}
@@ -162,7 +266,7 @@ for(const z of [-57,-50,-35,26,34,43,49,69,77,84,90])for(const x of [-13,-7,7,13
 export class PathGraph{
   constructor(){this.nodes=[];this.edges=[];this.byKey=new Map();}
   node(p){
-    const k=p.x.toFixed(2)+'/'+p.z.toFixed(2);
+    const k=p.x.toFixed(2)+'/'+p.z.toFixed(2)+'/'+(p.y||0).toFixed(2);
     if(!this.byKey.has(k)){
       const n={x:p.x,z:p.z,y:p.y||0,idx:this.nodes.length,links:[]};
       this.byKey.set(k,n);this.nodes.push(n);
@@ -172,42 +276,62 @@ export class PathGraph{
   connect(a,b,extra=0){
     a=this.node(a);b=this.node(b);
     if(a===b||a.links.some(q=>q.to===b))return;
-    const cost=dist(a,b)+extra;a.links.push({to:b,cost});b.links.push({to:a,cost});this.edges.push([a,b]);
+    const cost=range(a,b)+extra;a.links.push({to:b,cost});b.links.push({to:a,cost});this.edges.push([a,b]);
   }
   nearest(p){
     let best=null,cost=Infinity;
+    const useY=Number.isFinite(p.y);
     for(const [a,b] of this.edges){
-      const q=project(p,a,b);
-      const score=q.d*q.d+(Number.isFinite(p.y)?(q.y-p.y)**2:0);
-      if(score<cost){cost=score;best={...q,a,b};}
+      const dx=b.x-a.x,dz=b.z-a.z,dy=useY?b.y-a.y:0;
+      const t=clamp(((p.x-a.x)*dx+(p.z-a.z)*dz+(useY?p.y-a.y:0)*dy)/(dx*dx+dy*dy+dz*dz||1));
+      const x=a.x+t*dx,z=a.z+t*dz,y=mix(a.y,b.y,t);
+      const score=(p.x-x)**2+(p.z-z)**2+(useY?(p.y-y)**2:0);
+      if(score<cost){cost=score;best={x,y,z,t,d:Math.hypot(p.x-x,p.z-z),a,b};}
     }
     return best;
   }
   route(start,end){
-    const src=this.nearest(start),dest=this.nearest(end);
-    if(!src||!dest)return [];
-    const copy=({x,y,z})=>({x,y,z});
-    if(src.a===dest.a&&src.b===dest.b)return [copy(src),copy(dest)];
+    return this.projectedRoutes(start,[this.nearest(end)])[0];
+  }
+  // The map needs every shop and activity at once. Share one search
+  // from the player's path projection, including the crossing penalties.
+  projectedRoutes(start,destinations){
+    const src=this.nearest(start),copy=({x,y,z})=>({x,y,z});
+    const ends=new Map(),results=destinations.map(dest=>{
+      if(!src||!dest)return {points:[]};
+      if(src.a===dest.a&&src.b===dest.b)return {points:[copy(src),copy(dest)]};
+      const record={dest,best:Infinity,finish:null};
+      for(const n of [dest.a,dest.b]){
+        if(!ends.has(n))ends.set(n,[]);
+        ends.get(n).push(record);
+      }
+      return record;
+    });
+    if(!ends.size)return results.map(r=>r.points);
     const score=new Float64Array(this.nodes.length).fill(Infinity),prev=new Map(),queue=[];
-    for(const n of [src.a,src.b]){score[n.idx]=dist(n,src);queue.push(n);}
-    let best=Infinity,finish=null;
+    for(const n of [src.a,src.b]){score[n.idx]=range(n,src);queue.push(n);}
     while(queue.length){
       let min=0;
       for(let i=1;i<queue.length;i++)if(score[queue[i].idx]<score[queue[min].idx])min=i;
       const n=queue[min];queue[min]=queue[queue.length-1];queue.pop();
       const value=score[n.idx];
-      if(value>best)break;
-      if(n===dest.a||n===dest.b){
-        const cost=value+dist(n,dest);if(cost<best){best=cost;finish=n;}
+      if(results.length===1&&value>results[0].best)break;
+      const at=ends.get(n);
+      if(at)for(const record of at){
+        const cost=value+range(n,record.dest);
+        if(cost<record.best){record.best=cost;record.finish=n;}
       }
       for(const {to,cost} of n.links)if(score[to.idx]>value+cost+.0001){
         score[to.idx]=value+cost;prev.set(to,n);queue.push(to);
       }
     }
-    if(!finish)return [];
-    const result=[copy(dest)];
-    for(let n=finish;n;n=prev.get(n))result.push(copy(n));
-    result.push(copy(src));return result.reverse().filter((p,i,a)=>!i||dist(p,a[i-1])>.04);
+    return results.map(({points,finish,dest})=>{
+      if(points)return points;
+      if(!finish)return [];
+      const result=[copy(dest)];
+      for(let n=finish;n;n=prev.get(n))result.push(copy(n));
+      result.push(copy(src));return result.reverse().filter((p,i,a)=>!i||dist(p,a[i-1])>.04);
+    });
   }
 }
 function buildPaths(){
@@ -228,24 +352,60 @@ function buildPaths(){
     if(h.x>109||h.x< -109)continue;
     const row=near(rows,'z',h.enter.z);row.xs.push(h.x);spurs.push([point(h.x,row.z),h.enter]);
   }
-  for(const [x,z] of [[105+SIDE,15],[-21,99+SIDE]]){near(rows,'z',z).xs.push(x);near(cols,'x',x).zs.push(z);}
   const sorted=a=>Array.from(new Set(a)).sort((a,b)=>a-b);
   for(const {z,xs} of rows){
     const v=sorted(xs);for(let i=1;i<v.length;i++)g.connect(point(v[i-1],z),point(v[i],z));
   }
   for(const {x,zs} of cols){
-    const v=sorted(zs);for(let i=1;i<v.length;i++)g.connect(point(x,v[i-1]),point(x,v[i]));
-  }
-  for(const [a,b] of spurs)g.connect(a,b);
-  for(const name of ['ridge','narrows']){
-    const route=coastLoop(name);let prev=point(105+SIDE,15);
-    for(let i=2;i<route.length-2;i++){
-      const a=route[i-1],b=route[i+1],len=dist(a,b),o=route[i];
-      const p=point(o.x+(b.z-a.z)/len*5.8,o.z-(b.x-a.x)/len*5.8,o.y);
-      g.connect(prev,p);prev=p;
+    const v=sorted(zs);
+    for(let i=1;i<v.length;i++){
+      const start=v[i-1],end=v[i];
+      // Give the bandstand posts, the full-sized garage and the three
+      // loaner bikes a clear berth. Each jog stays on the same pavement.
+      const bends=x===-21+SIDE&&start===-69+SIDE?[[-48,-15.62],[-36,-15.62]]:
+        x===21-SIDE&&start===-27+SIDE?[[-18.9,15.64],[6.6,15.64]]:
+        x===21+SIDE&&start===15+SIDE?[[22.699,27.27],[32,27.27],[33.8,x]]:[];
+      let prev=point(x,start);
+      for(const [z,side] of bends){const p=point(side,z);g.connect(prev,p);prev=p;}
+      g.connect(prev,point(x,end));
     }
-    g.connect(prev,point(-21,99+SIDE));
+  }
+  g.trails=[];
+  for(const [a,b] of spurs){
+    if(b!==place.commons.enter){g.connect(a,b);continue;}
+    // Two visible paths flank the fountain in front of the clock tower.
+    for(const side of [-1,1]){
+      let prev=a;
+      for(const [x,z] of [[0,-36.4],[3.44,-38.23],[3.44,-43.77],[0,-46.2]]){
+        const p=point(side*x,z);g.connect(prev,p);g.trails.push([prev,p]);prev=p;
+      }
+      g.connect(prev,b);g.trails.push([prev,b]);
+    }
+  }
+  const sidePoint=(s,end,side)=>{
+    const [x,y,z]=roadSection(s,end)(side*5.928,0);
+    return point(x,z,y);
+  };
+  for(const s of segments){
+    const n=coast[s.name].length-1;
+    if(s.name==='start'&&s.i===1||s.name==='end'&&s.i===n)continue;
+    for(const side of [-1,1]){
+      if(!shoulder(s,side))continue;
+      const a=s.name==='start'&&s.i===2?point(105+SIDE,15-side*SIDE):sidePoint(s,0,side);
+      const b=s.name==='end'&&s.i===n-1?point(-21-side*SIDE,99+SIDE):sidePoint(s,1,side);
+      g.connect(a,b);
+    }
+    if(coastCrossing(s))g.connect(sidePoint(s,0,-1),sidePoint(s,0,1),1.5);
+  }
+  for(const id of ['ridge','narrows','bridge','point']){
+    const l=place[id],{x,y,z}=g.nearest(l);
+    l.enter=point(x,z,y);
   }
   return g;
 }
 export const paths=buildPaths();
+
+export const shopPalette=[
+ ['#e6b77f','#47695c','#a44937'],['#8cb8ad','#284e56','#ce854a'],['#eed3ac','#466c69','#ba7137'],
+ ['#eebf7e','#86482f','#428181'],['#88a0a8','#384454','#d99243'],['#edce9b','#b53f35','#436660'],['#487185','#213c5e','#e56b67']
+];

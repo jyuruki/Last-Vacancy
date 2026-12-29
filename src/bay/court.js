@@ -1,13 +1,17 @@
-import {group,box,shadow,dispose,lit,ring,v3} from './kit.js';
-import {el,action,line,button,title,bodyText,tabs,slider,icon,row,grid} from './interface.js';
-import {dist,range,bearing,wrap,clamp,damp,offset,forward,mix,clone,esc} from './math.js';
-import {court,hoops,rack,inside,liveActor,closestHoop,attackingHoop,valueAt,rimSide,ballStep,rackBall} from './court-physics.js';
+import {v3} from './kit.js';
+import {el,action,line,title,bodyText,slider,icon} from './interface.js';
+import {dist,bearing,wrap,clamp,damp,offset,esc} from './math.js';
+import {court,hoops,inside,liveActor,closestHoop,attackingHoop,valueAt} from './court-physics.js';
 import {Court,newCourt,points,recordBasket,passTarget,stickPose,athletePose} from './court-game.js';
-import {footwork,finishChoice,finishPose,shotTime,startShot,blockAt,context,motionName} from './court-skill.js';
+import {reviewButton} from './court-review.js';
+import {missNote} from './court-flight.js';
+import {footwork,finishChoice,finishPose,startShot,motionName} from './court-skill.js';
+import {courtPreview,advancePreview,previewState} from './court-preview.js';
+import {inReach,pressBodies} from './court-defense.js';
 import {CourtScene} from './court-art.js';
 import './court.css';
 
-const sounds={bounce:'bounce',floor:'bounce',fence:'slap',glass:'thud',rim:'rim',bracket:'rim',pad:'thud',post:'thud',catch:'slap',make:'swish',block:'slap',
+const sounds={bounce:'bounce',floor:'bounce',fence:'slap',glass:'thud',rim:'rim',bracket:'rim',pad:'thud',post:'thud',catch:'slap',make:'swish',block:'slap',strip:'slap',
    gather:'slap',fake:'step',pass:'swish',release:'swish',leap:'step',rebound:'slap',handoff:'slap'};
 const now=()=>performance.now()*.001;
 const active=a=>liveActor(a)&&(!a.held||a.held==='cedar');
@@ -20,13 +24,16 @@ class Cedar{
    this.g=g;
    const saved=g.s.stats.cedar,state=newCourt(saved);
    this.sim=new Court(state,{
-     now,make:p=>this.credit(p),fx:info=>g.net.event('hoop',info)
+     now,local:g.s.id,make:p=>this.credit(p),fx:info=>g.net.event('hoop',info),
+     review:(id,info)=>g.net.event('shotReview',info,id)
    });
    g.s.stats.cedar=state.board;
    this.serial=-1;this.lastFrame=0;this.roster=[];
    const n=g.net;
    n.grant('basket',recordBasket);
    n.handle('hoops',(a,d)=>active(a)?this.sim.interact(a,d):{ok:false,reason:'Put down other gear at the gate'});
+   this.recent=[];
+   n.on('shotReview',info=>{this.recent.unshift(info);if(this.recent.length>12)this.recent.pop();});
    n.on('hoop',data=>this.hear(data));
    n.channel('court',{
      setup:()=>state,write:()=>this.frame(),
@@ -41,8 +48,12 @@ class Cedar{
      leave:id=>{if(!n.guest)this.sim.leave(id);},
      pose:(a,rig)=>{
        if(!active(a))return;
-       const p=athletePose(this.state,{...a,...rig.loc},this.time);
-       return p;
+       const s=this.state,player={...a,...rig.loc},time=this.time;
+       if(s.owner===a.id&&g.world.court?.root.visible){
+         const v=stickPose(s,player,time);
+         if(v)g.world.court.ball.position.copy(v.ball);
+       }
+       return athletePose(s,player,time);
      }
    });
  }
@@ -68,11 +79,11 @@ class Cedar{
    if(make.id!==g.s.id)g.save();
  }
  hear(data){
-   const g=this.g,s=this.state;
+   const g=this.g;
    if(g.world?.id!=='town')return;
    const d=dist(g.activity?.eye||g.p,court);
    if(d>42)return;
-   const self=data.id===g.s.id,who=local(g),type=data.type;
+   const self=data.id===g.s.id,type=data.type;
    const dx=Number.isFinite(data.x)?data.x:g.p.x,dz=Number.isFinite(data.z)?data.z:g.p.z;
    const distance=dist({x:dx,z:dz},g.p),pan=Math.sin(wrap(bearing(g.p,{x:dx,z:dz})-g.p.yaw));
    const volume=data.speed?clamp(data.speed*.136,.14,1):type==='release'?.43:.706;
@@ -88,15 +99,17 @@ class Cedar{
    if(type==='make'){
      const who=self?'':(data.who||'Player')+' · ';
      const personal=self&&data.distance>(this.previousBest||0)+.04;
-     this.note=actionNote(who+'+'+data.points+'  ·  '+data.distance.toFixed(1)+' m'+(personal?'  ·  Personal best':''),'make');
+     this.note=actionNote(who+'+'+data.points+'  ·  '+data.distance.toFixed(1)+' m'+(personal?'  ·  Personal best':self&&data.result?'  ·  '+data.result:''),'make');
      this.until=g.elapsed+2.476;if(self)g.sound.vibrate(19);
    }else if(type==='miss'&&self){
-     const reason=data.feedback;
-     this.note=actionNote(reason==='Pure'||reason==='On time'?'Off line':reason,'miss');this.until=g.elapsed+1.296;
+     this.note=actionNote(missNote(data.result,data.timing),'miss');this.until=g.elapsed+1.61;
    }else if(type==='release'&&self){
      this.note=actionNote(data.feedback,data.timing==='Pure'?'make':'');this.until=g.elapsed+1.113;
    }else if(type==='fake'&&self){
      this.note=actionNote(data.committed?'Pivot · Shoot or pass':'Pump fake','');this.until=g.elapsed+.924;
+   }else if(type==='strip'){
+     this.note=actionNote(self?'Knocked loose':data.who===g.s.id?'Ball knocked loose · Hold Shield':'Loose ball','');this.until=g.elapsed+1.121;
+     if(self||data.who===g.s.id)g.sound.vibrate(13);
    }else if(type==='block'||type==='rebound'){
      this.note=actionNote(type==='block'?'Blocked':'Rebound','');this.until=g.elapsed+.943;
      if(self)g.sound.vibrate(15);
@@ -132,6 +145,7 @@ class Cedar{
  card(){
    const g=this.g,s=this.state,stats=g.s.stats;
    const p=g.open('Cedar Court',{className:'side'});
+   if(this.recent.length)p.body.append(reviewButton(g,this.recent,()=>this.card()));
    p.body.append(title('Scoreboards'));
    for(const [i,b] of s.board.entries()){
      p.body.append(line(hoops[i].name+' basket',b.twos+' twos · '+b.threes+' threes · '+b.longest.toFixed(1)+' m best',null,points(b)+' pts'));
@@ -142,7 +156,7 @@ class Cedar{
      ['Shoot','Aim horizontally at the basket. Hold Shoot and release in the green band. Drag the shooting thumb to adjust aim. Plant to steady your feet. Lean back to fade away.'],
      ['Handle','Moving and waiting both dribble. Hold Shield against a defender. Tap Fake quickly to keep moving. Hold longer, then fake to plant a pivot foot. You can shoot, pass or drop.'],
      ['Attack','Use Layup inside 3.7 m. Your angle and the defense change the finish. Run straight in, then use Dunk from about 1–1.7 m.'],
-     ['With friends','Face a friend to pass. Step close for a handoff. Time a block to turn away a shot or catch a rebound.'],
+     ['With friends','Face a friend to pass. Step close for a handoff. Time a block to turn away a shot or catch a rebound. Face a dribbler and tap Reach to knock an exposed bounce loose.'],
      ['Practice','Alone, tap Return after shooting for a pass back. The rack recovers a loose ball. Every play starts where you stand.']
    ];
    for(const [x,y] of guide)p.body.append(line(x,y));
@@ -157,7 +171,8 @@ class CourtPlay{
    this.serial=0;this.twist=0;this.fast=-8;this.step=0;this.arc=0;
  }
  get s(){return this.game.state;}
- get me(){return this.game.me;}
+ get me(){return this.game.me&&this.preview?.kind!=='release';}
+ get shown(){return this.preview?previewState(this.preview,this.s,this.game.time):this.s;}
  get mine(){return this.g.s.id;}
  start(){
    const g=this.g;
@@ -173,7 +188,7 @@ class CourtPlay{
  }
  suspend(){
    if(!this.g.net.guest)this.game.sim.leave(this.mine);
-   this.drag=null;this.gather=null;this.heldFake=false;
+   this.drag=null;this.gather=null;this.heldFake=false;this.preview=null;
  }
  inputMode(){
    return this.g.input.touch;
@@ -183,29 +198,51 @@ class CourtPlay{
    if(!this.me||this.gather||this.s.action)return;
    const id=++this.serial,hand=this.s.dribble?.hand||1,localTime=this.game.time;
    const estimate=startShot(g.p,localTime,this.inputMode(),{fast:g.elapsed-this.fast<.353});
-   const v=this.gather={id,at,fake,hand,token:id,...estimate};
+   const v=this.gather={id,at,fake,hand,token:id,reachFrom:{...this.s.ball},...estimate};
    this.game.request({type:'gather',token:id,mobile:this.inputMode()},actual=>{
      if(this.gather===v&&actual){
        Object.assign(v,{...actual,start:localTime});
      }
    },reason=>{if(this.gather===v)this.gather=null;if(reason)g.tell(reason,1.617);});
  }
+ sendMotion(data,gather=null){
+   const g=this.g;
+   if(!g.net.guest)return this.game.request(data);
+   if(this.preview&&this.preview.kind===data.type)return;
+   const view=courtPreview(this.s,local(g),g.net.people('town').filter(active),data,gather);
+   if(view)this.preview=view;
+   this.game.request(data,null,why=>{
+     if(view===this.preview)this.preview=null;
+     if(why&&g.activity===this)g.tell(why,1.446);
+   });
+ }
  release(k,phase,held){
    const a=this.gather,g=this.g;
    if(!a)return;
    this.gather=null;this.meter.hidden=true;
    const type=phase==='cancel'?'cancel':k==='extra'||a.fake?'fake':'release';
-   this.game.request({type,token:a.id,held,assist:g.opt.assist,calibration:g.opt.shotDelay||0});
+   this.sendMotion({type,token:a.id,held,assist:g.opt.assist,calibration:g.opt.shotDelay||0},a);
    if(type==='release'&&held>.148)this.shotAt=g.elapsed;
+ }
+ commitAim(){
+   const g=this.g;
+   if(g.cameraMode===2||g.panel||!g.input)return;
+   const {dx,dy}=g.input.takeLook();
+   if(!dx&&!dy)return;
+   const gain=this.gather?.683:1;
+   g.p.yaw=wrap(g.p.yaw+dx*gain);g.p.pitch=clamp(g.p.pitch+dy*gain,-1.382,1.25);
+   this.turned=g.elapsed;
  }
  act(k,phase,at,held){
    const down=phase==='down',g=this.g,p=this.game,s=this.s;
+   if(phase!=='cancel'&&['main','extra','alt','second','toggle','jump'].includes(k))this.commitAim();
    if(k==='view'||k==='menu'||k==='map'||k==='sprint'||k==='pause'||k==='use')return false;
    if(k==='book'||k==='list'){if(down)p.card();return true;}
    if(k==='main'){
      if(down){
        if(this.me)this.begin(at);
-       else if(!s.owner&&s.mode!=='rack'){
+       else if(s.owner&&s.owner!==this.mine)this.sendMotion({type:'reach'});
+       else if(s.mode!=='rack'){
          if(this.nearBall())p.grab(false);
          else p.request({type:'call'},reply=>{if(reply?.wait)g.tell('Return after the bounce',1.184);});
        }
@@ -224,8 +261,8 @@ class CourtPlay{
      return true;
    }
    if(!down)return true;
-   if(k==='jump')p.request({type:'jump'});
-   if(k==='second'||k==='alt')p.request({type:'finish',dunk:k==='alt'});
+   if(k==='jump')this.sendMotion({type:'jump'});
+   if(k==='second'||k==='alt')this.sendMotion({type:'finish',dunk:k==='alt'});
    if(k==='toggle')p.request({type:'pass'});
    if(k==='drop')p.request({type:'drop'});
    return true;
@@ -235,7 +272,7 @@ class CourtPlay{
    if(code==='KeyB')return 'book';
  }
  move(dt,u){
-   const g=this.g,w=g.world,p=g.p,s=this.s;
+   const g=this.g,w=g.world,p=g.p,s=this.shown;
    const act=s.air?.id===this.mine?s.air:null;
    if(act){
      const v=finishPose(act,this.game.time-act.start);
@@ -245,13 +282,16 @@ class CourtPlay{
    }
    const guard=!!s.guard[this.mine],frozen=!!(this.me&&s.pivot),a=this.gather;
    const locked=this.me&&s.action?.kind==='fake';
-   const pace=locked?.46:s.dribble?.shield&&this.me?.669:a?a.motion==='plant'?.074:a.motion==='pullup'?.264:.536:1;
+   const pace=s.defense?.[this.mine]?.452:locked?.46:s.dribble?.shield&&this.me?.669:a?a.motion==='plant'?.074:a.motion==='pullup'?.264:.536:1;
    const last={x:p.x,z:p.z};
    const result=footwork(p,u,dt,{pace,frozen,air:guard});
    if(frozen){p.vx=p.vz=0;}
    if(result.speed>4.82)this.fast=g.elapsed;
    this.twist=damp(this.twist,result.lean,12.29,dt);
-   if(!frozen)w.move(p,p.vx*dt,p.vz*dt);
+   if(!frozen){
+     w.move(p,p.vx*dt,p.vz*dt);
+     if(g.net.active)pressBodies(w,p,g.net.people('town'),dt);
+   }
    if(this.me){p.x=clamp(p.x,43.865,62.135);p.z=clamp(p.z,22.333,53.663);}
    const ground=w.ground(p.x,p.z,p.y);
    if(p.air){p.vy-=13.8*dt;p.y+=p.vy*dt;if(p.y<=ground){p.air=false;p.y=ground;p.vy=0;}}
@@ -276,33 +316,36 @@ class CourtPlay{
    return false;
  }
  tick(dt,u){
+   if(this.preview&&!advancePreview(this.preview,this.s,this.game.time,dt))this.preview=null;
    if(this.gather&&(!this.me||this.nowHeld()>4.46))this.gather=null;
    if(this.gather&&!this.gather.ticked&&this.nowHeld()>this.gather.point-.061){
      this.gather.ticked=true;this.g.sound.vibrate(6);
    }
    const g=this.g,p=g.p;
-   const target=attackingHoop(p),d=dist(p,target);
+   const target=attackingHoop(p),d=dist(p,target),view=this.shown;
    const aligned=Math.abs(wrap(bearing(p,target)-p.yaw))<.491;
    let lift=0;
    if(this.me&&aligned){
      const angle=Math.atan2(target.y-(p.y+p.eye),Math.max(1.46,d));
      lift=clamp(angle-p.pitch-(this.gather?-.096:.166),0,.704);
-   }else if(this.s.shot?.id===this.mine&&!this.s.ball.landed&&aligned){
-     const b=this.s.ball;
+   }else if(view.shot?.id===this.mine&&!view.ball.landed&&aligned){
+     const b=view.ball;
      const angle=Math.atan2(b.y-p.eye-p.y,Math.max(2.11,dist(p,b)));
      lift=clamp(angle-p.pitch-.217,0,.71);
    }
    if(g.elapsed-(this.turned??-20)<.296)lift*=.47;
+   if(!this.gather&&this.me)lift*=clamp((p.pitch+.53)/.316);
    this.arc=damp(this.arc,lift,g.opt.shake>0?8.831:15,dt);
  }
  nowHeld(){return Math.max(0,(performance.now()-(this.gather?.at??performance.now()))*.001);}
  visual(){
-   const s=this.s;
+   const s=this.shown;
    if(!this.gather||!this.me)return s;
    const act={...this.gather,start:this.game.time-this.nowHeld()};
    return {...s,action:act};
  }
  visualBall(){
+   if(this.preview?.ball)return this.preview.ball;
    const p=stickPose(this.visual(),local(this.g),this.game.time);
    return p?.ball;
  }
@@ -317,8 +360,9 @@ class CourtPlay{
    const yaw=p.yaw,pitch=clamp(p.pitch+this.arc,-1.38,1.252);
    const shake=g.opt.shake;
    const eye=a.y+p.eye-(pose.duck||0)*.306+Math.sin(p.phase*2)*.032*p.walk*shake;
-   const pos=offset({x:p.x,y:eye,z:p.z},yaw,0,.061);
-   if(!g.third)return {pos,yaw,pitch,smooth:36,fov:72+clamp(speed(p)/6)*4,roll:this.twist*.009*shake};
+   const down=clamp((-pitch-.29)/.503);
+   const pos=offset({x:p.x,y:eye,z:p.z},yaw,0,(this.me?-.035:.061)+down*(this.me?.209:.128),this.me?-.038:0);
+   if(!g.third)return {pos,yaw,pitch,smooth:36,fov:76+clamp(speed(p)/6)*4,roll:this.twist*.009*shake};
    const target=v3(p.x,eye-.17,p.z);
    const view=clamp(pitch-.193,-1.187,.719);
    const want=offset(target,yaw,0,-3.385*Math.cos(view),.608-Math.sin(view)*3.385);
@@ -329,7 +373,7 @@ class CourtPlay{
  }
  nearBall(){
    const s=this.s,b=s.ball,a=this.g.p;
-   return s.mode!=='rack'&&!s.owner&&dist(a,b)<1.683&&b.y<2.19&&s.t-s.since>.43;
+   return s.mode!=='rack'&&!s.owner&&dist(a,b)<1.683&&b.y<2.19&&s.t>=s.looseUntil&&(s.mode!=='shot'||s.t-s.since>.43);
  }
  render(){
    const g=this.g,a=this.gather;
@@ -363,15 +407,16 @@ class CourtPlay{
    this.marker.style.transform='translate(-50%,-50%) rotate('+angle+'rad)';
  }
  hud(base){
-   const game=this.game,g=this.g,s=this.s,p=g.p,items=[];
+   const game=this.game,g=this.g,s=this.shown,p=g.p,items=[];
    const h=attackingHoop(p),d=dist(p,h),mate=passTarget(p,g.net.people('town'));
    const note=g.elapsed<game.until?game.note:'';
    const score=s.board.map((b,i)=>'<span>'+hoops[i].name+' <b>'+points(b)+'</b></span>').join('<i></i>');
    let hint='',focus=base.title,sub=base.sub;
-   const airborne=s.air?.id===this.mine;
+   const airborne=s.air?.id===this.mine||this.me&&s.receive?.leap;
    if(airborne){
      focus='';sub='';
-     if(!s.air.released)hint=motionName[s.air.motion];
+     if(s.receive?.leap)hint='Secure the rebound';
+     else if(!s.air.released)hint=motionName[s.air.motion];
    }else if(this.me){
      if(g.focus?.id!=='cedarGate'){focus='';sub='';}
      items.push(action('main','Shoot','aim','major',true));
@@ -392,7 +437,9 @@ class CourtPlay{
        const near=this.nearBall();
        if(near||!g.net.people('town').some(active))items.push(action('main',near?'Catch':'Return',near?'use':'rotate',near?'major':''));
      }
-     items.push(action('jump','Block','jump','',true));
+     if(s.owner&&!s.action&&!s.pivot&&!s.receive&&!s.guard[this.mine]&&!s.defense?.[this.mine]&&inReach(p,g.net.actor(s.owner)))
+       items.push(action('main','Reach','use','major',true));
+     if(!s.defense?.[this.mine])items.push(action('jump','Block','jump','',true));
    }else if(!focus)hint='Pick up the ball by the north gate';
    if(!g.opt.sprint)items.push(action('sprint',g.sprint?'Walk':'Run','sprint'));
    const metric=this.me&&!this.gather&&!airborne?'<div class="court-line">'+d.toFixed(1)+' m · '+valueAt(p,h)+' PT</div>':'';

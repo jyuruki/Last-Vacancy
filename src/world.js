@@ -79,7 +79,7 @@ export class World {
     const sun=new THREE.DirectionalLight(v==='Inbetween'?0xffdbac:0xd6e9f4,v==='Nature'?1.6:.95);sun.position.set(40,80,20);this.group.add(sun);
   }
   _installFixtureLighting(sources){
-    this.fixtureLighting = new FixtureLighting(sources);
+    this.fixtureLighting = new FixtureLighting(sources,{softActors:!!this.mobileView});
     this.fixtureLighting.apply(this.group);
     this._lightNewObject = event => this.fixtureLighting.apply(event.child);
     this.scene.addEventListener('childadded',this._lightNewObject);

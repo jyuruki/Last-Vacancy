@@ -1,4 +1,4 @@
-import {clamp,bearing,dist,mix,offset,wrap} from './math.js';
+import {bearing,dist,mix,offset,wrap} from './math.js';
 import {along,coast,lengths} from './geography.js';
 
 const turn=8.16,homeward=[{x:-21,z:99,y:0}];
@@ -12,7 +12,7 @@ homeward.push(along(coast.start,launch/lengths(coast.start)));
 export const returnRoad=homeward;
 function frame(path,f,section){
   const p=along(path,f),q=along(path,f-.0005),r=along(path,f+.0005),yaw=bearing(q,r);
-  return {...p,yaw,dx:Math.sin(yaw),dz:-Math.cos(yaw),section,half:section==='town'?5.67:6.91};
+  return {...p,yaw,dx:Math.sin(yaw),dz:-Math.cos(yaw),section,metres:f*lengths(path),half:section==='town'?5.67:6.91};
 }
 function course(id,sprint){
   const gates=[],split=sprint?12:13,join=sprint?33:36,end=sprint?45:89;
@@ -108,9 +108,10 @@ export class Trace{
       this.view.setInt16(i+4,Math.round(c.z*50),true);this.view.setInt16(i+6,Math.round(c.yaw*5000),true);
     }
   }
-  encode(){
+  encode(until=Infinity){
     let s='';
-    for(let i=0;i<this.n*8;i+=8192)s+=String.fromCharCode(...this.bytes.subarray(i,Math.min(i+8192,this.n*8)));
+    const length=Math.min(this.n,Math.floor(until*10+.001)+1)*8;
+    for(let i=0;i<length;i+=8192)s+=String.fromCharCode(...this.bytes.subarray(i,Math.min(i+8192,length)));
     return btoa(s);
   }
   get(i){

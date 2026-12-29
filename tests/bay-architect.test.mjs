@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blank,migrate,pack,unpack,recover} from '../src/bay/save.js';
-import {additions} from '../src/bay/catalogue.js';
-import {shellPlan,extension,validateLayout,moveSet,placedValid,homeSpawn} from '../src/bay/plan.js';
+import {additions,product} from '../src/bay/catalogue.js';
+import {rollCatch} from '../src/bay/fish-data.js';
+import {shellPlan,extension,validateLayout,moveSet,placedValid,homeSpawn,mountWall} from '../src/bay/plan.js';
 import {survey} from '../src/bay/survey.js';
 import {design,Draft,quote,settlePlan,revision,finishRoom,transition,refitHome,collectRepairs} from '../src/bay/construction.js';
 
@@ -10,6 +11,31 @@ function part(x,z,len=3,kind='wall',vertical=false,id='stud-A',y=0){
   return {id,x,z,y,vertical,len,kind,offset:0};
 }
 const divider=()=>part(-3.375,3.5,2.75);
+test('wall art can reach the plaster, change height and stay clear of glazing, corners and stairs',()=>{
+  const h=blank().home,p=shellPlan(h),eye={x:-4,z:4.7};
+  for(const kind of ['print','neon','fold','lift','rail']){
+    const spec=product[kind],mount=(x,z)=>mountWall(p,spec,eye,{x,z},.04);
+    assert.equal(mount(-7,3),null);
+    const north=mount(-7,4.48),south=mount(-7,5.99);
+    assert.ok(north.z>=4.14+spec.w/2);assert.ok(south.z<=5.886-spec.w/2);
+    assert.equal(north.rot,Math.PI/2);
+    for(const chosen of [north,south]){
+      const a={id:'wall',kind,...chosen,y:1.24};
+      assert.equal(placedValid(h,a),'');
+      assert.equal(validateLayout({...h,items:[a]}),'');
+      assert.notEqual(placedValid(h,{...a,z:3}),'');
+      assert.notEqual(placedValid(h,{...a,x:-6.957}),'');
+      assert.notEqual(placedValid(h,{...a,x:-6.35}),'');
+      assert.match(placedValid(h,{...a,y:2.54}),/ceiling/);
+      assert.ok(placedValid({...h,items:[a]},{...a,id:'other'}));
+    }
+  }
+  h.additions.push('upper');
+  const floor=shellPlan(h),aim={x:7,z:-.68};
+  const loft=mountWall(floor,product.neon,{x:4,z:-1},aim,3.26);
+  assert.equal(loft.rot,-Math.PI/2);
+  assert.ok(placedValid(h,{kind:'neon',...loft,y:4.36})); // the stairwell
+});
 const nook=(offset=0,kind='door')=>[
   {...part(-4.125,4.25,5.75,kind),offset},
   part(-1.25,5.125,1.75,'window',true,'stud-B')
@@ -147,7 +173,7 @@ test('An old house keeps paid additions and fish while incompatible furniture wa
   const p=blank(),h=p.home;
   h.additions=['upper','trophy','workshop','research'];
   h.storage=Array.from({length:48},(_,i)=>({id:'box'+i,kind:'fern'}));
-  const tank={...item('tank',6.08,-3.152),aquarium:{fish:[{id:'myfish'}],size:1,theme:0}};
+  const tank={...item('tank',6.08,-3.152),aquarium:{fish:[rollCatch('myfish',0,0,9000)],size:1,theme:0}};
   h.items=[item('table',-3.816,3.49),tank];
   const fixed=refitHome(p);
   assert.equal(fixed.packed,1);assert.equal(fixed.credit,0);

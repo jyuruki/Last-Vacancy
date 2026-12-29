@@ -5,12 +5,14 @@ import {group,blob,lit,dispose} from './kit.js';
 import {fingers,makeSupplies,poseSupply,armTo,wristInRig,timed,PHASE} from './weapon-hands.js';
 import {rigWeapon,operate,shortArm,opticMount} from './weapon-parts.js';
 import {gunArt,knifeArt} from './weapon-shapes.js';
+import {finishFor} from './career.js';
+import {poseTonic} from './tonic.js';
 
 const readyHeight={Pistol:.128,Carbine:.173};
 const amber='#fff39c';
 function heldOnly(obj){obj.traverse(o=>{o.castShadow=false;o.receiveShadow=false;});}
 
-export function ammoWidget(name,loaded,reserve,previous=''){
+export function ammoWidget(name,loaded,reserve,previous='',charge=null){
   const mag=typeof loaded==='number'?String(loaded).padStart(2,'0'):String(loaded);
   const before=String(previous).padStart(mag.length,'0');
   const digits=[...mag].map((n,i)=>{
@@ -18,8 +20,9 @@ export function ammoWidget(name,loaded,reserve,previous=''){
     const flip=previous!==''&&old!==n&&/\d/.test(old)&&/\d/.test(n);
     return '<b'+(flip?' class="turn" data-from="'+old+'"':'')+'><span>'+esc(n)+'</span></b>';
   }).join('');
+  const toll=charge==null?'':'<span class="toll t'+charge+'" role="img" aria-label="'+charge+' of 3 shots charged"><em></em><em></em><em></em></span>';
   return '<div class="ammo'+(loaded===0?' empty':'')+'"><small>'+esc(name)+'</small><div><strong aria-label="'+esc(mag)+' loaded">'+digits+
-    '</strong><i><small>Reserve</small>'+esc(String(reserve))+'</i></div></div>';
+    '</strong><i><small>Reserve</small>'+esc(String(reserve))+'</i></div>'+toll+'</div>';
 }
 
 // Never use the visible barrel for hit selection. The player's camera ray,
@@ -37,10 +40,11 @@ export class FirstPersonKit{
     this.change(id,options.sight,options.tune);
   }
   counter(gun,free=false){
-    const mag=gun.mag;
-    if(gun.id!==this.lastId||mag!==this.mag||free!==this.training||this.reserve!==gun.free+gun.paid-mag){
+    const mag=gun.mag,charge=gun.id==='Harvester'?gun.charge||0:null;
+    if(charge!==this.charge||gun.id!==this.lastId||mag!==this.mag||free!==this.training||this.reserve!==gun.free+gun.paid-mag){
       this.training=free;this.reserve=gun.free+gun.paid-mag;
-      this.meter=ammoWidget(WEAPON_BY_ID[gun.id].name,mag,free?'∞':this.reserve,this.lastId===gun.id?this.mag:'');
+      this.meter=ammoWidget(WEAPON_BY_ID[gun.id].name,mag,free?'∞':this.reserve,this.lastId===gun.id?this.mag:'',charge);
+      this.charge=charge;
       this.mag=mag;this.lastId=gun.id;
     }
     return this.meter;
@@ -58,18 +62,19 @@ export class FirstPersonKit{
   }
   mount(gun,id,detailed){
     this.release();this.gun=gun;this.detailedArt=detailed;
+    gun.userData.finish=this.finish;
     this.gunSlot.add(gun);
     if(id!=='Knife'){
       this.rig=rigWeapon(gun,id,this.sight);
-      const builtIn=detailed&&id==='Marksman'&&this.sight==='Magnified';
+      const builtIn=id==='Marksman'&&this.sight==='Magnified';
       attachSight(gun,id,builtIn?'Iron':this.sight);
-      this.mountArt=opticMount(gun,id,this.sight,detailed);
+      this.mountArt=opticMount(gun,id,this.sight);
       const muzzle=gun.userData.muzzlePosition;
       if(muzzle)this.flash.position.copy(muzzle);
       else this.flash.position.set(0,.06,-(gun.userData.barrel||.291));
       this.flash.position.z-=.058;
       this.rail=gun.userData.sightHeight+(this.sight==='Iron'?.004:0);
-      if(this.sight==='Iron'&&detailed&&readyHeight[id])this.rail=readyHeight[id];
+      if(this.sight==='Iron'&&readyHeight[id])this.rail=readyHeight[id];
       if(detailed)gun.traverse(o=>{
         if(!o.isMesh||o.userData.nativeOptic)return;
         for(const m of [].concat(o.material))if(m.emissive&&!m.userData.shared){
@@ -84,11 +89,11 @@ export class FirstPersonKit{
     if(id!=='Knife'&&(g.opt.power||g.opt.render==='low'))return;
     try{
       const models=await import('../models.js');
-      const packed=this.tune===3;
-      if(id!=='Knife')await models.prepareWeaponArt(id,'default',{packed});
+      const packed=this.tune===3,finish=this.finish;
+      if(id!=='Knife'||finish!=='default')await models.prepareWeaponArt(id,finish,{packed});
       if(stamp!==this.stamp||this.closed)return;
       if(id==='Knife'){
-        const blade=models.createKnife();
+        const blade=models.createKnife(finish);
         // Grip along local Y, edge on the leading side.
         blade.rotation.set(Math.PI/2,0,0);
         blade.position.y=.015;
@@ -100,7 +105,7 @@ export class FirstPersonKit{
           }
         });
         this.mount(blade,id,true);
-      }else this.mount(models.createGun(id,'default',{packed}),id,true);
+      }else this.mount(models.createGun(id,finish,{packed}),id,true);
     }catch(error){
       if(!this.closed&&stamp===this.stamp)this.artIssue=error.message;
     }
@@ -112,7 +117,8 @@ export class FirstPersonKit{
     this.id=id;this.sight=id==='Knife'?'Iron':sight||g.s.sights[id]||'Iron';
     this.tune=tune??g.s.tuning[id]??0;
     this.swap=quick?.084:.224;
-    this.mount(id==='Knife'?knifeArt():gunArt(id,'Iron',true),id,false);
+    this.finish=finishFor(g.s,id);
+    this.mount(id==='Knife'?knifeArt(this.finish):gunArt(id,this.sight,true,this.finish,true),id,false);
     this.kick=this.recoil=0;this.shotAge=2;
     this.aim=0;this.detailed(id,this.stamp);
   }
@@ -158,7 +164,7 @@ export class FirstPersonKit{
     armTo(rig,0,a,low,this.g.p.pitch);armTo(rig,1,b,low,this.g.p.pitch);
     return [a.toArray(),b.toArray()];
   }
-  render(dt,{ads=false,reload=0,slash=0,inspect=0,grenade=0,aid=0,hidden=false}={}){
+  render(dt,{ads=false,reload=0,slash=0,inspect=0,grenade=0,aid=0,tonic,sip=0,hidden=false}={}){
     const g=this.g,cam=g.camera,p=g.p,rig=g.avatar;
     const knife=this.id==='Knife',short=shortArm(this.id),recover=timed(reload,0,.219,.749,1);
     this.swap=Math.max(0,this.swap-dt);this.kick=Math.max(0,this.kick-dt);this.shotAge+=dt;
@@ -206,6 +212,7 @@ export class FirstPersonKit{
         off.rotateY(-.62);off.rotateZ(.53);
       }
     }
+    if(sip||this.bottle?.visible)poseTonic(this,tonic,!ads&&!supply&&this.shotAge>.089?sip:0,{x,y,z,camera:cam.quaternion});
     this.flash.visible=this.kick>.021&&!knife&&!supply;
     if(this.flash.visible)this.flash.rotation.z+=dt*54;
     if(reload>0&&reload<1){

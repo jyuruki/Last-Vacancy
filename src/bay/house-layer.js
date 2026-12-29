@@ -9,11 +9,11 @@ export function installLayer(g,world,build){
   const doorState=new Map(),gate=prior?.garage;
   if(prior){
     for(const d of prior.doorList){
-      doorState.set(d.id,{x:d.x,z:d.z,t:d.t,open:d.open,sign:d.sign,moving:d.moving,auto:d.auto,autoTime:d.autoTime,preview:d.preview});
+      doorState.set(d.id,{x:d.x,z:d.z,t:d.t,open:d.open,sign:d.sign,moving:d.moving,auto:d.auto,autoTime:d.autoTime,latchTime:d.latchTime,preview:d.preview});
       d.preview=false;
-      if(d.target){d.target.dispose();g.travel.targets.delete(d);}
+      if(d.target)g.travel.release(d);
     }
-    if(world.mirrorTarget)world.mirrorTarget.texture.userData.shared=true;
+    world.reflection?.release();
     for(const b of prior.entries)b.removed=true;
     for(const name of prior.names)world.remove(name);
     for(const b of prior.homeStuff?.blocks||[])b.removed=true;
@@ -44,14 +44,10 @@ export function installLayer(g,world,build){
     const s=doorState.get(d.id);
     if(!s||dist(s,d)>.016)continue;
     Object.assign(d,s);d.sync();
-    if(d.preview&&d.portal){d.sill.visible=true;g.prepareDoor(d);}
+    if(d.preview&&d.portal&&(!g.net?.guest||g.world===world&&dist(g.p,d)<5.2))g.prepareDoor(d);
   }
-  if(gate)Object.assign(lay.garage,gate);
-  for(const k of ['homePlan','homeStuff','rooms','spawn','garage','mirror','mirrorLocation','tanks'])world[k]=lay[k];
-  if(world.mirrorTarget&&world.mirror){
-    world.mirror.material.map=world.mirrorTarget.texture;
-    world.mirror.material.color.set(0xffffff);world.mirror.material.needsUpdate=true;
-  }
+  if(gate)lay.garageDoor.receive(gate,true);
+  for(const k of ['homePlan','homeStuff','rooms','spawn','garage','garageDoor','mirror','tanks'])world[k]=lay[k];
   let cool=0;
   lay.run=(dt,eye)=>{
     cool-=dt;

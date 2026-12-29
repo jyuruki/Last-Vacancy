@@ -1,5 +1,7 @@
 import {esc,clamp,money,clock} from './math.js';
 import {level} from './save.js';
+import {padScope} from './pad-presets.js';
+import {TouchSurface} from './touch-surface.js';
 import {keyLabel} from './input.js';
 
 const paths={
@@ -26,6 +28,7 @@ const paths={
   flask:'M9 3H15M10 3V9L5 15Q2 21 8 21H16Q22 21 19 15L14 9V3M7 13Q10 11 12 13T17 13',
   menu:'M4 6H20M4 12H20M4 18H15',
   map:'M3 5L9 3L15 5L21 3V19L15 21L9 19L3 21ZM9 3V19M15 5V21',
+  inspect:'M10 3A7 7 0 1 1 9.99 3M15 15L21 21M10 7V13M7 10H13',
   view:'M3 7H7L9 4H15L17 7H21V20H3ZM16 13A4 4 0 1 1 8 13A4 4 0 1 1 16 13Z',
   close:'M5 5L19 19M19 5L5 19',back:'M10 5L3 12L10 19M3 12H21',
   sun:'M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12M12 1V4M12 20V23M1 12H4M20 12H23M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4',
@@ -42,6 +45,7 @@ const paths={
   aim:'M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12M12 1V8M12 16V23M1 12H8M16 12H23',
   book:'M12 6Q8 3 2 5V19Q8 17 12 20Q16 17 22 19V5Q16 3 12 6V20',
   check:'M4 12L10 18L21 6',more:'M5 12H5.5M12 12H12.5M18.5 12H19',
+  axe:'M3 21L16 6M13 3L21 11L18 14L10 6ZM11 7L6 7L3 10Q6 17 13 20L16 17L16 12',
   sword:'M3 21L9 15M5 12L12 19M8 14L17 4L21 3L20 7L10 17',
   shield:'M12 3L21 6V12Q20 18 12 22Q4 18 3 12V6Z',
   steer:'M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12ZM3 10L9 11H15L21 10M9 11L12 21L15 11',
@@ -52,8 +56,9 @@ const paths={
   gear:'M10 2H14L15 5L18 6L21 6L22 10L20 12L22 15L20 18L17 18L15 20L14 22H10L9 19L6 18H3L2 14L4 12L2 9L4 6H7L9 4ZM16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12',
   wave:'M2 7Q5 4 9 7T16 7T23 7M2 13Q5 10 9 13T16 13T23 13M2 19Q5 16 9 19T16 19T23 19'
 };
+export const iconPath=name=>paths[name]||paths.more;
 export function icon(name){
-  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(paths[name]||paths.more)+'"/></svg>';
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+iconPath(name)+'"/></svg>';
 }
 export const $=(q,root=document)=>root.querySelector(q);
 export function el(tag,cls='',html=''){
@@ -97,49 +102,53 @@ export class Interface{
       <canvas id="bay" aria-label="Briar Bay 3D"></canvas>
       <div id="vignette"></div><div id="effects"></div>
       <section id="hud" aria-label="Game controls">
-        <div id="account"></div><div id="centerinfo"></div>
+        <div id="touchbounds" aria-hidden="true"></div><div id="account"></div><div id="centerinfo"></div>
         <div id="shortcuts"></div><div id="reticle"></div>
         <div id="stick"><b></b></div><div id="actions"></div>
         <button id="interact" data-action="use" hidden></button>
         <div id="feedback"></div><div id="focusbar"></div>
         <div id="stats"></div><div id="party"></div>
-        <div id="intro"></div><div id="editnote" hidden></div>
+        <div id="intro"></div>
       </section>
+      <div id="editnote" hidden></div>
       <div id="panels"></div>
       <div id="toast" role="status" aria-live="polite" hidden></div>
-      <div id="saveissue" hidden></div><div id="fade"></div>`;
-    for(const name of ['bay','vignette','effects','hud','account','centerinfo','shortcuts','reticle','stick','actions','interact','feedback','focusbar','stats','party','intro','editnote','panels','toast','saveissue','fade'])this[name]=$('#'+name);
+      <div id="graphics" role="status" hidden>Graphics paused. Restoring…</div>
+        <div id="saveissue" hidden></div><div id="fade"></div>`;
+    for(const name of ['bay','vignette','effects','hud','touchbounds','account','centerinfo','shortcuts','reticle','stick','actions','interact','feedback','focusbar','stats','party','intro','editnote','panels','toast','graphics','saveissue','fade'])this[name]=$('#'+name);
     this.buttons=new Map();this.top=new Map();this.nextUpdate=0;
-    this.apply();
+    this.surface=new TouchSurface(this);this.apply();
   }
   touchMode(on){document.body.classList.toggle('touch',on);}
   apply(){
     const g=this.g;
     document.body.classList.toggle('left',!!g.opt.southpaw);
     document.documentElement.style.setProperty('--key-scale',g.opt.scale);
-    for(const b of [...this.buttons.values(),...this.top.values(),this.interact])this.offset(b);
-  }
-  offset(b){
-    const [x,y]=this.g.opt.offsets[b.dataset.action]||[0,0];
-    b.style.translate=(x*100)+'vw '+(y*100)+'dvh';
+    this.surface.invalidate();
   }
   controls(parent,map,list,top=false){
     for(const [key,b] of map)if(!list.some(a=>a?.key===key)){
       if(b.classList.contains('pressed')){b.style.visibility='hidden';continue;}
-      b.remove();map.delete(key);
+      b.remove();map.delete(key);this.surface.dirty=true;
     }
     for(const [i,a] of list.entries()){
       if(!a)continue;
       let b=map.get(a.key);
       if(!b){
-        b=el('button');b.dataset.action=a.key;this.offset(b);
+        b=el('button');b.dataset.action=a.key;
         b.onclick=e=>{if(e.detail===0&&e.pointerType===''&&!this.g.input.configuring)this.g.trigger(a.key);};
         map.set(a.key,b);parent.append(b);
       }
       b.style.visibility='';b.style.order=''+i;
+      if(a.ready!==b.refill){
+        b.refill=a.ready;
+        if(a.ready===undefined)b.style.removeProperty('--ready');
+        else b.style.setProperty('--ready',Math.round(a.ready*100)+'%');
+      }
       if(b.dataset.desc===a.label+'|'+a.icon+'|'+a.style+'|'+a.aim)continue;
       b.dataset.desc=a.label+'|'+a.icon+'|'+a.style+'|'+a.aim;
       b.dataset.aim=a.aim?'1':'';b.setAttribute('aria-label',a.label);
+      if(!top)b.dataset.caption=/\S{8}/.test(a.label)?'long':/\S{6}/.test(a.label)?'tight':'';
       b.className=(top?'shortcut':'padkey')+' '+(a.style||'')+(b.classList.contains('pressed')?' pressed':'');
       b.innerHTML=(a.icon?icon(a.icon):'')+(top?'':'<span>'+esc(a.label)+'</span>')+(keyLabel[a.key]?'<kbd>'+keyLabel[a.key]+'</kbd>':'');
     }
@@ -147,7 +156,7 @@ export class Interface{
   redraw(force=false){
     const g=this.g;
     if(g.panel||!g.world)return;
-    const model=g.hud();
+    const model=this.editModel||g.hud();
     const {title:focus,sub,items=[],top,info='',stats='',reticle=true,hint='',balance=true,center=''}=model;
     const quick=top||[g.world.id==='town'?action('map','Map','map'):null,action('view','Camera','view'),action('menu','Menu','menu')];
     this.controls(this.shortcuts,this.top,quick,true);
@@ -157,7 +166,6 @@ export class Interface{
     if(focus){
       this.interact.setAttribute('aria-label',focus);
       update(this.interact,'<kbd>E</kbd>'+icon(model.icon||'use')+'<span>'+esc(focus)+(sub?'<small>'+esc(sub)+'</small>':'')+'</span>');
-      this.offset(this.interact);
     }
     show(this.account,balance||!!info);
     const t=clock(g.clock()),light=+t.slice(0,2);
@@ -167,6 +175,7 @@ export class Interface{
     show(this.reticle,!!reticle);this.reticle.classList.toggle('engaged',!!focus);
     show(this.focusbar,!!hint);update(this.focusbar,hint);
     update(this.party,g.partyHUD?.()||'');
+    this.surface.redraw(model.mode,quick,items,focus,padScope(model));
     if(this.g.store.issue){this.saveissue.textContent=this.g.store.issue;show(this.saveissue,true);}else show(this.saveissue,false);
   }
   message(text,t=2.4,type=''){
@@ -195,5 +204,5 @@ export class Interface{
     panel.closeButton=close;
     return panel;
   }
-  hide(){this.panels.className='';this.panels.replaceChildren();this.hud.hidden=false;}
+  hide(){this.panels.className='';this.panels.replaceChildren();this.hud.hidden=false;this.surface.invalidate();}
 }

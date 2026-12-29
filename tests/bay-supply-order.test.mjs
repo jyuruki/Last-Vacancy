@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {blank} from '../src/bay/save.js';
+import {supplyItems,buy,stow} from '../src/bay/economy.js';
+import {supplyOrder,counterRows} from '../src/bay/supply-order.js';
+import {fieldManifest,packKit} from '../src/bay/packing.js';
+
+const some=sku=>supplyItems.find(a=>a.sku===sku);
+const pistol=some('pistol');
+test('Preview a full crate without charging, then buy once and keep emergency rounds separate',()=>{
+  const p=blank(),before=structuredClone(p);
+  const q=supplyOrder(p,pistol,[],true,500);
+  assert.equal(q.count,8);assert.equal(q.price,72);assert.equal(q.total,288);
+  assert.equal(q.packed,288);assert.equal(q.held,0);assert.equal(q.boxed,0);
+  assert.deepEqual(p,before);
+  assert.equal(buy(p,q.items,true),'');
+  assert.equal(p.supply.ammo.pistol,288);assert.equal(p.cash,before.cash-72);
+  assert.equal(p.parcels.length,0);
+  const g=packKit(fieldManifest(p)).guns[0];
+  assert.equal(g.paid,288);assert.equal(g.free,36);
+  assert.match(buy(p,q.items,true),/Need/);
+  assert.equal(p.cash,before.cash-72);assert.equal(p.supply.ammo.pistol,288);
+});
+test('One fill action accounts for partial boxes, shared slots and the paid rounds left over',()=>{
+  const p=blank();
+  p.supply.ammo.pistol=157;p.guns.push('SMG');p.loadout.push('SMG');
+  const {fill,max}=supplyOrder(p,pistol,[],true);
+  assert.equal(fill,4);assert.equal(max,8);
+  const q=supplyOrder(p,pistol,[],true,fill);
+  assert.equal(q.held,157);assert.equal(q.packed,288);assert.equal(q.boxed,13);
+  assert.equal(buy(p,q.items,true),'');
+  assert.deepEqual(packKit(fieldManifest(p)).guns.map(g=>g.paid),[144,144]);
+  assert.equal(supplyOrder(p,pistol,[],true).fill,0);
+});
+test('Unmatched ammunition stays at home, gear and current funds cap the order',()=>{
+  const p=blank();
+  const q=supplyOrder(p,some('rifle'),[],true,8);
+  assert.equal(q.selected,false);assert.equal(q.count,5);assert.equal(q.price,95);
+  assert.equal(q.packed,0);assert.equal(q.boxed,210);
+  assert.equal(supplyOrder(p,some('aid')).max,2);
+  assert.equal(supplyOrder(p,some('vest')).max,1);
+  assert.equal(supplyOrder(p,some('grenade')).max,3);
+  p.cash=8;
+  const no=supplyOrder(p,pistol,[],true,7);
+  assert.equal(no.max,0);assert.equal(no.items.length,0);assert.match(no.reason,/Need/);
+});
+test('Only the shop estimate includes parcels to unpack, with room in bag and crate checked together',()=>{
+  const p=blank();p.cash=500;
+  assert.equal(buy(p,Array(6).fill(pistol)), '');
+  const unpaid=Array(4).fill(pistol);
+  const q=supplyOrder(p,pistol,unpaid,false,6);
+  assert.equal(q.max,2);assert.match(q.reason,/12 parcel/);assert.equal(q.incoming,360);
+  assert.equal(q.boxed,144);assert.equal(q.packed,288);
+  assert.equal(supplyOrder(p,pistol,unpaid,true).held,0);
+  assert.equal(buy(p,[...unpaid,...q.items]),'');
+  assert.equal(new Set(p.parcels.map(i=>i.id)).size,12);
+  assert.equal(supplyOrder(p,pistol).max,0);
+  for(const a of p.parcels.slice())assert.ok(stow(p,a));
+  assert.equal(p.supply.ammo.pistol,432);
+  p.supply.ammo.pistol=97*36+1;
+  assert.equal(supplyOrder(p,pistol).max,1);
+  assert.equal(buy(p,[pistol]),'');
+  assert.equal(supplyOrder(p,pistol,[],true).max,0);
+});
+test('Checkout shows grouped quantities and Undo still takes the last individual parcel',()=>{
+  const bag=[...Array(6).fill(pistol),some('aid'),pistol];
+  const before=structuredClone(bag),rows=counterRows(bag);
+  assert.deepEqual(rows.map(r=>r.count),[6,1,1]);
+  assert.equal(rows[0].label,'Pistol × 216');
+  assert.equal(rows.reduce((n,r)=>n+r.total,0),85);
+  assert.deepEqual(bag,before);
+  bag.pop();assert.equal(counterRows(bag).reduce((n,r)=>n+r.total,0),76);
+  assert.equal(new Set([pistol.price,some('aid').price]).size,2);
+});

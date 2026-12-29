@@ -1,11 +1,16 @@
-import {group,box,cyl,soft,blob,ring,face,rod,bake,lit,label,shadow,paint,dispose,v3} from './kit.js';
-import {clamp,dist,damp,wrap,offset,bearing,mix,TAU} from './math.js';
-import {cream,bone,ink,brass,pine,oak,wood,art,plant} from './props.js';
+import {group,box,join,cyl,soft,blob,ring,face,rod,bake,lit,label,paint} from './kit.js';
+import {clamp,dist,damp,offset,TAU} from './math.js';
+import {cream,bone,ink,brass,pine,wood,art,plant} from './props.js';
 import {Person} from './people.js';
-import {SEA,stations,stands,rocks,rockBeds,rods,shoal} from './fish-data.js';
-import {fishModel,netModel,rodModel} from './fish-art.js';
-import {wharf,berth,atPier,aboard,handrails} from './boating.js';
-import {district} from './geography.js';
+import {SEA,stations,rocks,rockBeds,rods} from './fish-data.js';
+import {fishModel,rodModel} from './fish-art.js';
+import {SeaLife} from './sea-life.js';
+import {Wake} from './wake.js';
+import {deckFrame,helm,onDeck,wheelTurn} from './boat-fit.js';
+import {PuffinPanel} from './puffin-panel.js';
+import {markers} from './hull-fit.js';
+import {wharf,atPier,handrails,hullSections} from './boating.js';
+
 
 const H=Math.PI/2,deck='#d5a474',deep='#24576b',orange='#e47733',white='#ecf0e8';
 function buoy(p,x,z,c,size=1){
@@ -28,29 +33,16 @@ export function makeHarbour(system,w){
     const k=q.r*(.73+.243*Math.sin(7*j)),x=q.x+Math.sin(j*2.467)*k,z=q.z+Math.cos(j*2.467)*k;
     for(let n=0;n<3;n++)blob(p,x+Math.sin(n)*.515,SEA+.008,z+Math.cos(n)*.641,.526,.026,.162,n%2?'#82a254':'#77935a',true).rotation.y=j+n;
   }
-  for(const [x,z,r] of [[155,34,1.31],[152,48,.913],[185,81,1],[209,338,1.161],[183,411,1.27],[203,422,1.274],[200,464,1.398]]){
+  for(const [x,z,r] of markers){
     buoy(p,x,z,r>1.15?'#39a378':orange,r);
   }
-  const sky=group(w.dynamic);
-  const gulls=[];
-  for(const [cx,cz] of [[169,47],[195,96],[187,245],[213,382],[228,472],[145,-14]]){
-    const flock=group(sky,cx,0,cz);
-    for(let i=0;i<5;i++){
-      const a=i*2.33,wing=group(flock,Math.sin(a)*7.4,3.59+i*.945,Math.cos(a)*5.77,a);
-      blob(wing,0,0,0,.11,.113,.348,white,true);
-      blob(wing,0,.086,.217,.108,.107,.192,bone,true);
-      for(const s of [-1,1]){
-        rod(wing,[0,0,0],[s*.394,.142,0],.073,white,5);
-        rod(wing,[s*.394,.142,0],[s*.627,.043,-.197],.052,ink,5,.23);
-      }
-    }
-    bake(flock);gulls.push(flock);
-  }
+  const life=new SeaLife(w);
+  const holders=[];
   for(const [i,spot] of stations.entries()){
     const a=group(p,spot.x,spot.y,spot.z,-spot.yaw);
     const sign=i===0?-1:1,side=.701*sign;
     box(a,side,.39,.091,.124,.796,.124,wood);
-    const mount=rodModel(a,'cane');mount.position.set(side,.614,.069);mount.rotation.x=-.373;
+    const mount=rodModel(group(w.dynamic,spot.x,spot.y,spot.z,-spot.yaw),'cane');holders.push({mount,spot});mount.position.set(side,.614,.069);mount.rotation.x=-.373;
     cyl(a,side,.728,.02,.083,.279,deep,9);
     cyl(a,side,.846,.018,.087,.029,brass,9);
     box(a,side,.576,.173,.472,.23,.057,pine);
@@ -77,11 +69,8 @@ export function makeHarbour(system,w){
   system.boatArt=art;
   let timer=0;w.update.push((dt,eye)=>{
     timer-=dt;if(timer>0)return;timer=1/24;
-    for(const [i,a] of gulls.entries()){
-      const n=dist(eye,a.position);
-      a.visible=n<112;
-      if(a.visible){a.rotation.y=g.elapsed*(.16+i*.077);a.position.y=Math.sin(g.elapsed*.667+i)*1.456;}
-    }
+    for(const {mount,spot} of holders)mount.visible=dist(eye,spot)<42&&!system.occupied(spot.id);
+    life.tick(g.elapsed,eye,system.boat);
     const uniforms=w.sea?.material.uniforms;
     if(uniforms?.clearWater){
       let watching=false;
@@ -150,7 +139,7 @@ export function outfitter(system,w,l,p){
 export class BoatArt{
   constructor(p){
     const a=this.root=group(p),hull=this.hull=group(a);
-    const points=[[-2.938,.964],[-2.464,1.221],[.766,1.254],[1.552,1.116],[2.347,.811],[3.163,.059]];
+    const points=hullSections;
     for(let i=1;i<points.length;i++){
       const [u,l]=points[i-1],[v,r]=points[i];
       for(const s of [-1,1]){
@@ -178,9 +167,10 @@ export class BoatArt{
     }
     box(hull,-.512,1.04,-1.381,.788,.737,.449,cream);
     box(hull,-.512,1.417,-1.346,.824,.143,.563,ink);
-    for(let j=0;j<3;j++)cyl(hull,-.698+j*.189,1.476,-1.067,.061,.031,j?orange:'#97cbd2',10,1,H);
-    this.steering=group(a,-.529,1.487,-.973);
-    ring(this.steering,0,0,0,.179,.022,ink,0);
+    this.panel=new PuffinPanel(a);
+    cyl(hull,helm.x,helm.y,-1.089,.052,.259,brass,12,1,H);
+    this.steering=group(a,helm.x,helm.y,helm.z);
+    ring(this.steering,0,0,0,helm.r,.022,ink,0);
     for(let j=0;j<3;j++)rod(this.steering,[0,0,0],[Math.cos(j*TAU/3)*.181,Math.sin(j*TAU/3)*.181,0],.018,white);
     cyl(this.steering,0,0,0,.043,.131,brass,9,1,H);
     bake(this.steering);
@@ -197,28 +187,44 @@ export class BoatArt{
     this.motor=group(a,0,.586,3.022);
     soft(this.motor,0,.284,.061,.644,.518,.481,ink);box(this.motor,0,.236,.301,.65,.086,.031,orange);
     box(this.motor,0,-.332,.094,.336,.927,.244,ink);
+    rod(hull,[-.061,1.224,-3.163],[.061,1.224,-3.163],.023,ink);
+    box(hull,0,.814,-3.122,.175,.126,.586,ink);
+    cyl(hull,0,.932,-2.772,.097,.237,brass,10);
+    cyl(hull,0,1.052,-2.772,.117,.073,white,10);
+    rod(hull,[0,.976,-2.772],[0,.893,-3.414],.016,cream);
     bake(this.motor);bake(hull);
-    this.wash=group(p);this.waves=[];
-    for(let i=0;i<13;i++)for(const s of [-1,1]){
-      const o=blob(this.wash,s,0,0,.14,.031,.639,lit('#d8f8ec'),true);
-      this.waves.push({o,i,s});
+    this.wake=new Wake(p);
+    this.cable=cyl(p,0,0,0,.017,1,cream,7);
+    const hook=this.anchor=group(p);
+    ring(hook,0,0,0,.061,.014,brass,0);
+    rod(hook,[0,0,0],[0,-.303,0],.026,ink);
+    rod(hook,[-.112,-.119,0],[.112,-.119,0],.021,ink);
+    for(const s of [-1,1]){
+      rod(hook,[0,-.304,0],[s*.182,-.214,0],.028,ink);
+      rod(hook,[s*.177,-.239,0],[s*.198,-.133,0],.057,ink,5,.056);
     }
+    bake(hook);
   }
   render(b,t,eye){
     const a=this.root;
-    const n=dist(eye,b);a.visible=n<116;this.wash.visible=a.visible&&Math.abs(b.v)>.594;
+    const n=dist(eye,b);a.visible=n<116;
+    this.wake.render(b,t,eye);this.cable.visible=this.anchor.visible=n<48;
     if(!a.visible)return;
-    a.position.set(b.x,b.y+.028*Math.sin(t*1.816),b.z);
-    a.rotation.set(b.pitch+.0087*Math.sin(t*1.846),-b.yaw,b.roll+.0173*Math.sin(t*2.439),'YXZ');
-    this.motor.rotation.y=b.steer*.598;this.steering.rotation.z=-b.steer*1.172;
-    this.wash.position.set(b.x,SEA+.019,b.z);this.wash.rotation.y=-b.yaw;
-    if(!this.wash.visible)return;
-    const power=clamp(Math.abs(b.v)*.119);
-    for(const {o,i,s} of this.waves){
-      const u=(i/13+t*.77)%1;
-      o.position.set(s*(.794+u*2.824*power)+b.turn*u*u*power*2,0,(2.573+u*9.42*power)*Math.sign(b.v));
-      o.scale.set((.12+.151*power)*(1-u*.928),.041,(.673+.25*power)*(1-u*.938));
-      o.rotation.y=s*.336+b.turn*u*.611;
+    const frame=deckFrame(b,t);
+    a.position.copy(frame);
+    a.rotation.set(frame.pitch,-frame.yaw,frame.roll,'YXZ');
+    this.panel.show(b,n<6.6);
+    this.motor.rotation.y=b.steer*.598;this.steering.rotation.z=wheelTurn(b.steer);
+    if(this.cable.visible){
+      const top=onDeck(frame,0,.886,-3.391);
+      const dt=Math.max(0,t-(this.last??-9));this.last=t;
+      if(dt>1||this.serial!==b.serial)this.drop=+b.anchor;
+      this.serial=b.serial;
+      this.drop=clamp(this.drop+dt*(b.anchor?.879:-1.371));
+      const depth=this.drop**1.756;
+      const end=offset(top,b.yaw,0,-Math.min(.946,Math.abs(b.v)*.152)*depth,-.187-depth*(top.y-SEA+4.993));
+      this.anchor.position.copy(end);this.anchor.rotation.y=-b.yaw;
+      join(this.cable,top,end,.015);
     }
   }
 }

@@ -1,4 +1,5 @@
-import {approach,clamp,damp,dist,hitCircleBox,mix,offset,wrap} from './math.js';
+import {approach,clamp,damp,dist,hitCircleBox,mix,wrap} from './math.js';
+import {seatPoint,shellPoint,doorPoint} from './car-fit.js';
 import {bank,roadAt,townBounds} from './geography.js';
 
 // Metres, seconds and radians. Each shell is swept as a capsule made of three
@@ -18,7 +19,7 @@ export const paints=[
 export const rims=['Moon disc','Sunburst','Wire'];
 const east=Math.PI/2;
 export const loaners=[
-  ['finch',26.28,24.43,Math.PI+.939,0,0],['finch',26.28,27.36,Math.PI+.939,3,1],['finch',26.28,30.28,Math.PI+.939,4,2],
+  ['finch',25.737,24.43,Math.PI+.939,0,0],['finch',25.737,27.36,Math.PI+.939,3,1],['finch',25.737,30.28,Math.PI+.939,4,2],
   ['pippin',4.13,11.82,east,4,0],['pippin',-45.35,11.82,east,9,1],
   ['breaker',-10.754,11.82,east,2,2],['breaker',37.762,11.82,east,1,1]
 ];
@@ -30,17 +31,16 @@ export function car(id,type,pose,paint=0,rim=0){
 }
 export function park(c,pose){
   Object.assign(c,{x:pose.x,y:pose.y||0,z:pose.z,yaw:pose.yaw,v:0,slip:0,steer:0,turn:0,gear:1,shift:0,braking:false,delta:0,
-    roll:0,pitch:0,lean:0,rev:0,lift:0,section:'',bump:0,spin:0,slide:false,serial:c.serial+1});
+    roll:0,pitch:0,lean:0,rev:0,lift:0,section:'',ack:-1,repeat:0,bump:0,spin:0,slide:false,serial:c.serial+1});
   surface(c);
   return c;
 }
 export function seatPos(c,index=0){
-  const m=models[c.type],side=(index?1:-1)*m.hip;
-  return offset(c,c.yaw,side-Math.sin(c.lean+c.roll)*m.lift,m.ahead,m.lift+side*Math.sin(c.roll)+m.ahead*Math.sin(c.pitch)+c.lift);
+  return shellPoint(c,seatPoint(models[c.type],index));
 }
 export function handlePos(c,side){
   const m=models[c.type];
-  return offset(c,c.yaw,side*(m.width*.5+.026),m.ahead-.129,c.type==='finch'?.856:.916+m.lift);
+  return shellPoint(c,m.seats===1?{x:side*.284,y:.856,z:.317}:doorPoint(m,side));
 }
 export const parked=c=>Math.abs(c.v)<.24&&Math.abs(c.slip)<.22;
 export const inTown=(x,z,r=0)=>x>=townBounds[0]+r&&x<=townBounds[1]-r&&z>=townBounds[2]+r&&z<=townBounds[3]-r;
@@ -87,8 +87,9 @@ function constrain(p,r,y,section){
 function obstacles(c,env,m){
   let list=null;
   if(env?.world&&c.x<128&&c.z<127){
+    const headroom=c.driver&&m.seats===1?Math.max(m.height,1.862):m.height;
     list=env.world.nearby(c.x,c.z,m.length*.5+.58).filter(b=>
-      !b.pass&&!b.disabled&&!b.vehicle&&b.y-b.h*.5<c.y+m.height&&b.y+b.h*.5>c.y+.214);
+      !b.pass&&!b.disabled&&!b.vehicle&&(!b.carDoor||b.owner!==c.id)&&b.y-b.h*.5<c.y+headroom&&b.y+b.h*.5>c.y+.214);
     // A narrow scooter fits through a pedestrian door, but it belongs outside.
     for(const d of env.world.doors){
       if(Math.abs(d.x-c.x)>4.6||Math.abs(d.z-c.z)>4.6||d.y>c.y+1.6)continue;
@@ -96,6 +97,9 @@ function obstacles(c,env,m){
     }
   }
   const cars=env?.cars?.filter(o=>!o.storage&&o!==c&&o.id!==c.id&&Math.abs(o.x-c.x)<5.98&&Math.abs(o.z-c.z)<5.98&&Math.abs(o.y-c.y)<1.7);
+  if(!list&&env?.world?.moving&&cars?.some(o=>o.steps&&Object.keys(o.steps).length)){
+    list=env.world.moving.filter(b=>b.carDoor&&b.owner!==c.id&&Math.abs(c.y-b.y)<1.92&&!b.removed);
+  }
   return {list,cars};
 }
 function resolve(c,m,obs,pad=0){

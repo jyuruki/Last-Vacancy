@@ -1,11 +1,11 @@
-import {clamp,mix,approach,wrap,bearing,offset,dist,range,id,rng,TAU} from './math.js';
-import {court,hoops,attackingHoop,closestHoop,valueAt,rimSide,liveActor,arcTo,arcOver} from './court-physics.js';
+import {clamp,mix,approach,hitCircleBox,wrap,bearing,offset,dist,rng} from './math.js';
+import {court,hoops,attackingHoop,closestHoop,valueAt,rimSide,liveActor,arcOver} from './court-physics.js';
 
 const ease=t=>{const a=clamp(t);return a*a*(3-2*a);};
 const speed=p=>Math.hypot(p.vx||0,p.vz||0);
 export const halfWindow=d=>d<=1.5?.09:d<4.5?mix(.09,.054,(d-1.5)/3):d<=7?mix(.054,.036,(d-4.5)/2.5):Math.max(.022,.036-.00186*(d-7));
 export const gathering=.189;
-export const handHeight=1.053;
+export const handHeight=1.112;
 export function shotTime(d,mobile=true,motion='plant'){
  const drift=motion==='fade'?.052:motion==='pullup'?.037:motion==='drift'?.026:0;
  const point=clamp(.419+(d-1.5)*.0183,.4,.624)+drift;
@@ -48,8 +48,8 @@ export function gatherPose(act,t,hand=1){
  const q=clamp(t/act.point),second=ease((t-.09)/.166);
  const first=ease(t/.127),rise=ease((q-.341)/.664);
  const height=mix(1.027,.924,first)+rise*.978+.042*clamp((t-act.point)*7);
- const across=mix(hand*.37,hand*.083,second);
- const ahead=.427-.124*rise;
+ const across=mix(hand*.39,hand*.152,second);
+ const ahead=.479-.071*rise;
  const up=clamp((q-.543)/.492),lift=Math.sin(up*1.31)*.327;
  return {x:across,y:height,z:ahead,rise:lift,second,
    bend:.37*Math.sin(clamp(q*1.354)*Math.PI),reach:rise};
@@ -73,7 +73,11 @@ export function shoot(p,act,elapsed,{hand=1,pressure=0,assist=true,seed='court',
  const sideways=mv.across*(.014+.0018*length);
  const moving=clamp(speed(p)*.16);
  const skip=act.motion==='fade'?-.061:act.motion==='pullup'?.027:0;
- const short=energy*.123+skip+.016*mv.forward;
+ // Backspin makes an early front-rim impact less forgiving than a late
+ // back-rim one. Keep the displayed band fair as the entry angle flattens.
+ const margin=quality<0?mix(.1,.066,clamp((length-1.5)/10))-.01*clamp((length-14)/8):.117;
+ const excess=Math.max(0,Math.abs(quality)-1);
+ const short=energy*margin+.04*excess**1.66*Math.sign(quality)+skip+.016*mv.forward;
  const depth=short+pressure*(random()-.622)*.607;
  const lateral=sideways+pressure*(random()-.5)*.776+quality*(.015+.007*moving);
  const finish=offset(p,corrected,lateral,Math.max(.141,radius+depth),h.y-p.y);
@@ -81,7 +85,7 @@ export function shoot(p,act,elapsed,{hand=1,pressure=0,assist=true,seed='court',
  const arc=arcOver(start,finish,peak);
  const feedback=Math.abs(err)>.052&&length>2?'Wide '+(err>0?'right':'left'):
    pressure>.572?'Contested':act.motion!=='plant'?motionName[act.motion]:timing;
- return {start,velocity:arc,launch,hand,err,quality,elapsed,timing,feedback,pressure,height:pose.rise,goal:h.i,points:valueAt(launch,h),
+ return {start,velocity:arc,launch,hand,err,quality,elapsed,timing,feedback,pressure,delay:Math.round(raw*1000),band:Math.round(act.window*1000),height:pose.rise,goal:h.i,points:valueAt(launch,h),
    distance:length,spin:10.2+length*.411,motion:act.motion,peak};
 }
 export function finishChoice(p,kind,ctx={},hand=1){
@@ -149,6 +153,10 @@ export function finishPose(act,t){
      ball.x=h.x+dx*scale;ball.z=h.z+dz*scale;
    }
  }
+ if(act.reachFrom&&t<load+.051){
+   const origin=act.reachFrom,u=ease(t/(load+.051));
+   ball.x=mix(origin.x,ball.x,u);ball.y=mix(origin.y,ball.y,u);ball.z=mix(origin.z,ball.z,u);
+ }
  return {p,yaw,ball,hand,bend,jump,progress,reach,airtime};
 }
 export function releaseFinish(act,ctx,seed){
@@ -189,20 +197,50 @@ export const ballHand=(a,p)=>{
  const dx=p.x-a.x,dz=p.z-a.z,c=Math.cos(a.yaw),s=Math.sin(a.yaw);
  return [-(dx*c+dz*s),p.y-a.y,dx*s-dz*c];
 };
+export function stepHandle(d,p,dt){
+ const v=speed(p),rpm=clamp(v/5.81),before=d.phase;
+ d.cover=approach(d.cover||0,d.shield?1:0,dt*6.692);
+ if(v>.484)d.wait=0;
+ const active=Math.max(0,dt-(d.wait||0));
+ d.wait=Math.max(0,(d.wait||0)-dt);
+ const rate=1.548+rpm*1.287+d.cover*.49;
+ d.phase+=active*rate;
+ if(d.phase>=1){
+   d.phase-=1;d.cycle++;d.prior=d.hand;
+   if(v<.346&&d.cycle%2)d.wait=.543;
+   const {across}=velocity(p);
+   if(d.shield&&d.protect)d.hand=d.protect;
+   else if(!d.shield){
+     if(Math.abs(across)>1.361)d.hand=Math.sign(across);
+     else if(d.cycle%4===0)d.hand*=-1;
+   }
+ }
+ return before<.5&&d.phase>=.5?4*rate*(handHeight-.21*rpm-.172*d.cover-court.ball):0;
+}
 export function dribbleAt(p,a){
- const hand=a.hand,ratio=a.phase;
- const contact=Math.abs(1-ratio*2);
- const rpm=clamp(speed(p)/5.9);
- const high=handHeight-.21*rpm+(a.shield?-.172:0);
- // The downward and returning arcs meet exactly on the floor. A hand
- // switch crosses the body only while the ball is below the wrists.
- const height=high-(high-court.ball)*(1-contact)*(1-contact);
- const across=mix(a.prior||hand,hand,ease((ratio-.157)/.698));
- const side=(.459+.067*rpm+(a.shield?.058:0))*across;
- const ahead=.307+.248*rpm-(a.shield?.425:0)+.113*Math.sin(ratio*Math.PI);
+ const ratio=a.phase,rpm=clamp(speed(p)/5.9),guard=a.cover??+!!a.shield;
+ const old=a.prior||a.hand,hand=ratio>.5?a.hand:old;
+ const high=handHeight-.21*rpm-guard*.172;
+ const drop=1-Math.abs(1-ratio*2);
+ // Keep the ball outside the legs during a crossover. Both wrists approach
+ // the handoff separately. Neither hand follows the ball into the floor.
+ const height=high-(high-court.ball)*drop*drop;
+ const cross=old!==a.hand,across=mix(old,a.hand,ease((ratio-.155)/.69));
+ const reach=.454+.064*rpm+guard*.083;
+ const turn=cross?1-Math.abs(across):0;
+ const side=reach*across;
+ const ahead=.431+.123*rpm+.136*Math.sin(ratio*Math.PI)-guard*.539*(1-turn)+turn*.147;
  const ball=offset(p,p.yaw,side,ahead,height);
- const palm={...ball,y:p.y+Math.max(.673-rpm*.083,height+.119)};
- return {ball,palm,hand:ratio>.5?hand:a.prior||hand,shield:!!a.shield};
+ ball.x=clamp(ball.x,court.x-9.354,court.x+9.354);ball.z=clamp(ball.z,22.146,53.854);
+ const h=closestHoop(p);if(dist(h.pad,ball)<.687)hitCircleBox(ball,court.ball,h.pad);
+ const lower=clamp((drop-.162)/.54);
+ const palm=offset(p,p.yaw,hand*reach,.359+.093*rpm-guard*.458,.95-.061*rpm-.118*guard);
+ palm.x=mix(ball.x+Math.sin(p.yaw)*-.061,palm.x,lower);
+ palm.z=mix(ball.z+Math.cos(p.yaw)*.061,palm.z,lower);
+ palm.y=mix(ball.y+.155,palm.y,lower);
+ const second=cross?Math.sin(ratio*Math.PI)**2:0;
+ const ready=second>0?[hand*.413,1.001-rpm*.136,.327+turn*.056]:null;
+ return {ball,palm,hand,shield:guard,ready,swap:second,bend:.078+.137*rpm+.143*guard+.067*lower};
 }
 export function footwork(p,u,dt,state={}){
  const vx=p.vx||0,vz=p.vz||0,c=Math.cos(p.yaw),s=Math.sin(p.yaw);

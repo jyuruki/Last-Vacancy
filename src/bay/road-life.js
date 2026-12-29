@@ -1,6 +1,6 @@
 import {CatmullRomCurve3,Vector3} from 'three';
-import {approach,bearing,clamp,dist,offset,wrap} from './math.js';
-import {car,models,parked,canPark} from './driving.js';
+import {approach,bearing,clamp,dist,wrap} from './math.js';
+import {car,models,canPark} from './driving.js';
 
 // Clockwise routes keep through traffic on the inside of each block. Cars
 // look ahead for the real players and other road users before advancing.
@@ -26,6 +26,22 @@ function testPoint(loop,r){
   const a=loop.path,n=a.length-1,f=(loop.at+r/.65)%n,i=Math.floor(f),t=f-i,p=a[i],q=a[i+1];
   return {x:p.x+(q.x-p.x)*t,z:p.z+(q.z-p.z)*t,yaw:bearing(p,q),y:.026};
 }
+// Follow the lane through a turn. A stationary person on the pavement
+// shouldn't stall a whole street, but a running player can enter the lane
+// before this car comes to a stop. Include their velocity in the sweep.
+export function crossing(loop,p){
+  const {c}=loop;
+  if(p.away||p.y>2.4||dist(c,p)>17)return false;
+  const m=models[c.type],margin=p.held?.startsWith('ride')?1.721:.872;
+  const ahead=m.length*.5+1.32+c.v*.263+c.v*c.v/15.6;
+  for(const t of [0,.27,.55,.82,1]){
+    const v=testPoint(loop,ahead*t),sec=Math.max(0,(ahead*t-m.length*.45)/Math.max(c.v,2.41));
+    const dx=p.x-v.x+(p.vx||0)*Math.min(sec,.85),dz=p.z-v.z+(p.vz||0)*Math.min(sec,.85);
+    const radius=m.width*.5+margin;
+    if(dx*dx+dz*dz<radius*radius)return true;
+  }
+  return false;
+}
 export function driveTraffic(loop,dt,env,clock,course){
   const {c,pace,index}=loop;
   const hour=clock%2160/90,night=hour<6||hour>=20.75;
@@ -41,12 +57,7 @@ export function driveTraffic(loop,dt,env,clock,course){
     const ahead=testPoint(loop,6.21),angle=wrap(ahead.yaw-c.yaw);
     if(Math.abs(angle)>.483)target*=.712;
     c.steer=clamp(angle*.983,-1,1);
-    for(const p of env.people){
-      const d=dist(c,p);
-      if(d>24||p.y>2.74)continue;
-      const feet=dist(ahead,p),personal=p.held?.startsWith('ride')?4.97:3.14;
-      if(feet<personal||d<personal+1.713)target=0;
-    }
+    if(env.people.some(p=>crossing(loop,p))||env.walkers?.some(p=>crossing(loop,p)))target=0;
     if(course){
       const lane=p=>Math.abs(p.z-15)<5.7&&p.x>-27||Math.abs(p.x+21)<5.74&&p.z>9;
       if(!lane(c)&&lane(ahead))target=0;
@@ -70,7 +81,7 @@ export function driveTraffic(loop,dt,env,clock,course){
   }
   loop.wait=0;
   const p=testPoint(loop,dt*c.v);
-  if(!canPark(c,p,env,.057)){c.v=0;loop.speed=0;return;}
+  if(!canPark(c,p,env,.057)||env.walkers?.some(w=>dist(w,c)<4&&crossing(loop,w))){c.v=0;loop.speed=0;return;}
   loop.at=(loop.at+dt*c.v/.65)%(loop.path.length-1);
   c.spin=(c.spin+dt*c.v/models[c.type].wheel)%6.283;
   Object.assign(c,p);

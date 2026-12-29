@@ -5,6 +5,8 @@ import {NativeWorld} from '../../src/native-world.js';
 import {hash} from '../../src/bay/math.js';
 import {freshPlan} from '../../src/bay/survival-data.js';
 import {Site} from '../../src/bay/trip-site.js';
+import {markLockers} from '../../src/bay/field-lockers.js';
+import {joinShopFloors,joinUpperLandings} from '../../src/bay/station-floors.js';
 import {extendAtrium} from '../../src/bay/atrium-plan.js';
 import {setupMember} from '../../src/bay/trip-fight.js';
 import {packStand,packTrails} from '../../src/bay/trail-pack.js';
@@ -25,9 +27,11 @@ export function fixture(t,venue,host=true,seed='6789123'){
   const nativeData=generateNativeWorld(spec,trail?packStand:undefined);
   if(trail){packTrails(nativeData);faceTrailBoards(nativeData);}
   nativeData.stations=nativeData.stations.filter(raw=>![3,4,6].includes(raw.kind));
+  if(venue==='TerminalZero'){joinShopFloors(nativeData);joinUpperLandings(nativeData);}
   const gallery=extendAtrium(nativeData);
   const scene=new Scene(),n=new NativeWorld(scene,{...spec,nativeData,mobileView:trail?new FieldView({}):null}),g={sound:{play(){}}};
   if(gallery)n.gallery=gallery;
+  markLockers(n,seed);
   const local=setupMember('profile',{stock:{},cards:{}},{...n.spawn,yaw:0,pitch:0},{enemies:[]},1.3);
   const run={g,w:{scene},world:n,local,host,members:new Map([[local.id,local]]),opened:[],power:false,message(){},signal(){}};
   const site=run.site=Object.assign(Object.create(Site.prototype),{n,g,run,quest:{},spots:[],drops:[],

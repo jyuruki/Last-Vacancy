@@ -1,13 +1,13 @@
 import './screen.css';
 import {button,bodyText,line,title,el,tabs} from '../interface.js';
 import {dist,id,esc} from '../math.js';
-import {preview} from '../studio.js';
-import {furniture} from '../furniture.js';
-import {product} from '../catalogue.js';
+import {furniturePreview} from '../furniture-preview.js';
+import {product,freeShelves,shelfStatus} from '../catalogue.js';
 import {place} from '../geography.js';
 import {makeHall,homeScreen,refreshScreens,counter} from './hall.js';
 import {lineup,homeKey,publicKey,prizeList,redeem,high} from './lineup.js';
 import {ArcadeFloor} from './rooms.js';
+import {editButtons} from './edit.js';
 import {CabinetPlayer} from './play.js';
 import {options,start} from './core.js';
 import {paintScreen} from './art.js';
@@ -22,21 +22,10 @@ function sample(spec,opt=[],width=576){
 class PixelTide extends ArcadeFloor{
   play(spec,key,opt){
     const g=this.g;
-    if(g.activity)return;
-    const sheet=g.panel;
-    if(this.busy&&this.busy===sheet)return;
-    this.busy=sheet;
-    g.net.request('tideStart',{game:spec.id,key,opt},o=>{
-      this.busy=null;
-      if(g.net.guest)this.sessions.set(o.key,o);
-      const slot=this.sessions.get(o.key);
-      if(!slot||slot.token!==o.token||sheet!==g.panel||g.activity){
-        if(slot?.token===o.token)this.release(slot);
-        return;
-      }
+    this.requestRound(spec,key,opt,slot=>{
       g.p.walk=g.p.vx=g.p.vz=0;
       g.begin(new CabinetPlayer(this,slot));
-    },reason=>{this.busy=null;g.tell(reason);});
+    });
   }
   open(n,home){
     const g=this.g;if(g.activity)return;
@@ -78,7 +67,9 @@ class PixelTide extends ArcadeFloor{
       grid.append(screen,text);
       p.body.replaceChildren(grid);
       p.footer.replaceChildren(button(home?'Games':'Step away',()=>home?this.practice(key):g.close()));
-      if(spec.configure)spec.configure(g,p,opt,()=>this.select(spec,key,opt));
+      const again=()=>this.select(spec,key,opt);
+      if(spec.configure)spec.configure(g,p,opt,again);
+      else p.footer.append(button('Buttons',()=>editButtons(g,spec,opt,again)));
       p.footer.append(button(home?'Practice':'Play free',()=>{
         if(p!==g.panel)return;
         (g.s.arcade.choice??={})[spec.id]=opt.slice();
@@ -110,13 +101,10 @@ class PixelTide extends ArcadeFloor{
     const g=this.g,back=()=>this.exchange(),prod=product[kind];
     const cost=prizeList.find(a=>a[0]===kind)?.[1];
     if(!cost||!this.atBooth())return g.tell('Visit the counter on the first floor');
-    const v=preview(g,prod.name,{label:cost+' tickets',focus:prod.h*.48+.054,range:Math.max(1.02,prod.w*2.46,prod.h*2.55),pitch:.138,back});
-    const p=v.panel;
-    v.set(furniture(null,kind));v.tag('Pixel Tide · '+cost+' tickets');
-    const enough=g.s.tickets>=cost,fits=g.s.home.storage.length<48;
-    p.body.append(line('Ticket balance','',null,String(g.s.tickets)),line('Garage shelves','',null,g.s.home.storage.length+' / 48'),
-      bodyText(!enough?'Win '+(cost-g.s.tickets)+' more tickets.':!fits?'Make room on the garage shelves.':'Collect your prize on the garage shelves at home.'),
-      tabs(['Daylight','Evening','My home'],0,function change(i){v.mode(i);p.body.lastChild.replaceWith(tabs(['Daylight','Evening','My home'],i,change));}));
+    const p=furniturePreview(g,{kind},back,cost+' tickets').panel;
+    const enough=g.s.tickets>=cost,fits=!!freeShelves(g.s);
+    p.body.append(line('Ticket balance','',null,String(g.s.tickets)),line('Garage shelves','',null,shelfStatus(g.s)),
+      bodyText(!enough?'Win '+(cost-g.s.tickets)+' more tickets.':!fits?'Make room on the garage shelves.':'Collect your prize on the garage shelves at home.'));
     const take=button('Redeem '+cost,()=>{
       if(p!==g.panel||!this.atBooth())return;
       const why=redeem(g.s,kind,id());if(why)return g.tell(why);

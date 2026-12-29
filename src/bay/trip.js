@@ -1,21 +1,31 @@
+import {FragGuide,canThrow,holdFrag,releaseFrag,hoverCancel,throwHint} from './frag-guide.js';
+import {meetCrew} from './field-arrival.js';
+import {entryPose} from './field-entry.js';
+export {EntryStep} from './field-entry.js';
 import {chartView} from './field-map.js';
 import {DistrictView} from './district-view.js';
 import {FieldView,prepareStations} from './field-view.js';
 import {cableTowers,numberedMirrors,faceTrailBoards} from './field-art.js';
+import {joinShopFloors,joinUpperLandings} from './station-floors.js';
 import {extendAtrium} from './atrium-plan.js';
 import {decorateAtrium} from './atrium-art.js';
 import {drawHand,drawRecipes} from './chaos-ui.js';
 import {installCrewDuels,writeCast,readCast,paintCrewCast,bossPlate} from './crew-duels.js';
 import {SURVIVOR} from '../player-native.js';
-import {Site,perks,installDevices} from './trip-site.js';
-import {equipped,armed,liveRay,life,setPower,setupMember,combatCommand,combatTick,CombatFX,moveSurvivor,arc} from './trip-fight.js';
+import {Site,perks,installDevices,prepareFinds} from './trip-site.js';
+import {equipped,armed,liveRay,life,setPower,setupMember,combatCommand,combatTick,shotInterval,sampleAim,CombatFX,moveSurvivor,arc} from './trip-fight.js';
 import {draftKey,evolved,fused,blocks,waveTrick,magazineBonus,compactDraft,expandDraft,pickDraft,borrow} from './chaos.js';
 import {NativeWorld} from '../native-world.js';
 import {generateNativeWorldAsync} from '../native-runtime.js';
 import {loadNativeAssetsForVenue} from '../native-assets.js';
 import {reserveCast,prepareEntry} from './field-ready.js';
 import {EnemyDirector} from '../enemies.js';
+import {dispatchCall,openSignals,trackedHint,perkRow} from './dispatch.js';
+import {markLockers} from './field-lockers.js';
+import {huntLabel,huntReward} from './beacons.js';
+import {limbHits,readInjury,injuryText} from './limbs.js';
 import {installPursuit} from './field-pursuit.js';
+import {sipPhase} from './tonic.js';
 import {takeWarning,glowWarning} from './approaches.js';
 import {FoldingArches} from '../folding-arches.js';
 import {SurvivalRelics,RELICS} from '../relics.js';
@@ -27,19 +37,37 @@ import {clamp,offset,dist,range,hash,rng,wrap,bearing,damp,esc,money} from './ma
 import {FirstPersonKit} from './arsenal.js';
 import {equipmentPhase,handsBusy} from './weapon-hands.js';
 import {heldWeapon,publicHands} from './crew-weapons.js';
-import {trace} from './field-effects.js';
-import {showParts} from './economy.js';
-import {action,button,line,bar} from './interface.js';
+import {finishFor} from './career.js';
+import {fieldButton,showField} from './field-power.js';
+import {scatterArt} from './mirror-shot.js';
+import {trace,contactFX} from './field-effects.js';
+import {showParts,planNames} from './economy.js';
+import {action,button,line,bar,el} from './interface.js';
 import {success,fail} from './net.js';
-import {fieldManifest} from './settlement.js';
-import {destinations,venueInfo,reserveTrip,freeClips,spendSupply,addSalvage,draft} from './survival-data.js';
+import {fieldManifest,limitManifest,issuedStock,supplyReport} from './packing.js';
+import {supplyLines} from './supply-report.js';
+import {verifiesTrip} from './settlement.js';
+import {destinations,venueInfo,startTrip,freeClips,spendSupply,addSalvage,draft} from './survival-data.js';
 
 const frame=()=>new Promise(done=>requestAnimationFrame(done));
 const vector=(p,y=0)=>v3(p.x,p.y+y,p.z);
 const forbidden=new Set(['weapon','box','pack','market','sale']);
+// A failed generator request has already terminated its worker. Allow one
+// clean instance to retry a runtime fault, preserving both the layout and
+// the locations of the facilities for all members of this crew.
+export async function loadLayout(plan,signal,progress,generate=generateNativeWorldAsync){
+  const {venue,seed}=plan;
+  const options={...plan,bayCity:venue==='TerminalZero',bayTrails:venue==='Nature',facilitySeed:hash('facilities/'+venue+'/'+seed)};
+  try{return await generate(options,{signal});}
+  catch(error){
+    if(signal.aborted||error?.name!=='RuntimeError')throw error;
+    progress('Rebuilding the same route…');
+    return generate(options,{signal});
+  }
+}
 export async function buildSite(g,plan,signal,progress){
-  const venue=plan.venue,seed=plan.seed;
-  const nativeData=await generateNativeWorldAsync({...plan,bayCity:venue==='TerminalZero',bayTrails:venue==='Nature',facilitySeed:hash('facilities/'+venue+'/'+seed)},{signal});
+  const venue=plan.venue;
+  const nativeData=await loadLayout(plan,signal,progress);
   if(signal.aborted)return;
   progress('Loading '+nativeData.rooms[nativeData.startingRoom].name+'…');
   const cast=reserveCast(venue);
@@ -59,19 +87,23 @@ async function furnishSite(g,w,plan,nativeData,signal,progress){
   // before geometry and physics are built. Their models can be large.
   nativeData.stations=prepareStations(nativeData.stations);
   if(venue==='Nature')faceTrailBoards(nativeData);
+  if(venue==='TerminalZero'){joinShopFloors(nativeData);joinUpperLandings(nativeData);}
   const gallery=venue==='Vertigo'?extendAtrium(nativeData):null;
   w.scene.remove(w.lights.sun,w.lights.sun.target);w.lights.hemi.intensity=.649;w.lights.hemi.color.setHex(0xe6edf7);
   const world=w.native=new NativeWorld(w.scene,{venue,seed,size:plan.size,nativeData,mobileView:new FieldView(g.opt)});
   w.cleanup.unshift(()=>{world.folds?.dispose();world.dispose();});
   if(world.metroPlan&&nativeData.city)world.renderFilter=new DistrictView(world,g.opt);
   w.roomName=world.rooms[world.startingRoom].name;
-  w.spawn={x:world.spawn.x,y:world.spawn.y,z:world.spawn.z,yaw:wrap(-world.spawnYaw),pitch:-.029};
+  const inlet=entryPose(world);
+  w.hasEntry=!!inlet;
+  w.spawn=inlet||{x:world.spawn.x,y:world.spawn.y,z:world.spawn.z,yaw:wrap(-world.spawnYaw),pitch:-.029};
   w.safe=(p,r=.32,h=1.76)=>world.canMove(p.x,p.z,p.y,r,h)&&Number.isFinite(world.groundY(p.x,p.z,p.y));
   w.ground=(x,z,y=world.spawn.y,step=.45)=>world.groundY(x,z,y,step);
   w.sight=(a,b,pad=0,ignore)=>{
     const dir=vector(b).sub(a),len=dir.length();if(len<.001)return 1;
-    return clamp((world.raycastDistance(vector(a),dir.normalize(),len+pad,ignore)-pad)/len);
+    return clamp((world.raycastDistance(vector(a),dir.normalize(),len+pad,ignore?.has?ignore:undefined)-pad)/len);
   };
+  markLockers(world,seed);
   for(const it of world.interactables){
     if(forbidden.has(it.type)){
       it.retired=true;
@@ -90,6 +122,7 @@ async function furnishSite(g,w,plan,nativeData,signal,progress){
   }
   installDevices(w);
   world.mobileView.fit(w.devices);
+  await prepareFinds(w,seed,signal);
   w.finish();
   progress('Lighting '+w.roomName+'…');
   await prepareEntry(g,w,signal);
@@ -102,21 +135,6 @@ const round=n=>Math.round(n*1000)/1000;
 function placeResident(e,time){
   e.group.position.copy(e.position);
   if(e.wakeUntil>time)e.group.position.y-=clamp((e.wakeUntil-time)/Math.max(.001,e.wakeUntil-e.born))*e.spawnDepth;
-}
-function checkout(t,who,plan,session){
-  const ids=Array.isArray(t?.loadout)?t.loadout.filter(key=>Object.hasOwn(WEAPON_BY_ID,key)).slice(0,2):[];
-  if(!ids.length)ids.push('Pistol');
-  const num=(x,max=99)=>Number.isInteger(x)?clamp(x,0,max):0;
-  const power=['Overdrive','Cold front','Live wire'].includes(t?.power)?t.power:'Overdrive';
-  const p={guns:ids,loadout:ids,supply:{ammo:{}},power,sights:{},tuning:{},branches:{}};
-  for(const [j,key] of ['aid','vest','grenade',power].entries())p.supply[key]=num(t?.stock?.[j],3);
-  for(const key of ['pistol','shell','rifle','heavy','cell'])p.supply.ammo[key]=num(t?.ammo?.[key],450);
-  for(const [j,k] of ids.entries()){
-    p.tuning[k]=num(t.tune?.[j],3);
-    p.sights[k]=['Reflex','Holographic','Magnified'].includes(t.sights?.[j])?t.sights[j]:'Iron';
-    p.branches[k]=['Electrical','Explosive','Cryogenic','Incendiary','Kinetic'].includes(t.finish?.[j])?t.finish[j]:'Electrical';
-  }
-  return reserveTrip(p,plan,session+'-'+who);
 }
 function giftArt(run,m){
   const deck=new SurvivalRelics(run.world,{
@@ -165,6 +183,7 @@ function syncPlayer(m,actor,dt=1/60){
   m.forward.set(Math.sin(actor.yaw),0,-Math.cos(actor.yaw));m.crouching=!!actor.duck;
 }
 export class Trip{
+  directAim=true;
   constructor(g,w,desk){
     this.g=g;this.w=w;this.world=w.native;this.plan=desk.plan;this.desk=desk;this.id='survival';
     this.preserveMovement=true;this.noRescue=this.noOrbit=this.noPortal=this.blockUse=this.blockFocus=true;
@@ -174,12 +193,13 @@ export class Trip{
     this.steps=this.nextGrowl=this.hitUntil=this.nextFire=this.nextAuto=0;
     this.ads=false;this.extra=false;this.shake=0;this.hurtUntil=0;this.down=false;this.done=false;this.draftWait=false;
     this.startedAt=0;this.lastKill=0;this.knownRelics=new Map();this.guestHazards=new Map();
-    this.lastMarker=group(w.dynamic);this.lastMarker.visible=false;
+    this.allyMarks=[];this.lastMarker=group(w.dynamic);this.lastMarker.visible=false;
     cyl(this.lastMarker,0,0,0,.015,.237,lit('#ffb14d'),5,8.5);
     ringMark(this.lastMarker);this.wake=0;
   }
   get mine(){return this.local.t;}
   createSite(){return new Site(this);}
+  manifest(){return fieldManifest(this.g.s);}
   start(){
     const g=this.g,world=this.world;
     const d=this.director=new EnemyDirector(this.w.scene,world,{
@@ -191,12 +211,18 @@ export class Trip{
       onEvent:e=>this.enemyEvent(e),
       onDrop:o=>this.site.drop(o.type,o.position)
     });
+    d.limbs=limbHits;
     this.fx=new CombatFX(this);
-    this.local=this.add(this.myId,fieldManifest(g.s),g.p);
+    const manifest=this.manifest();
+    this.local=this.add(this.myId,manifest,g.p);
+    const pending=g.s.lv.pending,run=this.mine.run;
+    const issued=pending?.run===run&&pending.issued||issuedStock(manifest);
+    this.ticket={run,plan:{...this.plan},issued};
     this.kit=new FirstPersonKit(g,armed(this.local),equipped(this.local));
     this.site=this.createSite();this.local.venue=this.plan.venue;
     this.g.third=false;this.g.cameraMode=0;
     this.local.position.set(g.p.x,g.p.y,g.p.z);
+    this.local.velocity.set(g.p.vx||0,0,g.p.vz||0);
     if(!this.w.safe(this.local.position)){
       this.local.position.copy(world.spawn);Object.assign(g.p,{x:world.spawn.x,y:world.spawn.y,z:world.spawn.z});
     }
@@ -207,10 +233,10 @@ export class Trip{
       installPursuit(this,d);
     }else{
       this.pendingArrival=true;
-      g.net.request('lvJoin',{session:this.desk.session,kit:fieldManifest(g.s)},data=>{
+      g.net.request('lvJoin',{session:this.desk.session,kit:manifest},data=>{
         if(this.done||g.activity!==this)return;
         if(data?.position)this.land(data.position);
-        if(data?.waiting)this.pendingArrival=false;
+        if(data?.waiting&&!this.started){this.pendingArrival=false;this.waiting='Waiting for the host to cross';}
       },reason=>{
         if(this.done||g.activity!==this||this.started)return;
         this.desk.withdraw(reason||'Try the back door again');
@@ -223,6 +249,9 @@ export class Trip{
     this.site?.travel?.cancel(q.id);
     pos=this.site?.travel?.rail?.relocate(pos)??pos;
     q.position.copy(pos);q.velocity.setScalar(0);q.grounded=true;q.vertical=0;
+    if(Number.isFinite(pos.yaw)){
+      this.g.p.yaw=pos.yaw;this.g.p.pitch=-.054;q.yaw=-pos.yaw;q.pitch=-.054;
+    }
     Object.assign(this.g.p,{x:pos.x,y:pos.y,z:pos.z,vx:0,vz:0,air:false});this.g.camReset=true;
     this.g.net.announce();
   }
@@ -239,7 +268,7 @@ export class Trip{
     return best;
   }
   add(key,data,actor){
-    const t=checkout(data,key,this.plan,this.desk.session),m=setupMember(key,t,actor,this.director,this.g.opt.chase);
+    const t=startTrip(limitManifest(data),this.plan,this.desk.session+'-'+key),m=setupMember(key,t,actor,this.director,this.g.opt.chase);
     m.venue=this.plan.venue;setPower(m,this.power);
     m.relics=giftArt(this,m);this.members.set(key,m);
     return m;
@@ -262,35 +291,22 @@ export class Trip{
   }
   arrival(m){
     const allies=[...this.members.values()].filter(a=>a!==m&&a.health>0);
-    const onFoot=allies.filter(a=>!a.coach&&!a.metro?.rider);
-    const onboard=!onFoot.length&&allies.length?this.site.travel.rail?.arrive(allies[0],m.id):null;
-    const place=this.world.spawn.clone(),threats=this.director.alive;
-    let best=-Infinity;
-    for(const ally of onFoot)for(let i=0;i<24;i++){
-      const q=offset(ally.position,i*Math.PI/6,0,i<12?1.36:2.31);
-      q.y=this.w.ground(q.x,q.z,q.y);
-      if(!Number.isFinite(q.y)||Math.abs(q.y-ally.position.y)>.59||!this.w.safe(q))continue;
-      if(allies.some(a=>range(q,a.position)<.86)||this.w.sight(vector(ally.position,1.05),vector(q,1.05))<.99)continue;
-      let clear=5;
-      for(const e of threats)clear=Math.min(clear,range(q,e.position));
-      const score=clear-(i>=12?.3:0);
-      if(score>best){place.copy(q);best=score;}
-    }
-    if(onboard)place.copy(onboard);
-    else if(!Number.isFinite(best)&&onFoot[0]&&this.w.safe(onFoot[0].position))place.copy(onFoot[0].position);
+    const place=meetCrew(this,allies,m.id);
+    if(!place.rail)this.site.travel.released.set(m.id,{until:this.time+1.28,exit:v3(place.x,place.y,place.z)});
     if(!m.health&&m.leftAtClear<this.cleared)this.revive(m);
-    m.position.copy(place);m.velocity.setScalar(0);m.revive=0;
+    m.position.copy(place);m.velocity.setScalar(0);m.revive=0;m.vertical=0;m.grounded=true;
     m.invulnUntil=this.time+4.56;
     const actor=this.g.net.actor(m.id);
     if(actor)Object.assign(actor,{x:place.x,y:place.y,z:place.z,vx:0,vz:0});
-    return onboard||place;
+    return place;
   }
   depart(key,how){
     const m=this.members.get(key);if(!m||key===this.myId||!this.started&&how==='away')return;
+    m.queuedShot=null;
     this.site.travel.leave(key);
     this.members.delete(key);
     if(!this.started){m.relics.dispose();return;}
-    m.leftAtClear=this.cleared;m.away=how==='away';this.left.set(key,m);
+    m.readyFrag=false;m.leftAtClear=this.cleared;m.away=how==='away';this.left.set(key,m);
     for(const item of m.relics.items)if(item.art)item.art.dispose();
     m.relics.items=m.relics.items.filter(item=>item.claimed);
   }
@@ -311,28 +327,50 @@ export class Trip{
     const m=this.local,g=this.g;
     if(e.kind==='message')g.tell(e.text,2.4);
     else if(e.kind==='board'||e.kind==='alight'||e.kind==='unboard')this.site.travel.event(e);
+    else if(e.kind==='vend'){
+      const i=this.site.byId.get(e.id);
+      if(i?.type==='perk'){
+        i.started=e.at;
+        const gap=range(i.pos,m.position);
+        if(gap<8)g.sound.play('latch',.52*(1-gap/8),1.16,Math.sin(bearing(g.p,i.pos)-g.p.yaw));
+      }
+    }
     else if(e.kind==='sfx')g.sound.play(e.s,e.volume??.57,e.pitch??1);
     else if(e.kind==='pull'&&!this.host){
       m.velocity.set(e.vx,0,e.vz);m.vertical=e.vertical;m.grounded=false;
     }
+    else if(e.kind==='shatter'&&!this.host)scatterArt(this,e);
     else if(e.kind==='arc'&&!this.host)this.fx.beam(e.from,e.to,e.frost?0xc3faff:e.star?0xffd675:0x66ddff,.19,.036);
     else if(e.kind==='shoot'){
       if(this.host||e.supplement)this.recoil(e.key);
-    }else if(e.kind==='hit'){this.hitUntil=this.time+.179;this.critical=e.crit;g.sound.play('slap',.35,e.crit?1.42:.87);g.sound.vibrate(e.crit?17:8);}
+    }else if(e.kind==='hit'){
+      this.hitUntil=this.time+.179;this.critical=e.crit;
+      if(e.injury&&injuryText[e.injury]){this.limbUntil=this.time+.53;this.limbLabel=injuryText[e.injury];}
+      g.sound.play('slap',.35,e.crit?1.42:e.injury?.67:.87);g.sound.vibrate(e.crit?17:e.injury?14:8);
+    }
     else if(e.kind==='trail'){
-      if(!this.host)trace(this.fx,e.key,e.from,e.to,g.opt.power);
+      if(!this.host){
+        trace(this.fx,e.key,e.from,e.to,g.opt.power);
+        if(!e.miss)contactFX(this.fx,e.key,e.to,e.pulse);
+      }
       if(e.by!==this.myId){
         const distance=dist(g.p,e.from),pan=Math.sin(bearing(g.p,e.from)-g.p.yaw);
         if(distance<56)g.sound.play(WEAPON_BY_ID[e.key]?.shot||'shot',.31*Math.min(1,5/Math.max(1,distance)),.972,pan);
       }
     }else if(e.kind==='boom'){
-      this.fx.burst(e.p,0xff9853,2.724);this.fx.ring(e.p,0xffcc96,4.58,.284);g.sound.play('NukeBoom',.64);
+      const distance=range(g.p,e.p);
+      if(distance<64){
+        this.fx.burst(e.p,0xff9853,2.724);this.fx.ring(e.p,0xffcc96,5.367,.284);
+        g.sound.play('NukeBoom',.72*clamp(9.5/Math.max(distance,1)),1,Math.sin(bearing(g.p,e.p)-g.p.yaw));
+        this.shake=Math.max(this.shake,.052*clamp(1-distance/9.5));
+      }
     }else if(e.kind==='hurt'){
       g.ui.flash('#ec3831',.295,349);g.sound.play('hit',.75,.77,e.pan);g.sound.vibrate(42);
       this.shake=.083;this.hurtUntil=this.time+.685;this.hitDir=e.dir;
     }else if(e.kind==='reload')g.sound.play('Reload',.625);
     else if(e.kind==='slice')g.sound.play('slice');
-    else if(e.kind==='aid'){g.sound.play('drawer');g.ui.flash('#8ee4a4',.24,571);}
+    else if(e.kind==='field')showField(this,e);
+    else if(e.kind==='aid'){this.extra=false;g.sound.play('drawer');g.ui.flash('#8ee4a4',.24,571);}
     else if(e.kind==='arrive'&&!this.host)this.land(e.p);
     else if(e.kind==='withdraw'&&!this.host)this.desk.withdraw('Back at the office');
     else if(e.kind==='checkpoint'&&!this.host)this.desk.checkpoint(e.t);
@@ -354,6 +392,7 @@ export class Trip{
     if(!this.host)return;
     if((e.type==='spawn-warning'||e.type==='new-route')&&e.position)this.signal({kind:'sound3',s:'growl',p:e.position,pitch:.7,volume:1.65});
     else if(e.type==='enemy-attack'&&e.position)this.signal({kind:'sound3',s:'growl',p:e.position,pitch:.96});
+    else if(e.type==='ally-hit'&&e.target)this.signal({kind:'arc',from:vector(e.position,1.15),to:vector(e.target.position,1.15)});
     else if(e.type==='boss-interrupted'&&e.enemy)e.enemy.exposedUntil=this.time+2.5;
     if(e.text&&!['spawn-warning','boss','boss-warning','boss-interrupted'].includes(e.type))this.message(e.text);
     if(e.type==='boss-interrupted')this.signal({kind:'sfx',s:'parry',volume:.84,pitch:.83});
@@ -386,7 +425,8 @@ export class Trip{
       m.t.pactSpent=true;m.health=m.maxHealth*.5;m.t.cash=Math.floor(m.t.cash*.5);m.invulnUntil=this.time+2.31;
       this.message('Second Life · Half your cash remains',m.id);return;
     }
-    m.knife=m.aim=false;
+    m.queuedShot=null;m.knife=m.aim=false;m.sipUntil=0;
+    m.readyFrag=false;
     m.swing=m.inspect=m.contact=m.burst=m.throwAt=m.grenading=m.aidUntil=m.reloadUntil=m.autoReloadAt=0;
     if(m.perks.has('Revive')){
       m.perks.delete('Revive');m.t.perks=[...m.perks];m.respawn=this.time+2.238;
@@ -515,7 +555,7 @@ export class Trip{
     const left=keys.filter(k=>!this.members.has(k)||net.actor(k)?.space!=='survival'||net.actor(k).away);
     this.waiting=left.length?'Waiting for '+left.length+' to cross':'';
     if(left.length)return false;
-    const edge=this.world.spawn;
+    const edge=this.w?.spawn||this.world.spawn;
     const pending=[...this.members.values()].filter(m=>dist(m.position,edge)<1.15);
     if(pending.length){
       this.waiting=pending.length+' at the threshold · Step clear';return false;
@@ -549,7 +589,10 @@ export class Trip{
           return this.world.raycastDistance(origin,delta.normalize(),r)>=r-.045;
         });
         m.revive=friend?m.revive+dt:0;
-        if(m.respawn&&this.time>=m.respawn||m.revive>=2.5)this.revive(m);
+        if(friend&&m.revive>=2.5){
+          friend.t.revives=(friend.t.revives||0)+1;
+          this.revive(m);
+        }else if(m.respawn&&this.time>=m.respawn)this.revive(m);
         continue;
       }
       combatTick(this,m);
@@ -560,9 +603,9 @@ export class Trip{
     this.primary=living[Math.floor(this.time/2.232)%living.length]||this.local;
     d.update(dt,this.time,this.primary);
     this.horde?.watch();
-    if(this.world.folds)for(const e of d.enemies)if(e.alive&&e.type!=='boss'&&!e.entering)this.world.folds.move(e,this.primary,d.enemies,this.time);
+    if(this.world.folds)for(const e of d.enemies)if(e.alive&&!e.hunt&&e.type!=='boss'&&!e.entering)this.world.folds.move(e,this.primary,d.enemies,this.time);
     if(this.time>this.nextGrowl){
-      const e=d.enemies.find(e=>e.alive&&range(e.position,this.local.position)<12);
+      const e=d.enemies.find(e=>e.alive&&e.convertedUntil<=this.time&&range(e.position,this.local.position)<12);
       this.nextGrowl=this.time+1.16+this.random()*1.222;
       if(e)this.signal({kind:'sound3',s:'growl',p:e.position,pitch:.76+this.random()*.435});
     }
@@ -592,19 +635,49 @@ export class Trip{
   }
   look(u,dt){
     const g=this.g,p=g.p;
-    const mild=g.opt.assist&&this.nearAim?.725:1;
+    const mild=!this.priming&&g.opt.assist&&this.nearAim?.725:1;
     const mult=this.ads&&!handsBusy(this.local)&&!this.local.knife?(this.kit.sight==='Magnified'?.356:.58):1;
     p.yaw=wrap(p.yaw+u.dx*mult*mild);
     p.pitch=clamp(p.pitch+u.dy*mult*mild,-1.351,1.313);
     return true;
   }
-  fire(){
+  inputReset(){this.pendingTap=null;this.triggered=false;}
+  fireClock(){return this.host?this.time:this.g.elapsed??this.time;}
+  tapFire(){
+    if(this.pendingTap)return;
+    const m=this.local,t=this.time,key=armed(m),wait=this.nextFire-this.fireClock();
+    if(key==='Knife'||wait<=.004||wait>.084)return this.fire();
+    if(!this.started||this.draftWait||m.health<=0||m.transit?.riding||m.reloadUntil>t||
+       m.grenading>t||m.aidUntil>t||m.inspect>t||(!equipped(m).mag&&m.infiniteUntil<=t))return;
+    const {yaw,pitch}=this.g.p;
+    this.pendingTap={due:this.nextFire,key,slot:m.t.slot,yaw,pitch,ads:this.ads};
+  }
+  finishTap(){
+    const q=this.pendingTap;
+    if(!q)return;
+    const m=this.local,clock=this.fireClock();
+    if(this.g.panel||!this.started||this.draftWait||this.priming||m.health<=0||
+       this.nextFire!==q.due||m.t.slot!==q.slot||armed(m)!==q.key||m.transit?.riding||
+       m.reloadUntil>this.time||m.grenading>this.time||m.aidUntil>this.time||clock>q.due+.093){
+      this.pendingTap=null;return;
+    }
+    if(clock<q.due)return;
+    this.pendingTap=null;
+    this.fire(false,q);
+  }
+  fire(auto=false,tap=null){
+    if(this.pendingTap)return;
     const m=this.local,t=this.time;
-    if(!this.started||this.draftWait||m.transit?.riding||m.health<=0||t+.004<this.nextFire||m.swing>t||m.reloadUntil>t||m.grenading>t||m.aidUntil>t)return;
+    const clock=this.fireClock();
+    if(this.priming||!this.started||this.draftWait||m.transit?.riding||m.health<=0||clock+.004<this.nextFire||m.swing>t||m.reloadUntil>t||m.grenading>t||m.aidUntil>t)return;
     const key=armed(m),wep=WEAPON_BY_ID[key];
-    this.nextFire=t+(key==='Knife'?SURVIVOR.knifeLock:wep.interval/(m.perks.has('DoubleTap')?1.123:1)+((wep.burst||1)-1)*.075);
+    this.nextFire=clock+(key==='Knife'?SURVIVOR.knifeLock:shotInterval(m,wep));
+    // The request sends the guest's current pose immediately. Apply local
+    // feedback only after the host has been sent the pre-kick firing ray.
+    const data=tap?{ads:tap.ads,tap:[tap.key,tap.yaw,tap.pitch]}:{ads:this.ads};
+    if(auto)data.auto=true;
+    this.command('fire',data);
     if(!this.host&&key!=='Knife'&&(equipped(m).mag||m.infiniteUntil>t))this.recoil(key);
-    this.command('fire',{ads:this.ads});
   }
   tick(dt,u){
     if(this.done||this.g.net.waiting)return;
@@ -620,20 +693,17 @@ export class Trip{
     if(g.panel?.isDraft)g.close();
     if(this.draftWait)return;
     this.site.tick(dt);this.fx.tick(dt);
+    this.finishTap();
     this.triggered=!!u.held.has('main');
     if(this.started&&!this.down&&!g.panel){
       if(this.triggered&&(m.knife||WEAPON_BY_ID[equipped(m).id].automatic))this.fire();
-      if(this.time>=this.nextAuto&&(g.opt.autoFire||g.opt.assist)){
-        this.nextAuto=this.time+.068;
-        const ray=liveRay(m),hits=this.director.raycast(ray.origin,ray.direction,37,false,.049);
-        this.nearAim=hits.length>0;
-        if(g.opt.autoFire&&hits[0]&&!m.knife)this.fire();
-      }
+      sampleAim(this);
     }
     const key=armed(m),gun=equipped(m);
-    if(key!==this.kit.id||key!=='Knife'&&gun.sight&&gun.sight!==this.kit.sight)this.kit.change(key,gun.sight,gun.tune);
+    if(key!==this.kit.id||key!=='Knife'&&gun.sight&&gun.sight!==this.kit.sight||this.kit.finish!==finishFor(g.s,key))this.kit.change(key,gun.sight,gun.tune);
     this.lastEnemy=this.director.remaining===1?this.director.enemies.find(e=>e.alive&&!e.hunt):null;
-    this.lastMarker.visible=!!this.lastEnemy&&this.lastEnemy.type!=='boss';
+    this.showAllies();
+    this.lastMarker.visible=!!this.lastEnemy&&this.lastEnemy.type!=='boss'&&!(this.lastEnemy.convertedUntil>this.time);
     if(this.lastEnemy){
       const e=this.lastEnemy;this.lastMarker.position.copy(e.position);this.lastMarker.position.y+=(e.crawl?.927:1.888*e.scale)+Math.sin(this.time*4)*.051;
     }
@@ -666,9 +736,40 @@ export class Trip{
     if(boss)this.weakSpot(boss);
     else if(this.targetMark)this.targetMark.visible=false;
     const hidden=this.down||m.transit?.riding;
+    if(this.priming&&!canThrow(this))releaseFrag(this,false);
     const ads=this.ads&&!hidden&&!handsBusy(m,t)&&!m.knife;
     this.fov=ads?(equipped(m).sight==='Magnified'?26:47):70;
-    this.hands=this.kit.render(dt,{ads,hidden,...equipmentPhase(m,t)});
+    const phase=equipmentPhase(m,t);
+    if(!this.priming&&!this.ads&&m.sipUntil>t){
+      phase.sip=sipPhase(m,t);phase.tonic=m.tonic;
+    }
+    if(this.priming){
+      this.guide??=new FragGuide(this);
+      if(this.priming.over)this.guide.hide();
+      else this.guide.update(liveRay(m));
+      phase.grenade=.224;phase.reload=phase.inspect=0;
+    }
+    this.hands=this.kit.render(dt,{ads,hidden,...phase});
+  }
+  showAllies(){
+    let used=0;
+    for(const e of this.director.enemies){
+      if(!e.alive||!(e.convertedUntil>this.time))continue;
+      let mark=this.allyMarks[used++];
+      if(!mark){
+        mark=group(this.w.dynamic);
+        const dark=lit('#084442');
+        box(mark,0,0,0,.218,.218,.026,dark,0,Math.PI*.25);
+        box(mark,0,0,.017,.179,.179,.012,lit('#7effe3'),0,Math.PI*.25);
+        box(mark,0,0,.028,.083,.083,.012,dark,0,Math.PI*.25);
+        this.allyMarks.push(bake(mark));
+      }
+      mark.visible=true;mark.position.copy(e.position);
+      mark.position.y+=(e.crawl?.96:1.951*e.scale)+Math.sin(this.time*4)*.051;
+      mark.quaternion.copy(this.g.camera.quaternion);
+      mark.scale.setScalar(e.convertedUntil-this.time<1.32?.88+.17*Math.cos(this.time*14):1);
+    }
+    for(;used<this.allyMarks.length;used++)this.allyMarks[used].visible=false;
   }
   weakSpot(e){
     const open=this.time<e.exposedUntil;
@@ -726,11 +827,24 @@ export class Trip{
     const dip=clamp((-p.pitch-.56)/.774);
     return {pos:offset(p,p.yaw,0,-.022-dip*.098-low*(.085+dip*.088)),duck:low,squat:low};
   }
-  netPose(){return heldWeapon(this.local);}
+  netPose(){return heldWeapon(this.local,this.g.s);}
   mouseButton(n){return n===0?'main':n===2?'alt':null;}
   keyMap(code){return ({KeyJ:'knife',KeyK:'draw',KeyU:'aid',KeyB:'power',KeyG:'grenade',KeyP:'menu'})[code];}
+  aimMove(p){hoverCancel(this,p);}
+  buttonLift(p){hoverCancel(this,p);}
   act(k,phase,at,held){
     const g=this.g,m=this.local;
+    if(this.pendingTap&&(k==='main'&&phase==='cancel'||phase==='down'&&
+       ['draw','extra','knife','aid','grenade','second','inspect','use','map','menu','book','bag','list','view'].includes(k)))this.pendingTap=null;
+    if(k==='grenade'){
+      if(phase==='down')holdFrag(this);
+      else releaseFrag(this,phase==='up');
+      return true;
+    }
+    if(this.priming&&phase==='down'){
+      if(['map','menu','list','book','bag','view','tool','toggle'].includes(k))releaseFrag(this,false);
+      if(!['map','menu','list','book','bag','view','sprint'].includes(k))return true;
+    }
     if(phase!=='down')return true;
     if(k==='menu'){g.menu();return true;}
     if(this.done)return true;
@@ -749,21 +863,25 @@ export class Trip{
     else if(k==='sprint')g.sprint=!g.sprint;
     else if(k==='tool'||k==='toggle')this.extra=!this.extra;
     else if(k==='alt'){if(!m.knife){this.ads=!this.ads;if(this.started)this.command('aim',{ads:this.ads});}}
-    else if(k==='main')this.fire();
+    else if(k==='main')this.tapFire();
     else if(k==='second')this.command('reload');
     else if(k==='extra')this.command('swap');
-    else if(['grenade','power','knife','aid','inspect','draw','skip'].includes(k)){
+    else if(['power','knife','aid','inspect','draw','skip'].includes(k)){
       if(k==='draw'&&this.ads){this.ads=false;this.command('aim',{ads:false});}
-      this.command(k);if(k!=='inspect')this.extra=false;
+      this.command(k);if(!['inspect','power','aid'].includes(k))this.extra=false;
     }
     return true;
   }
-  suspend(){this.triggered=false;}
+  stageCheckpoint(){
+    if(this.started&&!this.done&&this.local&&this.desk.trip===this)this.desk.stage(this.mine);
+  }
+  suspend(){releaseFrag(this,false);this.inputReset();this.stageCheckpoint();}
   finish(){
-    this.kit?.free();this.site?.dispose();this.fx?.dispose();this.director?.dispose();
+    this.guide?.dispose();this.kit?.free();this.site?.dispose();this.fx?.dispose();this.director?.dispose();
     for(const m of [...this.members.values(),...this.left.values()])m.relics?.dispose();
     for(const art of this.knownRelics.values())art.dispose();
     for(const spot of this.guestHazards.values())dispose(spot);
+    for(const mark of this.allyMarks)dispose(mark);
     this.g.ui.feedback.replaceChildren();dispose(this.star);dispose(this.lastMarker);dispose(this.targetMark);this.g.p.duck=0;
   }
 
@@ -772,11 +890,15 @@ export class Trip{
     const d=this.director;
     const roster=[...this.members.values()].map(m=>({id:m.id,t:m.t,status:fromKeys(m,memberSync),gesture:publicHands(m,this.time),draft:compactDraft(m.draft),
       relics:m.relics.items.map(a=>[a.gift.id,a.position.toArray(),a.born,a.until,a.claimed])}));
-    const enemies=d.enemies.filter(e=>e.alive||this.time-e.died<1.75).map(e=>[
-      e.id,e.type,round(e.position.x),round(e.position.y),round(e.position.z),round(e.group.rotation.y),Math.ceil(e.health),Math.ceil(e.maxHealth),
-      e.species,e.mutations,e.ordinal,e.hunt,round(e.attackAge),e.attackPattern,e.wakeUntil,round(e.stridePhase),e.hitAt,e.exposedUntil,
-      +e.alive,e.frozenUntil,e.convertedUntil,e.type==='boss'?writeCast(e):null,e.rig.residentId,round(e.born),e.spawnDepth,e.attackCount
-    ]);
+    const enemies=d.enemies.filter(e=>e.alive||this.time-e.died<1.75).map(e=>{
+      const row=[
+        e.id,e.type,round(e.position.x),round(e.position.y),round(e.position.z),round(e.group.rotation.y),Math.ceil(e.health),Math.ceil(e.maxHealth),
+        e.species,e.mutations,e.ordinal,e.hunt,round(e.attackAge),e.attackPattern,e.wakeUntil,round(e.stridePhase),e.hitAt,e.exposedUntil,
+        +e.alive,e.frozenUntil,e.convertedUntil,e.type==='boss'?writeCast(e):null,e.residentId,round(e.born),e.spawnDepth,e.attackCount,e.injury||0,e.fallAt==null?null:round(e.fallAt)
+      ];
+      if(e.launchVelocity)row.push(round(e.launchVelocity.y));
+      return row;
+    });
     const hazards=d.fields.map(f=>[f.kind,f.position.toArray(),f.radius,f.born]);
     return {session:this.desk.session,started:this.started,waiting:this.waiting,time:round(this.time),wave:this.wave,cleared:this.cleared,
       wait:round(this.wait),pending:d.pending,roster,enemies,site:this.site.snapshot(),hazards,fx:this.fx?.shared?.write(this.fx),hold:this.draftWait,dying:!!this.dying,
@@ -784,7 +906,8 @@ export class Trip{
   }
   receive(s){
     if(!s||s.session!==this.desk.session||this.host||this.done)return;
-    const mine=s.roster.find(a=>a.id===this.myId);if(!mine||mine.t?.run!==this.mine.run)return;
+    const mine=s.roster?.find(a=>a.id===this.myId);
+    if(!mine||!verifiesTrip(mine.t,this.ticket||this.mine,this.myId))return;
     if(s.started&&!this.started){
       this.desk.resume=null;
       if(this.g.s.lv.pending?.run!==mine.t.run)this.desk.checkpoint(mine.t);
@@ -796,12 +919,14 @@ export class Trip{
       respawn:a.status.respawn,revive:a.status.revive,cardDue:a.status.cardDue,gesture:a.gesture}));
     const m=this.local,d=this.director;
     m.t=mine.t;m.draft=expandDraft(mine.draft);m.perks=new Set(m.t.perks);Object.assign(m,mine.status);
+    m.sipUntil=mine.gesture?.[2]===7?mine.gesture[3]:0;
+    if(m.sipUntil)m.tonic=mine.gesture[4];
     d.time=this.time;d.pending=s.pending;d.wave=this.wave;
     takeWarning(d,s.warning);
     this.site.read(s.site);
     this.fx.shared.read(s.fx);
     const keep=new Set();
-    for(const [key,type,x,y,z,yaw,hp,max,species,traits,ordinal,hunt,age,pattern,wake,stride,hit,exposed,alive,frozen,converted,cast,residentId,born,depth,attacks] of s.enemies){
+    for(const [key,type,x,y,z,yaw,hp,max,species,traits,ordinal,hunt,age,pattern,wake,stride,hit,exposed,alive,frozen,converted,cast,residentId,born,depth,attacks,injury,fallAt,rise] of s.enemies){
       let e=d.enemies.find(e=>e.remoteKey===key);keep.add(key);
       const fresh=!e;
       if(!e){
@@ -815,6 +940,13 @@ export class Trip{
         e.position.copy(e.aimPos);e.group.rotation.y=yaw;placeResident(e,this.time);
       }
       e.hitAt=hit;e.exposedUntil=exposed;e.frozenUntil=frozen;e.convertedUntil=converted;e.velocity.copy(e.aimPos).sub(e.position).multiplyScalar(11);
+      if(hunt&&this.site.spots[hunt-1]){
+        const spot=this.site.spots[hunt-1];
+        e.name=huntLabel(spot);
+        if(alive){spot.mark=e;spot.ratio=hp/max;}
+      }
+      e.remoteRise=rise;
+      if(injury)readInjury(d,e,injury,fallAt);
       if(type==='boss')readCast(d,e,cast);
       if(!alive&&e.alive){e.alive=false;e.died=this.time;}
     }
@@ -841,12 +973,13 @@ export class Trip{
   tickGuest(dt){
     const d=this.director;d.time=this.time;
     for(const e of d.enemies){
-      if(!e.alive){d._animateCorpse(e);continue;}
       if(e.aimPos){
         e.position.lerp(e.aimPos,dist(e.position,e.aimPos)>4?1:clamp(dt*22));
         placeResident(e,this.time);
         e.group.rotation.y+=wrap(e.toYaw-e.group.rotation.y)*clamp(dt*24);
       }
+      if(!e.alive){d._animateCorpse(e);continue;}
+      d.paintStatus(e);
       if(e.bossAction)paintCrewCast(d,e);
       d._animate(e,dt);
     }
@@ -855,31 +988,55 @@ export class Trip{
   draftUI(){drawHand(this);}
   recipes(drafting=false){drawRecipes(this,drafting);}
   pack(){
-    const g=this.g,m=this.local,t=m.t;
-    const p=g.open('Field kit',{label:'Seed '+this.plan.seed,pause:true});
-    for(const w of t.guns)p.body.append(line(WEAPON_BY_ID[w.id].name,w.sight+' · '+(w.loan?'On loan':'Tune '+w.tune),null,w.mag+' / '+(w.free+w.paid-w.mag)));
-    p.body.append(line('Health',Math.ceil(m.health)+' / '+Math.ceil(m.maxHealth)+' · Armor '+Math.ceil(m.armor),null,Math.ceil(m.stock?.aid||t.stock.aid)+' kits'),
-      line('Salvage',showParts(t.parts)||'Open an amber case',null,money(t.cash)),line('Perks',t.perks.map(k=>(perks[k]||k).split(' · ')[0]).join(' · ')||'Find the power breaker'));
-    if(t.curse)p.body.append(line('Pact',t.curse));
-    if(this.site.quest.started)p.body.append(line(this.site.quest.name,this.site.quest.objective({power:m.power})));
+    const g=this.g,m=this.local,live=this.desk.trip===this;
+    const p=g.open('Field kit',{className:'trip-bag',label:'Seed '+this.plan.seed,pause:true});
+    const info=el('div','kit-lines'),receipt=el('div','kit-lines');
+    let clock=0,last;
+    const refresh=dt=>{
+      clock-=dt;if(clock>0)return;clock=.246;
+      const t=m.t,hp=Math.ceil(m.health),armor=Math.ceil(m.armor+(m.extraArmor||0));
+      const signals=this.site.lockers&&(this.site.channels.every(Boolean)?dispatchCall(this.site):'Prototype and pact locations');
+      const key=JSON.stringify([signals,t.guns,hp,m.maxHealth,armor,t.stock,t.spent,t.parts,t.xp,t.cash,t.plans,t.curse,t.perks,m.power]);
+      if(key===last)return;last=key;
+      const rows=[];
+      for(const w of t.guns)rows.push(line(WEAPON_BY_ID[w.id].name,w.sight+' · '+(w.loan?'On loan':'Tune '+w.tune),null,w.mag+' / '+(w.free+w.paid-w.mag)));
+      const active=t.perks.map(k=>(perks[k]||k).split(' · ')[0]).join(' · ');
+      rows.push(perkRow(this,active));
+      if(signals)rows.push(line('Field signals',signals,()=>openSignals(this),'Clues'));
+      rows.push(line('Health',hp+' / '+Math.ceil(m.maxHealth)+' · Armor '+armor,null,t.stock.aid+(t.stock.aid===1?' kit':' kits')),
+        line(t.power,t.stock.grenade+(t.stock.grenade===1?' grenade':' grenades'),null,t.stock[t.power]+' ready'));
+      if(live)rows.push(line('Taken home',showParts(t.parts)||'No salvage yet',null,money(t.cash)+' · '+t.xp+' XP'));
+      if(t.plans.length)rows.push(line(planNames[t.plan.venue],'Restoration plan · Second Tide'));
+      if(t.curse)rows.push(line('Pact',t.curse));
+      info.replaceChildren(...rows);
+      if(live)receipt.replaceChildren(...supplyLines(supplyReport(this.ticket?.issued,t.spent,g.s.supply),true));
+    };
+    p.body.append(info);refresh(0);if(g.net.active)p.tick=refresh;
     if(this.plan.chaos)p.body.append(line('Chaos cards','Ranks and fusion recipes',()=>this.recipes()));
+    p.body.append(receipt);
     p.footer.append(button('Inspect',()=>{g.close();this.command('inspect');}),button(m.knife?'Draw gun':'Draw knife',()=>{g.close();this.command('draw');}),button('Done',()=>g.close(),'primary'));
   }
   menu(p){
     const g=this.g;
     p.body.prepend(line('Field kit',this.plan.seed+' · '+this.mine.cleared+' waves cleared',()=>this.pack(),'View'),
-      line('Return home',this.host?'End this trip for the crew and keep your rewards':'Leave this trip with your own rewards',()=>this.abandon(),'Leave'));
+      this.started?line('Return home',this.host?'End this trip for the crew and keep your rewards':'Leave this trip with your own rewards',()=>this.abandon(),'Leave'):
+        line('Back to office',this.host?'Bring everyone back before departure':'Choose your gear again',()=>this.abandon(),'Return'));
     if(this.wait>.31&&this.host&&this.started&&!this.draftWait)p.footer.append(button('Start next wave',()=>{g.close();this.command('skip');}));
   }
   abandon(){
     const g=this.g;
-    g.confirm('Return home?',this.host?'End this trip for the crew. Cash and supplies will be settled separately.':'Return with what you have earned so far.',()=>{
-      if(!this.host&&!this.started&&!this.g.net.roster().some(a=>a.id===g.net.hostId&&a.space==='survival')){
-        this.desk.withdraw('Back at the office');
-        return;
-      }
-      this.command('quit');
-    },'Return');
+    if(!this.started){
+      const message=this.host?'Bring the whole crew back. No supplies will be spent.':'Leave the starting room to change your gear. The others will wait for you.';
+      return g.confirm('Back to the office?',message,()=>{
+        if(this.done||g.activity!==this)return;
+        if(this.started)return g.tell('The trip has begun · Leave from the field menu');
+        if(this.host)return this.returnAll('Retreated');
+        g.net.request('lvWait',{session:this.desk.session},result=>{
+          if(result?.office&&!this.done&&g.activity===this&&!this.started)this.desk.withdraw('Back at the office');
+        });
+      },'Back to office');
+    }
+    g.confirm('Return home?',this.host?'End this trip for the crew. Cash and supplies will be settled separately.':'Return with what you have earned so far.',()=>this.command('quit'),'Return');
   }
   allies(){
     if(!this.host)return this.teammates;
@@ -915,9 +1072,10 @@ export class Trip{
   hud(){
     const m=this.local,g=this.g,t=m.t,now=this.time,gun=equipped(m),d=this.director;
     const boss=d.boss,ready=this.started&&!this.dying&&!this.remoteDefeat&&!this.draftWait;
+    const field=this.extra?fieldButton(m,now):null;
     const items=!ready||m.health<=0||m.transit?.riding?[]:this.extra?[
-      action('tool','Back','back','major'),action('draw',m.knife?'Gun':'Draw','sword'),action('inspect','Inspect','view'),
-      action('aid','Aid '+t.stock.aid,'plus'),action('grenade','Frag '+t.stock.grenade,'sun'),action('power','Field '+t.stock[t.power],'wave'),
+      this.priming?action('tool','Cancel','close',this.priming.over?'major stow over':'major stow'):action('tool','Back','back','major'),action('draw',m.knife?'Gun':'Draw','sword'),action('inspect','Inspect','view'),
+      action('aid','Aid '+t.stock.aid,'plus'),action('grenade',this.priming?'Throw':'Frag '+t.stock.grenade,'sun','',true),action('power',field.label,'wave',field.style),
       action('sprint',g.sprint?'Walk':'Sprint','sprint'),action('list','Gear','bag')
     ]:[
       action('main',m.knife?'Slash':'Fire',m.knife?'sword':'aim','major',true),
@@ -929,23 +1087,30 @@ export class Trip{
     const timer=this.wait>0?'Ready in '+Math.ceil(this.wait):'Wave '+this.wave+' · '+d.remaining;
     const detail=g.net.waiting?'Host paused':this.dying||this.remoteDefeat?'Crew down':!this.started?(this.pendingArrival?'Joining the crew':this.waiting||'Step clear to begin'):this.draftWait?'Waiting for the draft':m.health<=0?m.respawn?'Reviving…':m.revive?'Revive '+Math.ceil(m.revive*40)+'%':'Down · Awaiting help':timer;
     const top=[action('map','Chart','map'),action('list','Gear','bag'),action('menu','Menu','menu')];
-    let title=this.dying?'Return home':!this.started?'Leave trip':this.down?null:this.site.prompt(this.site.facing,m);
+    let title=this.dying?'Return home':!this.started?'Back to office':this.down?null:this.site.prompt(this.site.facing,m);
     const boosts=[['Ammo',m.infiniteUntil],['Instant',m.instaUntil],['Bonus',m.doubleUntil],...(this.host?m.relics.items:this.remoteGifts||[]).filter(x=>x.claimed).map(x=>[x.gift.label,x.until])].filter(a=>a[1]>now);
     const hp=bar(Math.ceil(m.health)+' HP',m.health/m.maxHealth,'health');
     const status=boosts.length?'<span class="powerdate">'+boosts.map(([s,t])=>esc(s)+' '+Math.ceil(t-now)).join(' · ')+'</span>':'';
-    const stats=m.knife?'<div class="pill">Service knife</div>':this.kit.counter(gun,m.infiniteUntil>now);
+    const stats=this.priming?'<div class="pill">Frag ×'+t.stock.grenade+' · 2.4 s fuse</div>':m.knife?'<div class="pill">Service knife</div>':this.kit.counter(gun,m.infiniteUntil>now);
     const extra=[m.shield?'Block ×'+m.shield:'',m.extraArmor?'Guard +'+Math.ceil(m.extraArmor):''].filter(Boolean);
     const info='<div class="vitals">'+hp+'<span>'+money(t.cash)+' · '+t.cleared+' clear'+(t.cleared===1?'':'s')+(m.armor?' · Vest '+Math.ceil(m.armor):'')+'</span>'+
       (extra.length?'<span class="powerdate">'+extra.join(' · ')+'</span>':'')+status+'</div>';
-    const bossHud=boss?bossPlate(boss,now,m):'';
-    const hint=m.transit?.riding?esc(m.transit.label):this.rescueHint()||(this.site.room?.name&&this.started&&!this.down?esc(this.site.travel?.guide?.hint()||this.site.room.address||this.site.room.name):'');
+    const hunt=this.site.huntFocus;
+    const alert=hunt&&!hunt.done&&!this.down&&ready?'<div class="bossplate hunt">'+
+      bar(huntLabel(hunt)+(hunt.active?'':' · Sleeping'),hunt.mark?hunt.mark.health/hunt.mark.maxHealth:hunt.ratio??1,'health')+
+      '<small>'+huntReward(hunt)+'</small></div>':'';
+    const bossHud=boss?bossPlate(boss,now,m):alert;
+    const hint=this.priming?throwHint(this):field&&ready&&!this.down?esc(field.hint):m.transit?.riding?esc(m.transit.label):this.rescueHint()||(this.site.room?.name&&this.started&&!this.down?esc(trackedHint(this)||this.site.travel?.guide?.hint()||this.site.room.address||this.site.room.name):'');
     const hit=now<this.hitUntil?'<span class="hitmark '+(this.critical?'head':'')+'">×</span>':'';
     const hurt=now<this.hurtUntil?'<div class="hurtway" style="transform:translate(-50%,-50%) rotate('+this.hitDir+'rad)"></div>':'';
     const center='<div class="pill">'+esc(detail)+'</div>'+bossHud+(m.reloadUntil>now?'<div class="pill">'+bar('Reload',(now-m.reloadStart)/(m.reloadUntil-m.reloadStart))+'</div>':'');
-    const effects=hit+hurt;if(g.ui.feedback.innerHTML!==effects)g.ui.feedback.innerHTML=effects;
-    return {title,balance:false,stats:m.transit?.riding?'':stats,items,top,info,center,hint,mode:'lv',reticle:!this.down&&!m.transit?.riding};
+    const impact=now<this.limbUntil?'<span class="impactcue">'+esc(this.limbLabel)+'</span>':'';
+    const ally=this.aimAlly;
+    const tag=ally?.alive&&ally.convertedUntil>now&&ready&&!this.priming&&!this.down?'<span class="impactcue ally">Ally · '+Math.ceil(ally.convertedUntil-now)+'s</span>':'';
+    const effects=hit+hurt+(tag||impact);if(g.ui.feedback.innerHTML!==effects)g.ui.feedback.innerHTML=effects;
+    return {title,balance:false,stats:m.transit?.riding?'':stats,items,top,info,center,hint,mode:'lv',pad:this.extra?'gear':'lv',reticle:!this.down&&!m.transit?.riding};
   }
-  chart(){chartView(this);}
+  chart(pin){chartView(this,pin);}
 }
 function ringMark(parent){
   box(parent,0,.109,0,.214,.049,.051,lit('#ffca69'));

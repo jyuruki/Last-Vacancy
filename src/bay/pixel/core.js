@@ -68,8 +68,37 @@ export function advance(spec,r,u=silent){
   r.t++;
   if(u.hit||u.held||u.points.some(a=>a[0]===1)||Math.abs(u.x)+Math.abs(u.y)>.225)r.engaged++;
   spec.step(r,u);
+  recordControls(r,u);
   if(r.t>=(spec.maxTicks||60*600)&&!r.end)end(r,false,'Time up','The next player is waiting',0);
   return true;
+}
+
+// Derive the physical control panel from the same validated command on
+// both sides. Keep a short press visible across six-tick replay batches.
+export function recordControls(r,u){
+  const a=r.controls??={x:0,y:0,keys:[0,0,0],finger:0,aim:0};
+  let x=u.x,y=u.y;
+  if(r.game==='claw'&&r.target&&r.phase==='aim'){x=r.vx/5.15;y=r.vz/3.3;}
+  const hit=u.held|u.hit;
+  if(hit&KEY.main){a.keys[0]=9;a.finger=0;}
+  if(hit&(KEY.second|KEY.jump|KEY.tool)){a.keys[1]=9;a.finger=1;}
+  if(hit&(KEY.alt|KEY.extra|KEY.use)){a.keys[2]=9;a.finger=2;}
+  for(const [phase,slot,px,py] of u.points){
+    if(phase>2||r.game==='claw'||slot===9)continue;
+    if(!x&&!y){
+      x=clamp((px-W*.5)/305,-1,1);y=clamp((py-H*.5)/176,-1,1);
+      a.aim=8;
+    }
+    if(phase===1){a.finger=clamp(Math.floor(px/(W/3)),0,2);a.keys[a.finger]=9;}
+  }
+  if(!a.aim||x||y){
+    const len=Math.max(1,Math.hypot(x,y));
+    a.x+=(x/len-a.x)*.47;a.y+=(y/len-a.y)*.47;
+    if(Math.abs(a.x)<.003)a.x=0;
+    if(Math.abs(a.y)<.003)a.y=0;
+  }
+  if(a.aim)a.aim--;
+  for(let i=0;i<3;i++)if(a.keys[i])a.keys[i]--;
 }
 
 export function encode(input){

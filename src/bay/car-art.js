@@ -1,45 +1,59 @@
 import * as T from 'three';
-import {group,box,rod,soft,blob,cyl,ring,lit,glass,bake,shadow,paint,mesh,print,dispose} from './kit.js';
-import {clamp,damp,mix,offset,wrap,TAU} from './math.js';
-import {models,paints,seatPos,handlePos} from './driving.js';
+import {group,box,rod,soft,blob,cyl,ring,lit,glass,bake,shadow,paint,mesh,dispose} from './kit.js';
+import {clamp,mix,offset,wrap,TAU} from './math.js';
+import {models,paints,seatPos} from './driving.js';
+import {ramp,doorAngle,doorShape,doorPoint,shellPoint,gripPoint,bar as grips,column,shiftAngle,barAngle} from './car-fit.js';
 
 const ink='#202932',rubber='#22242b',cream='#ffe9bc',ivory='#f8edd7',alloy='#bbc7c7',chrome='#e0eae5',orange='#eb9739',red='#c4323e',seat='#925336',H=Math.PI/2;
-const ramp=(a,b,u)=>{const v=clamp((u-a)/(b-a));return v*v*(3-2*v);};
 const flash=c=>lit(c);
-const bodyTilt=c=>c.pitch+c.delta*.0046;
-const doorAngle=t=>t==null?0:ramp(.035,.238,t)*(1-ramp(.685,.99,t));
+const up=new T.Vector3(0,1,0);
 export function ridePose(c,index,step=null,first=false,look=0){
   const m=models[c.type],finch=c.type==='finch',full=seatPos(c,index),t=step?.t??1;
-  const f=ramp(.217,.717,t),s=step?.side||(index?1:-1),approach=step?.pos||full,place=offset(c,c.yaw,s*(m.width/2+.452),m.ahead-.394,.025);
-  const near=ramp(0,.268,t),settle=ramp(.371,.732,t);
-  const pos={};
-  for(const key of ['x','y','z'])pos[key]=mix(mix(approach[key],place[key],near),full[key],f);
-  pos.y+=Math.sin(f*Math.PI)*(finch?.307:.131);
-  let hands=null;
-  if(!index&&f>.43){
-    // Actor faces +Z, car faces -Z. Local right hand has a negative X.
-    hands=[-1,1].map(side=>{
-      if(finch){
-        const a=c.steer*m.turn*.659;
-        return [side*.296*Math.cos(a),.797,.473-side*.296*Math.sin(a)];
-      }
-      const a=-c.steer*1.074;
-      const x=-side*.176*Math.cos(a)-.046*Math.sin(a),y=-side*.176*Math.sin(a)+.046*Math.cos(a);
-      return [-x,.777+y*.964,.438+y*.267];
-    });
-    if(c.shift>0&&!finch)hands[0]=[-.313,.575,.246];
+  const f=finch?ramp(.179,.768,t):ramp(.384,.743,t),s=step?.side||(index?1:-1);
+  const settle=ramp(finch?.31:.452,.765,t),near=ramp(0,finch?.282:.168,t);
+  const yaw=step?wrap(c.yaw-s*(finch?.891:1.173)*(1-ramp(finch?.213:.379,finch?.694:.667,t))):c.yaw;
+  const tilt=new T.Quaternion().setFromEuler(new T.Euler(-c.pitch*f,0,-c.roll*f));
+  tilt.multiply(new T.Quaternion().setFromEuler(new T.Euler(-c.delta*.0046*f,0,-c.lean*f)));
+  const v=new T.Euler().setFromQuaternion(tilt),vehicleTilt=[v.x,v.y,v.z];
+  const pos={...full};
+  const duck=step&&!finch?ramp(.045,.15,t)*(1-ramp(.261,.412,t)):0;
+  const cross=step?.cross?1-ramp(1,1.368,t):0;
+  if(cross){
+    const other=seatPos(c,1-index);
+    for(const key of ['x','y','z'])pos[key]=mix(pos[key],other[key],cross);
+    pos.y+=.106*Math.sin(cross*Math.PI);
   }
-  if(step&&t<.9&&!finch){
-    const handle=handlePos(c,s),u=doorAngle(t);
-    const delta=offset(handle,c.yaw,s*.96*Math.sin(u*1.126),.96*(1-Math.cos(u*1.126)));
-    const dx=delta.x-pos.x,dz=delta.z-pos.z;
-    const sideHand=s===1?0:1;
-    hands=hands||[null,null];
-    hands[sideHand]=[clamp(-dx*Math.cos(c.yaw)-dz*Math.sin(c.yaw),-.62,.62),clamp(delta.y-pos.y,.7,1.29),clamp(dx*Math.sin(c.yaw)-dz*Math.cos(c.yaw),-.13,.593)];
+  if(step){
+    const at=step.pos,open=doorAngle(t)/1.126;
+    const behind=.72+.179*ramp(.153,.225,t)-.511*ramp(.243,.391,t);
+    const place=offset(c,c.yaw,s*(m.width/2+(finch?.343:.412+.118*open)),m.ahead-(finch?.136:behind),.017);
+    for(const key of ['x','y','z'])pos[key]=mix(mix(at[key],place[key],near),pos[key],f);
+    pos.y+=Math.sin(f*Math.PI)*(finch?.302:.082);
   }
-  const yaw=step?wrap(c.yaw-s*.976*(1-ramp(.243,.624,t))):c.yaw;
-  return {pos,yaw,first,seat:t>.182,sitFraction:settle,straddle:finch,stepOver:.114-Math.sin(f*Math.PI)*.317,vehicleTilt:[-bodyTilt(c)*f,0,-(c.roll+c.lean)*f],
-    headYaw:clamp(-look,-1.31,1.31),pitch:0,walk:t<.192?.4:0,phase:t*18.95,wave:0,action:0,noShadow:true,hands};
+  // Invert the actual seated transform. This also works while the actor
+  // faces across the car to open a door or swings a leg over the scooter.
+  const inverse=tilt.invert();
+  const local=part=>{
+    const p=shellPoint(c,part);
+    return new T.Vector3(p.x-pos.x,p.y-pos.y,p.z-pos.z).applyAxisAngle(up,yaw-Math.PI).applyQuaternion(inverse).toArray();
+  };
+  const hands=[-1,1].map(side=>{
+    const grip=local(gripPoint(c,m,side));
+    const atWheel=index?0:step?.cross?ramp(1.238,1.38,t):finch?ramp(.349,.704,t):ramp(.522,.754,t);
+    const idle=[side*mix(.303,.181,settle),mix(.872,.607,settle),mix(.077,.321,settle)];
+    let reach=0,point=idle;
+    if(step&&!finch&&side===-s){
+      const shut=t>.481;
+      reach=shut?ramp(.55,.735,t)*(1-ramp(.944,1,t)):ramp(.086,.159,t)*(1-ramp(.244,.371,t));
+      point=local(doorPoint(m,s,t,shut));
+    }
+    return idle.map((start,i)=>mix(mix(start,grip[i],atWheel),point[i],reach));
+  });
+  const carFeet=finch?null:{floor:.329-m.lift,brake:!index&&c.braking?1:0};
+  return {pos,yaw,first,seat:t>.175,sitFraction:settle,straddle:finch,
+    bendForward:.393*duck,kneeDip:(c.type==='breaker'?.135:.071)*duck,
+    stepOver:.114-Math.sin(f*Math.PI)*.317,boardSide:s,carFeet,vehicleTilt,
+    headYaw:clamp(-look,-1.31,1.31),pitch:0,walk:t<.185?.54:0,phase:t*25.61,wave:0,action:0,noShadow:true,hands};
 }
 function tyre(p,x,y,z,r,w,rim,side,cheap=false){
   const a=group(p,x,y,z);
@@ -76,9 +90,9 @@ function dial(p,x,y,z,r,top=80){
   needle.userData.max=top;return needle;
 }
 function steering(p,m,art){
-  const a=group(p,-m.hip,m.lift+.777,-m.ahead-.438);a.rotation.x=-.27;
+  const a=group(p,-m.hip,m.lift+column.up,-m.ahead-column.ahead);a.rotation.x=column.pitch;
   const wheel=group(a);
-  ring(wheel,0,0,0,.182,.023,ink,0,0,0,28);
+  ring(wheel,0,0,0,column.radius,.023,ink,0,0,0,28);
   for(const i of [-1,1]){
     box(wheel,i*.107,.014,0,.116,.045,.033,seat,0,i*.283);
     box(wheel,i*.108,.017,.018,.071,.012,.007,alloy,0,i*.283);
@@ -120,7 +134,7 @@ function scooter(shell,art,c,color,m){
     rod(fork,[s*.081,.218,0],[s*.081,.402,.017],.034,ink);
   }
   soft(fork,0,.471,-.049,.221,.098,.468,color,0,0,-.098);
-  const bar=group(shell,0,1.113,-.285);art.bar=bar;
+  const bar=group(shell,0,grips.y,grips.z);art.bar=bar;
   rod(shell,[0,.672,-.444],[0,1.116,-.285],.05,alloy);
   for(const s of [-1,1]){
     rod(bar,[0,-.058,0],[s*.346,0,0],.023,chrome);
@@ -155,7 +169,7 @@ function metalwork(p,rows,color){
 }
 function auto(shell,art,c,color,m){
   const small=c.type==='pippin',r=m.width/2,z=m.length/2,trim=small?cream:ink;
-  const y=small?1.023:.899,front=m.ahead+.698,rear=m.ahead-.616,deck=small?.899:.676;
+  const door=doorShape(m),y=door.height,front=m.ahead+.698,rear=m.ahead-.616,deck=small?.899:.676;
   const dash=-front,back=-rear;
   box(shell,0,.232,0,m.width*.91,.193,m.length*.865,ink);
   metalwork(shell,[[-z,.327,deck-.064,r*.804],[-z+.138,.295,deck+.01,r*.952],[-m.axle/2,.288,deck+.098,r*.986],[dash-.013,.228,y,r*.985]],color);
@@ -182,13 +196,16 @@ function auto(shell,art,c,color,m){
     box(shell,s*(r-.062),.247,0,.128,.19,m.axle-.12,color);
     box(shell,s*(r-.004),.277,0,.053,.067,m.axle-.248,trim);
     // Door opens away from its driver, hinged on the front jamb.
-    const a=group(shell,s*(r-.046),0,dash+.005);art.doors.push(a);
-    const L=back-dash-.014;
+    const a=group(shell,s*door.x,0,door.z);art.doors.push(a);
+    const L=door.length;
     soft(a,0,(y+.287)/2,L/2,.107,y-.29,L,color);
     box(a,-s*.067,.702,L*.502,.067,.371,L*.931,seat);
     box(a,-s*.109,.658,L*.481,.117,.078,L*.423,ink);
     box(a,s*.041,y-.026,L/2,.04,.049,L*.985,trim);
-    box(a,s*.061,y-.107,L-.227,.052,.047,.198,chrome);
+    const {latch,pull}=door;
+    box(a,s*latch.x,latch.y,latch.z,.052,.047,.198,chrome);
+    box(a,s*pull.x,pull.y,pull.z,.053,.047,.182,chrome);
+    for(const dz of [-.083,.083])box(a,s*(pull.x+.043),pull.y,pull.z+dz,.092,.042,.037,ink);
     box(a,s*.049,.414,L/2,.027,.027,L-.026,paint(color,.612));
     rod(a,[0,y+.007,.116],[s*.178,y+.081,.088],.029,ink);
     soft(a,s*.206,y+.108,.09,.171,.106,.144,color);
@@ -294,10 +311,10 @@ export function carArt(parent,c,detailed=true,ghost=false){
     }
     for(const [i,o] of art.doors.entries()){
       const step=steps?.[i?1:-1]||null;
-      o.rotation.y=(i?1:-1)*doorAngle(step?.t)*1.126;
+      o.rotation.y=(i?1:-1)*doorAngle(step?.t);
     }
-    if(art.wheel)art.wheel.rotation.z=-p.steer*1.074;
-    if(art.fork){art.fork.rotation.y=-steer;art.bar.rotation.y=-steer*.659;}
+    if(art.wheel)art.wheel.rotation.z=shiftAngle(p.steer);
+    if(art.fork){art.fork.rotation.y=-steer;art.bar.rotation.y=barAngle(p.steer,m.turn);}
     for(const needle of art.dials){
       const max=needle.userData.max;
       needle.rotation.z=2.08-clamp(max?Math.abs(p.v)*3.6/max:p.rev)*4.146;

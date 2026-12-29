@@ -25,6 +25,8 @@
 .air-pin{transform:translate(-50%,-100%);display:grid;place-items:center;gap:3px}
 .air-pin svg{color:#ffefaa;filter:drop-shadow(0 1px 3px #11232f);width:26px;height:26px}
 .air-pin b{font-variant-numeric:tabular-nums;background:#132332cc;color:var(--chalk);border-radius:12px;font-size:.917rem;padding:3px 8px;text-align:center;white-space:nowrap}
+.air-pin.slow b,#hud.air-braking [data-action=alt]:not(.pressed){background:#ffb479;color:#321f21;box-shadow:0 0 0 2px #fff4c6,0 2px 6px #41283283}
+.air-pin.slow svg{color:#ffb479}
 .air-frame{inset:0;background:radial-gradient(ellipse 88% 72% at center,transparent 58%,#031117cc 100%),rgb(3 17 23/var(--cover,0));z-index:-1}
 @media(max-height:390px){
  .pie-ticket,.pie-tool{font-size:.9rem;padding:5px 9px 7px}

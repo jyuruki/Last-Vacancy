@@ -24,14 +24,15 @@ const layouts=[
   [21,[33,9,49,16,17,10],[58,23,30,5,11]]
 ];
 const reflect=n=>width-1-x(n)+y(n)*width;
+const move=['main','Move','steer'],wait=['second','Wait','shield'];
 export const tug={
   id:'tug',number:12,name:'Tug Tactics',colors:['#80e2f3','#ffcb53','#1f3970'],
   control:'direct',options:[difficulty('Sound','Strait')],
   blurb:'Guard the light for six tides',
   tips:['Tap a lit square to preview. Tap again to move or shove. Wait braces against one hit.',
     'Raider aim stays fixed after a shove. Make them hit each other, reefs or the edge. Survive four turns per tide.'],
-  keys:r=>r.pick===null?[['second','Wait','shield']]:
-    [['main',r.look?.shove?'Shove':'Move',r.look?.shove?'wave':'steer'],['second','Wait','shield']],
+  padKeys:[move,wait],
+  keys:r=>r.pick===null?[wait]:[r.look?.shove?['main','Shove','wave']:move,wait],
   init(r){
     Object.assign(r,{tide:0,cleared:0,hp:r.opt[0]?5:7,max:r.opt[0]?5:7,sunk:0,redirect:0,battered:0,
       deflect:0,moves:0,pushes:0,waits:0,pristine:0,totalTurns:0,keyWait:0,keyDir:-1,clock:0});

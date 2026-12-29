@@ -1,7 +1,9 @@
 import {group,box,ring,lit,bake} from './kit.js';
-import {esc,money} from './math.js';
+import {money} from './math.js';
 import {button,line,title,bodyText,el,tabs} from './interface.js';
 import {preview} from './studio.js';
+import {schools} from './feeding.js';
+import {decisionKey,storedTanks,unpackFish} from './fish-collection.js';
 import {waters,shoal,presentations,species,measurement,tankSize,tanks,chooseCatch,rods} from './fish-data.js';
 import {fishIcon,fishModel,rodModel} from './fish-art.js';
 
@@ -29,13 +31,21 @@ function displayFish(g,f,opts={}){
   v.tag(f.id?measurement(f):w.name+' · Drag to rotate');
   return v;
 }
-function record(g,s,f,back){
-  const b=g.s.fish,page=b.book[s.key],w=waters[s.habitat];
+function record(g,s,f,back,packed){
+  const b=g.s.fish,page=b.book[s.key],w=waters[s.habitat],site=schools.find(q=>q.f===s&&q.place);
   const v=displayFish(g,f||{kind:s.key,mark:2184},{label:w.name,back});
   const p=v.panel;
   p.body.append(title(presentations[s.presentation]),bodyText(s.hint),line(catchBook(page),page?'Heaviest '+measurement(page).split(' · ')[1]:'Adult length '+s.min+'–'+s.max+' cm'));
+  if(site)p.body.append(line(site.place,site.note));
   if(page)p.body.append(bodyText((page.keep||0)+' kept  ·  '+(page.release||0)+' released  ·  '+(page.sell||0)+' sold'));
   if(f)p.body.append(line(measurement(f),tanks[tankSize(f)-1]?.name+' aquarium or larger'));
+  if(packed){
+    p.body.append(bodyText('This aquarium is packed. You can move this fish to your collection before unpacking the cabinet.'));
+    p.footer.append(button('Move to Kept',()=>{
+      if(g.panel!==p||b!==g.s.fish||!unpackFish(g.s,packed.id,f.id))return;
+      g.save();g.sound.play('water',.64);back();
+    },'','fish'));
+  }
   p.footer.append(button('Journal',back,'primary','book'));
 }
 export function installJournal(g,system){
@@ -48,12 +58,12 @@ export function installJournal(g,system){
       bodyText(catchBook(page)),line('Keep for your aquarium',size.name+(size===tanks[2]?'':' or larger')+' · No upkeep'));
     function decide(choice){
       if(g.panel!==p||g.s.fish.landing?.id!==f.id)return;
-      const key='catch-choice/'+f.id;
+      const key=decisionKey(f.id);
       g.store.reward(key,profile=>chooseCatch(profile,f.id,choice));
       if(g.s.fish.landing?.id===f.id)return g.tell('Could not save this choice',2.3,'warn');
-      g.close();g.sound.play(choice==='sell'?'coin':choice==='release'?'water':'button');
+      g.close();g.sound.play(choice==='sell'?'coin':choice==='release'&&!system.localLine?'water':'button');
       g.tell((choice==='sell'?'+'+money(f.price)+' · '+s.name:choice==='release'?'Returned to the bay':'Kept · '+s.name)+' · +3 XP',2.2,'reward');
-      if(system.localLine?.phase==='land')g.activity?.command?.('next');
+      if(system.localLine?.phase==='land')g.activity?.command?.('next',choice==='release'?{release:f.id}:{});
       if(g.s.fish.landing)g.catchView();
     }
     p.footer.append(button('Release',()=>decide('release')),button('Sell '+money(f.price),()=>decide('sell')),button('Keep',()=>decide('keep'),'primary'));
@@ -72,7 +82,12 @@ export function installJournal(g,system){
           const s=species[f.kind];if(!s)continue;
           p.body.append(fishRow(s,measurement(f),()=>record(g,s,f,back),b.kept.includes(f)?tanks[tankSize(f)-1]?.name:'At home'));
         }
-        if(!b.kept.length&&!placed.length)p.body.append(title('No fish kept yet'));
+        const stored=storedTanks(g.s.home);
+        for(const tank of stored)for(const f of tank.aquarium.fish){
+          const s=species[f.kind];if(!s)continue;
+          p.body.append(fishRow(s,measurement(f),()=>record(g,s,f,back,tank),'Packed'));
+        }
+        if(!b.kept.length&&!placed.length&&!stored.length)p.body.append(title('No fish kept yet'));
       }else{
         const w=waters[tab];
         p.body.append(title(w.name),bodyText(w.hint));
@@ -119,7 +134,7 @@ function guide(g,back){
   p.body.append(line('1   Pick a stand','Find a rod on the wharf or fish from a seat with the anchor down. Drag to aim at ripples, kelp or pilings.'),
     line('2   Cast','Hold Cast to bend the rod. Release to send the lure. A quick upward flick adds distance.'),
     line('3   Let it settle','Wait, tap Twitch or hold Reel a moment. Small dips mean interest. Tap Lift when the float goes under.'),
-    line('4   Play the fish','Steer against a sideways run with the left stick. Push up for a deep pull or down for a jump. Ease off Reel when the line sings and take in slack when it fades.'),
-    line('5   Net it','Tap Net when the fish comes close. A friend with free hands can help. Only the angler decides its fate.'));
+    line('4   Play the fish','Push the stick against a sideways run. Push up for a deep pull or down for a jump. Ease off Reel when the line sings and take in slack when it fades.'),
+    line('5   Net it','Tap Scoop when the fish comes close. A friend with free hands can help. Only the angler decides its fate.'));
   p.footer.append(button('Journal',back,'primary','book'));
 }

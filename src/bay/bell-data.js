@@ -1,4 +1,4 @@
-import {clamp,id,clone,rng,pick,shuffled,hash} from './math.js';
+import {clamp,id,rng,pick,hash} from './math.js';
 
 export const weapons=['sword','staff','axe','bow'];
 export const attire=['helm','cuirass','cloak','boots'];
@@ -78,8 +78,13 @@ export const disciplines=[
 export const talents=Object.fromEntries(disciplines.flatMap(d=>d.nodes.map(a=>[a[0],{id:a[0],name:a[1],help:a[2],school:d.name}])));
 export const totalPoints=h=>Math.min(16,1+Math.floor(h.xp/95));
 export const freePoints=h=>totalPoints(h)-h.skills.length;
+export function replaceSkill(h,from,to){
+  const index=h.skills.indexOf(from);
+  if(index<0||typeof to!=='string'||!Object.hasOwn(talents,to)||h.skills.includes(to))return false;
+  h.skills[index]=to;return true;
+}
 export function learn(h,key){
-  if(!talents[key])return false;
+  if(typeof key!=='string'||!Object.hasOwn(talents,key))return false;
   if(h.skills.includes(key)){h.skills=h.skills.filter(k=>k!==key);return true;}
   if(freePoints(h)<=0)return false;
   h.skills.push(key);return true;
@@ -108,6 +113,21 @@ export function forge(key,rarity=0,uid=id(),serial=0){
   const item={id:uid,design:key,tier:n,serial,stats:baseStats(d.slot,d.n,n,uid),sockets};
   return item;
 }
+export function gearRecord(o){
+  if(!o||typeof o.design!=='string'||!Object.hasOwn(blueprint,o.design)||typeof o.id!=='string'||!o.id||o.id.length>150||
+    !Number.isInteger(o.tier)||o.tier<0||o.tier>3)return;
+  const slot=blueprint[o.design].slot;
+  if(o.id.startsWith('plain-')&&(o.id!=='plain-'+slot||o.design!==slot+'-0'||o.tier!==0))return;
+  const item=forge(o.design,o.tier,o.id,o.serial??0);
+  const sockets=o.sockets??(o.tier===0?[]:null);
+  if(!Array.isArray(sockets)||sockets.length!==item.sockets.length)return;
+  const allowed=socketsFor(slot);
+  for(let i=0;i<sockets.length;i++){
+    if(sockets[i]!==''&&!allowed.includes(sockets[i]))return;
+    item.sockets[i]=sockets[i];
+  }
+  return item;
+}
 export const baseItem=slot=>forge(slot+'-0',0,'plain-'+slot,0);
 export function ensureKnight(h){
   h.items??=[];h.equipped??={};h.skills??=[];h.market??=[];h.counter??=0;h.districts??={};h.routes??={};h.opened??=[];
@@ -125,8 +145,9 @@ export function ensureKnight(h){
 export const wearer=(h,slot)=>h.items.find(a=>a.id===h.equipped[slot])||baseItem(slot);
 export const worn=h=>equipment.map(slot=>wearer(h,slot));
 export function receiveGear(h,item){
-  if(!item||!Object.hasOwn(blueprint,item.design)||h.items.some(a=>a.id===item.id))return false;
-  const copy=clone(item);copy.serial=++h.counter;h.items.push(copy);return true;
+  const copy=gearRecord(item);
+  if(!copy||h.items.some(a=>a.id===copy.id))return false;
+  copy.serial=++h.counter;h.items.push(copy);return true;
 }
 export function equip(h,itemId){
   const item=h.items.find(a=>a.id===itemId);if(!item)return false;
@@ -155,10 +176,8 @@ export function readLoadout(o={}){
   const slot=clamp(Number.isInteger(o.weapon)?o.weapon:0,0,3);
   const items=equipment.map((key,j)=>{
     const rec=o.items?.[j];
-    if(!Array.isArray(rec)||typeof rec[2]!=='string'||rec[2].length>150||!Number.isInteger(rec[1])||blueprint[rec[0]]?.slot!==key)return baseItem(key);
-    const a=forge(rec[0],rec[1],rec[2]);
-    a.sockets=a.sockets.map((s,i)=>socketsFor(key).includes(rec[3]?.[i])?rec[3][i]:'');
-    return a;
+    if(!Array.isArray(rec)||typeof rec[0]!=='string'||blueprint[rec[0]]?.slot!==key)return baseItem(key);
+    return gearRecord({design:rec[0],tier:rec[1],id:rec[2],sockets:rec[3]})||baseItem(key);
   });
   return {items,skills,xp,slot};
 }
@@ -182,12 +201,13 @@ export function armorLook(load){
   const gear=load.items.slice(4).map(item=>blueprint[item.design]);
   return {helm:gear[0].color,armor:gear[1].color,cape:gear[2].color,boots:gear[3].color,style:gear.map(a=>a.n),tiers:load.items.slice(4).map(a=>a.tier)};
 }
+export const findId=(key,seed)=>'drop-'+hash(key+'|'+seed).toString(36)+'-'+hash(key).toString(36);
 export function rollFind(key,seed,tier=1,slot=''){
   const random=rng(key+'|'+seed);
   const quality=clamp(tier+(random()<.145?1:0),1,3);
   let list=designs.filter(d=>d.n!==0&&(!slot||d.slot===slot));
   if(quality===3)list=list.filter(d=>d.special);
-  return forge(pick(list,random).key,quality,'drop-'+hash(key+'|'+seed).toString(36)+'-'+hash(key).toString(36));
+  return forge(pick(list,random).key,quality,findId(key,seed));
 }
 export const legendaryChoice=(weapon,side)=>weapon+'-'+(side==='quay'?2:3);
 export function choices(h,ownerId,side){
@@ -195,17 +215,30 @@ export function choices(h,ownerId,side){
   const chests=h.personalChests.filter(r=>r.owner===ownerId&&r.side===side);
   return {keys:Math.max(0,Math.min(2,chests.length)-marks.filter(m=>m.side===side).length),taken:marks.map(m=>m.slot)};
 }
+export const knightId=k=>typeof k==='string'&&k.length>0&&k.length<=150&&k!=='prototype'&&!Object.hasOwn(Object.prototype,k);
+export const marketMark=o=>!!o&&knightId(o.owner)&&['quay','ward'].includes(o.side);
 export function awardBell(p,body){
+  if(!body||typeof body!=='object'||body.cash||body.parts||body.xp)return false;
+  const xp=body.heroXP??0;
+  if(!Number.isSafeInteger(xp)||xp<0||xp>3000||body.mark&&!knightId(body.mark))return false;
+  if(body.item&&!gearRecord(body.item))return false;
+  const {market,chest}=body;
+  if(chest&&(!marketMark(chest)||!knightId(chest.id)||market||body.item))return false;
+  if(market&&(!marketMark(market)||!weapons.includes(market.slot)||body.item?.tier!==3||
+    body.item.design!==legendaryChoice(market.slot,market.side)))return false;
+  if(!chest&&!body.item&&!xp)return false;
   const h=ensureKnight(p.bell);
-  const xp=clamp(Math.floor(Number(body.heroXP)||0),0,3000);
+  if(body.item&&h.items.some(i=>i.id===body.item.id)||body.mark&&h.found.includes(body.mark))return false;
+  if(chest&&(h.personalChests.some(o=>o.id===chest.id)||
+    h.personalChests.filter(o=>o.owner===chest.owner&&o.side===chest.side).length>=2))return false;
   if(body.market){
     const {owner,side,slot}=body.market;
     const c=choices(h,owner,side);
     if(!weapons.includes(slot)||!c.keys||c.taken.includes(slot))return false;
     h.market.push({owner,side,slot});
   }
-  if(body.chest&&!h.personalChests.some(o=>o.id===body.chest.id))h.personalChests.push(body.chest);
+  if(chest)h.personalChests.push({id:chest.id,owner:chest.owner,side:chest.side});
   if(body.item)receiveGear(h,body.item);
-  if(body.mark&&!h.found.includes(body.mark))h.found.push(body.mark);
+  if(body.mark)h.found.push(body.mark);
   h.xp+=xp;return true;
 }

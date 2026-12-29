@@ -1,6 +1,7 @@
 import {wrap,bearing,clamp,dist,project} from '../../src/bay/math.js';
-import {coast,along,lengths} from '../../src/bay/geography.js';
+import {coast,along} from '../../src/bay/geography.js';
 import {returnRoad} from '../../src/bay/rally.js';
+import {highStreet} from '../../src/bay/race-guidance.js';
 
 // Test driver only. Reads the centreline and sends the same bounded steering
 // and pedal intent as a thumb. Never sets a position, speed or crossing.
@@ -20,6 +21,11 @@ export function driver(track,branch){
     const near=target(c,look),far=target(c,look+12+s*.65);
     const yaw=bearing(c,near),a=wrap(yaw-c.yaw),curvature=Math.abs(wrap(bearing(near,far)-yaw));
     const limit=clamp(Math.sqrt(88/(curvature+.025)),6.97,22);
-    return {steer:clamp(a*(2.34+s*.113)-c.turn*.233,-1,1),gas:s<limit?1:0,brake:s>limit+.7?.9:0,slide:false,reverse:false};
+    // The final right angle needs a held turn-in speed. Use the same town
+    // advisory as the player and release the brake as the road straightens.
+    const turn=track==='circuit'?highStreet(c):null;
+    const pace=Math.min(limit,turn?.limit??Infinity);
+    return {steer:clamp(a*(2.34+s*.113)-c.turn*.233,-1,1),gas:s<pace?1:0,
+      brake:s>limit+.7?.9:turn&&s>turn.limit+.28?.82:0,slide:false,reverse:false};
   };
 }

@@ -170,3 +170,179 @@ test('Exclusive pickup, handoff, lead pass, contested shot, block, possession lo
  game.leave(a.id);assert.equal(s.owner,'');assert.equal(s.mode,'loose');
  Object.assign(b,{x:rack.x+.822,z:rack.z});success(b,'reset');assert.equal(s.mode,'rack');
 });
+
+test('A clean launch has a fair window at each distance on either hand, with independent horizontal aim',()=>{
+ for(const h of hoops)for(const hand of [-1,1])for(const d of [1.5,3,4.5,6.75,7,9,12,16,21]){
+   const p=place(player(),h,d*.97,d*.243);
+   for(const mobile of [true,false]){
+     const action=startShot(p,0,mobile);
+     for(const q of [-.74,-.41,.06,.43,.74]){
+       const shot=shoot(p,action,action.point+action.window*q,{hand});
+       assert.equal(fly(shot).goals,1,h.name+' '+d+' m, '+hand+' timing '+q);
+     }
+     const wide=shoot({...p,yaw:p.yaw+hand*.309},action,action.point,{hand});
+     assert.equal(wide.timing,'Pure');assert.equal(fly(wide).goals,0);
+   }
+ }
+});
+test('A full local touch between two renders keeps its duration and only one release, remote timestamps remain bounded',()=>{
+ const {game,s,a,success,use,tick,made}=fromRack();
+ place(a,hoops[0],7.021);tick(.35);game.io.now=()=>42.522;
+ game.io.local=a.id;
+ const v=success(a,'gather',{token:83,mobile:true});
+ assert.equal(success(a,'release',{token:83,held:v.point}).timing,'Pure');
+ assert.ok(!use(a,'release',{token:83,held:v.point}).ok);tick(3);
+ assert.equal(made.length,1);assert.equal(s.board[0].threes,1);
+ game.own(a);game.io.local='host';
+ const remote=success(a,'gather',{token:104,mobile:true});
+ assert.equal(success(a,'release',{token:104,held:remote.point}).timing,'Early');
+});
+test('A floor gather, crossover and moving release keep the same physical ball through contact',()=>{
+ for(const hz of [30,60,120]){
+   const {s,a,game,success,events}=fromRack();
+   place(a,hoops[0],2.833);a.vx=-2.841;a.vz=-2.263;
+   for(let j=0;j<hz*3;j++)game.tick(1/hz,[a]);
+   for(const event of events.filter(e=>e.type==='bounce')){
+     assert.ok(Math.abs(event.y-court.y-court.ball)<.0001);assert.ok(event.speed>3.9);
+   }
+   assert.ok(events.filter(e=>e.type==='bounce').length>=5);
+   const d=s.dribble;Object.assign(d,{phase:.5,prior:1,hand:-1,wait:0});
+   const low=stickPose(s,a);assert.ok(dist(low.ball,a)>.424&&low.ball.y<.195);
+   assert.ok(low.palm.y-low.ball.y>.439);
+   Object.assign(s.ball,low.ball);
+   const act=success(a,'finish',{dunk:false});
+   assert.equal(range(finishPose(act,0).ball,low.ball),0);
+   let last=low.ball;
+   for(let i=1;i<=hz*act.release;i++){
+     const v=finishPose(act,i/hz);
+     assert.ok(v.ball.y>=court.y+court.ball-.000001);
+     assert.ok(range(v.ball,last)*hz<15.9);last=v.ball;
+   }
+ }
+});
+test('Shielding draws the dribble away smoothly, including changes of hand, and a high bounce meets the palm',()=>{
+ const {s,a,b,players,game,success,tick}=fromRack();
+ Object.assign(a,{x:53,z:34,yaw:0});Object.assign(b,{x:53.69,z:33.17,yaw:Math.PI});
+ players.push(b);tick(.4);
+ const d=s.dribble;Object.assign(d,{phase:0,prior:1,hand:1,wait:.076});
+ const start=stickPose(s,a);assert.ok(Math.abs((start.palm.y-start.ball.y)-.155)<.001);
+ success(a,'shield',{on:true});assert.equal(range(start.ball,stickPose(s,a).ball),0);
+ let last=start.ball;
+ for(let j=0;j<116;j++){
+   game.tick(1/60,players);assert.ok(range(s.ball,last)<.243);
+   last={...s.ball};
+ }
+ assert.equal(d.hand,-1);assert.equal(d.cover,1);assert.ok(s.ball.z>a.z-.071);
+});
+test('Handoffs share the ball at contact, long passes load then leave the hands and a departing target cancels the push',()=>{
+ const {s,a,b,game,players,tick,success,use,events}=fromRack();
+ place(a,hoops[0],5.26);place(b,hoops[0],4.088);b.yaw=Math.PI;
+ players.push(b);tick(.777);
+ const start={...s.ball};success(a,'pass');
+ assert.equal(s.owner,b.id);assert.equal(s.receive.from,a.id);assert.equal(range(s.ball,start),0);
+ assert.ok(!use(a,'pass').ok);
+ tick(.166);assert.ok(range(s.ball,s.receive.meet)<.05);
+ assert.ok(athletePose(s,a).hands.some(Boolean));assert.ok(athletePose(s,b).hands.every(Boolean));
+ tick(.231);assert.ok(!s.receive);
+ place(a,hoops[0],10.683);tick(.116);success(b,'pass');
+ assert.equal(s.action.kind,'pass');assert.equal(s.mode,'hold');
+ tick(.106);assert.equal(s.owner,b.id);assert.ok(athletePose(s,b).hands.every(Boolean));
+ tick(.065);assert.equal(s.pass.to,a.id);assert.equal(s.mode,'pass');assert.ok(ballSpeed(s.ball)>6);
+ tick(.897);assert.equal(s.owner,a.id);assert.ok(events.filter(e=>e.type==='catch').length>=3);
+ success(a,'pass');players.pop();tick(.196);
+ assert.equal(s.owner,a.id);assert.ok(!s.action&&!s.pass);
+ game.leave(a.id);assert.ok(!s.owner&&!s.receive);
+});
+test('Only an exposed bounce within actual fingertip reach comes loose. A shield blocks the front but leaves a flank.',()=>{
+ function attempt(side,shield,phase,hz){
+   const {s,a,b,game,players,use,events}=fromRack();
+   place(a,hoops[0],6.855);players.push(b);
+   Object.assign(b,{x:a.x+.431,z:a.z-1.148,yaw:Math.PI});
+   if(side==='flank')Object.assign(b,{x:a.x+1.198,z:a.z+.122,yaw:-Math.PI/2});
+   if(side==='back')Object.assign(b,{x:a.x+.019,z:a.z+1.131,yaw:0});
+   game.tick(1/hz,players);
+   s.receive=null;Object.assign(s.dribble,{hand:1,phase,prior:1,shield,cover:+shield,wait:0,cycle:4});
+   Object.assign(s.ball,stickPose(s,a).ball);
+   assert.ok(use(b,'reach').ok);assert.ok(!use(b,'reach').ok);assert.ok(!use(b,'jump').ok);
+   for(let j=0;j<hz*.361;j++){
+     game.tick(1/hz,players);
+     if(!s.owner){
+       assert.equal(s.mode,'loose');assert.ok(ballSpeed(s.ball)>3);
+       assert.ok(!use(a,'grab').ok&&!use(b,'grab').ok);
+       assert.equal(events.filter(e=>e.type==='strip').length,1);return true;
+     }
+   }
+   return false;
+ }
+ for(const side of ['front','flank','back'])for(const shield of [true,false]){
+   const outcomes=[30,60,120].map(hz=>Array.from({length:33},(_,j)=>attempt(side,shield,j/33,hz)));
+   assert.deepEqual(outcomes[0],outcomes[1]);assert.deepEqual(outcomes[1],outcomes[2]);
+   if(side==='back'||side==='front'&&shield)assert.ok(!outcomes[0].some(Boolean));
+   else assert.ok(outcomes[0].some(Boolean)&&outcomes[0].some(v=>!v));
+ }
+});
+test('Moving into a defender loses forward speed. Sideways footwork is available and a spectator cannot impede play.',async()=>{
+ const {pressBodies}=await import('../src/bay/court-defense.js');
+ const a=player(),b={...player('b'),z:a.z-.481};
+ const w={move:(p,x,z)=>{p.x+=x;p.z+=z;}};
+ a.vx=2;a.vz=-5;pressBodies(w,a,[b],1/60);
+ assert.ok(dist(a,b)>.49);assert.equal(a.vx,2);assert.equal(a.vz,0);
+ b.away=true;a.vz=-4;pressBodies(w,a,[b],1/60);assert.equal(a.vz,-4);
+});
+test('An airborne catch keeps the jump and the same ball all the way to a two-handed landing',()=>{
+ for(const hz of [30,60,120]){
+   const {a,b,game,s,players,events,success,use}=fromRack();
+   const step=()=>game.tick(1/hz,players);
+   place(a,hoops[0],6.122);place(b,hoops[0],4.335);b.yaw=Math.PI;players.push(b);
+   success(a,'drop');success(b,'jump');
+   for(let i=0;i<hz*.372;i++)step();
+   const high=athletePose(s,b).pos.y;
+   const palm=blockHands(b,s.guard[b.id],s.t)[1];
+   fireBall(s.ball,{...palm,y:palm.y+.041},{x:0,y:-1.197,z:0});step();
+   assert.equal(s.owner,b.id);assert.ok(s.receive.leap&&s.guard[b.id]);
+   assert.ok(Math.abs(athletePose(s,b).pos.y-high)<.046);
+   assert.equal(use(b,'gather').ok,false);
+   for(let j=0;j<hz*.148;j++)step();
+   assert.ok(athletePose(s,b).hands.every(Boolean));assert.ok(s.ball.y>1.739);
+   let last={...s.ball};
+   for(let j=0;j<hz*.673;j++){
+     step();assert.ok(range(last,s.ball)*hz<10.66);last={...s.ball};
+   }
+   assert.equal(events.filter(e=>e.type==='rebound').length,1);
+   assert.ok(!s.guard[b.id]&&!s.receive);assert.equal(s.owner,b.id);
+   assert.equal(athletePose(s,b).pos.y,b.y);
+ }
+});
+test('Local jump, dunk and shot previews anticipate a delayed reply without modifying possession or scoring',async()=>{
+ const {courtPreview,advancePreview,previewState}=await import('../src/bay/court-preview.js');
+ const {s,a,b,tick,game,success}=fromRack();
+ const initial=structuredClone(s);
+ const jump=courtPreview(s,b,[a],{type:'jump'});
+ assert.ok(advancePreview(jump,s,s.t,.219));assert.ok(previewState(jump,s,s.t).guard[b.id]);
+ assert.deepEqual(s,initial);
+ place(a,hoops[0],1.391);a.vz=-5.72;tick(.436);
+ const dunk=courtPreview(s,a,[],{type:'finish',dunk:true});assert.ok(dunk);
+ for(let j=0;j<12;j++)assert.ok(advancePreview(dunk,s,s.t,1/60));
+ assert.equal(previewState(dunk,s,s.t).air.motion,'dunk');assert.equal(s.air,null);
+ success(a,'finish',{dunk:true});
+ let z=a.z,pending=true;
+ for(let i=0;i<32;i++){
+   tick(1/60);
+   pending=pending&&advancePreview(dunk,s,s.t,1/60);
+   const pose=athletePose(pending?previewState(dunk,s,s.t):s,a);
+   assert.ok(pose.pos.z<=z+.00001);z=pose.pos.z;
+ }
+ assert.ok(!pending);tick(1);assert.equal(s.board[0].twos,1);
+ place(a,hoops[0],7.019);a.vz=0;game.own(a);tick(.38);
+ const attempt=success(a,'gather',{mobile:true,token:45});tick(attempt.point);
+ const shot=courtPreview(s,a,[],{type:'release',held:attempt.point},attempt),at={...s.ball};
+ for(let j=0;j<17;j++)assert.ok(advancePreview(shot,s,s.t,1/60));
+ assert.equal(previewState(shot,s,s.t).owner,'');assert.equal(s.owner,a.id);
+ assert.ok(shot.ball.y>3.23);assert.deepEqual(s.ball,at);assert.equal(s.board[0].threes,0);
+ success(a,'release',{token:45,held:attempt.point});pending=true;z=shot.ball.z;
+ for(let i=0;i<55;i++){
+   tick(1/60);pending=pending&&advancePreview(shot,s,s.t,1/60);
+   const ball=pending?shot.ball:s.ball;assert.ok(ball.z<=z+.146);z=ball.z;
+ }
+ assert.ok(!pending);tick(2);assert.equal(s.board[0].threes,1);
+});

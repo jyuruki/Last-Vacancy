@@ -15,7 +15,7 @@ export function table(p,x,z,w=1.5,d=.8,h=.79,c=oak){
 }
 export function seat(p,x,z,yaw=0,type='chair',c='#d18346'){
   const a=group(p,x,0,z,yaw),wide=type==='sofa',bench=type==='bench',w=wide?2.15:bench?1.96:.87;
-  legs(a,0,0,0,w-.05,.29,.7,wood,.105);
+  legs(a,0,0,0,w-.05,bench?.389:.29,.7,wood,.105);
   if(bench){
     for(let j=0;j<5;j++)box(a,0,.421,-.288+j*.144,w,.093,.128,c);
     for(let j=0;j<3;j++)box(a,0,.62+j*.156,-.38-.01*j,w,.12,.074,c);

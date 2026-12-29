@@ -1,3 +1,5 @@
+import {packMetroView} from './metro-pack.js';
+
 // Runs in the generator worker. These drawings have separate resident city
 // collision boxes. Keep every position and face, group pairs of triangles by
 // location and scale, and bake the tint into three bytes per vertex.
@@ -57,6 +59,6 @@ export function packCityMesh(m){
 }
 
 export function packCity(data){
-  for(const m of data.meshes||[])packCityMesh(m);
+  for(const m of data.meshes||[]){packCityMesh(m);packMetroView(m);}
   return data;
 }

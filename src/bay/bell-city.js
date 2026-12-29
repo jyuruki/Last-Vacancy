@@ -1,10 +1,12 @@
 import {Space} from './space.js';
-import {box,cyl,rod,ring,blob,soft,group,label,lit,glass,bake,shadow,glow,paint,beam} from './kit.js';
-import {rng,pick,TAU,clamp,mix,offset,dist,damp} from './math.js';
-import {H,slate,block,iron,mortar,rim,pearl,bronze,honey,fire,blue,rose,wine,indigo,atmosphere,tiles,pillar,arch,lancet,rosette,keep,brazier,bell,emblem,banner,stoneWall,gate} from './bell-stone.js';
+import {box,cyl,rod,ring,blob,group,label,lit,bake,glow,paint} from './kit.js';
+import {rng,damp} from './math.js';
+import {H,slate,block,iron,mortar,rim,pearl,bronze,honey,blue,rose,wine,indigo,atmosphere,tiles,pillar,arch,lancet,rosette,keep,brazier,bell,emblem,banner,stoneWall,gate} from './bell-stone.js';
 import {routes,bellOpen,sideName,cityFoes} from './bell-routes.js';
 import {enemyRig} from './bell-enemies.js';
-import {weapons,choices,legendaryChoice,blueprint} from './bell-data.js';
+import {weapons,legendaryChoice,blueprint} from './bell-data.js';
+import {treasure} from './bell-chest.js';
+import {bookmarkStand} from './bell-bookmark.js';
 import {armModel} from './bell-arms.js';
 
 const gold='#ffd87d',wood='#603947';
@@ -236,28 +238,6 @@ function market(w,s,key,q){
   bake(stock);const update=()=>{stock.visible=restored();};update();w.update.push(update);
 }
 
-export function treasure(w,id,x,y,z,ry,opened,title,use,c=gold){
-  const a=group(w.fixed,x,y,z,ry),lid=group(w.dynamic,x,y,z,ry);
-  box(a,0,.357,0,1.328,.677,.856,wood);
-  box(a,0,.711,0,1.373,.046,.883,bronze);
-  box(a,0,.731,0,1.259,.016,.768,iron);
-  for(const t of [-1,1])box(a,t*.499,.38,0,.124,.718,.906,bronze);
-  box(a,0,.504,.463,.186,.297,.067,bronze);
-  blob(a,0,.549,.512,.058,.069,.036,lit(c),true);
-  const hinge=group(lid,0,.731,-.427);
-  box(hinge,0,.132,.421,1.379,.249,.898,wood);
-  box(hinge,0,.277,.421,1.367,.091,.646,paint(wood,1.281));
-  for(const t of [-1,1]){
-    box(hinge,t*.504,.129,.424,.133,.286,.93,bronze);
-    box(hinge,t*.504,.281,.424,.133,.122,.695,bronze);
-  }
-  box(hinge,0,.049,.889,.235,.264,.045,bronze);
-  shadow(a,0,0,2.513,1.676);
-  bake(hinge);hinge.rotation.x=opened()?-1.823:0;
-  w.solid(x,y+.436,z,1.381,.888,.933,{owner:id});
-  w.focus(id,x,y+.981,z,title,use,{r:2.628,size:.774,hidden:opened});
-  w.update.push(dt=>{hinge.rotation.x=damp(hinge.rotation.x,opened()?-1.823:0,6,dt);});
-}
 export function bellCity(g){
   const w=new Space(g,'bell'),a=w.fixed;
   w.devices=new Map();w.land=()=>-9;w.spawn={x:0,y:0,z:8.888,yaw:0,pitch:-.127};
@@ -287,5 +267,5 @@ export function bellCity(g){
     const key=sideName(s),q=routes[key];
     sideArc(w,s,q);raisedBridge(w,s,key,q);street(w,s,key,q);market(w,s,key,q);
   }
-  g.bell.dress(w);return w.finish();
+  bookmarkStand(w);g.bell.dress(w);return w.finish();
 }

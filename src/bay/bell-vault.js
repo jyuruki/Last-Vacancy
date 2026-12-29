@@ -4,6 +4,8 @@ import {rng,dist,TAU,clamp,mix,pick} from './math.js';
 import {H,slate,block,iron,mortar,rim,pearl,bronze,honey,fire,blue,rose,wine,indigo,atmosphere,tiles,pillar,arch,lancet,rosette,keep,brazier,bell,emblem,banner,stoneWall,gate} from './bell-stone.js';
 import {routes,rituals,gateOpen,checkpoint,roomById,keyFor,layoutOK} from './bell-routes.js';
 import {routeFixtures} from './bell-rituals.js';
+import {pathLights} from './bell-lights.js';
+import {guardianHall} from './bell-halls.js';
 import {drawFixtures} from './bell-devices.js';
 
 const width=4.614;
@@ -27,6 +29,7 @@ function wall(w,q,i,n,d){
     const xx=cX+(side?0:offset),zz=cZ+(side?offset:0);
     if(h>4.052){
       stoneWall(w,xx,y,zz,width,h,ry,c);
+      if(q.shape==='guardian')return;
       const count=fancy&&width>11?3:width>7?2:1;
       for(let j=0;j<count;j++){
         const span=((j+.5)/count-.5)*width;
@@ -139,21 +142,7 @@ function roomTexture(w,r,q,d){
       for(const s of [-1,1])arch(a,x+s*5.161,y,z,9.635,7.766,H,d.wall,.467,.624,false);
       break;
     case 'guardian':
-      emblem(a,x,y+.024,z,10.957,bronze,12);
-      if(r.key==='spire'){
-        for(let k=0;k<12;k++){
-          const o=group(a,x,y,z,k*TAU/12);
-          box(o,0,.038,9.792,.34,.034,1.098,lit(pearl));
-          box(o,0,.047,8.465,.344,.038,.344,bronze,H*.5);
-        }
-      }else{
-        for(const t of [-1,1])for(const s of [-1,1]){
-          const xx=x+t*9.864,zz=z+s*9.864;
-          brazier(a,xx,y,zz,d.color,2.866,true);
-          arch(a,xx,y,zz,4.598,7.754,t*s>0?-H*.5:H*.5,d.wall,.51,.789,false);
-        }
-      }
-      break;
+      guardianHall(w,r,q,borders(r,q));break;
     case 'vault':case 'sanctum':
       emblem(a,x,y+.035,z,3.531,q.shape==='sanctum'?d.metal:bronze,6);
       for(const sign of [-1,1]){
@@ -233,7 +222,7 @@ export function vault(g,space){
     const a=roomById(r,l.a),b=roomById(r,l.b);
     chunk({x:(a.x+b.x)/2,z:(a.z+b.z)/2},()=>passage(w,r,l,d));
   }
-  drawFixtures(w,r,d);
+  drawFixtures(w,r,d);pathLights(w,r);
   let last={x:Infinity,z:0};
   const update=(dt,p)=>{
     if(dist(p,last)<1.991)return;
