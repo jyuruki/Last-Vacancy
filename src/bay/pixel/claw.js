@@ -5,6 +5,17 @@ import {ink,ice,yellow,mint,pink,paper,arc,disc,ellipse,path,star,rect,line,grad
 const mark=(x,z)=>({x:486+(x-486)*(.906+.00081*z),y:303+z*.718});
 const bearing=(x,z)=>({x:mark(x,z).x,y:110+z*.154});
 const tier=z=>.826+.00142*z;
+export function bearAt(x,z){
+  const foot=mark(x,z);
+  foot.y-=tier(z)*28;
+  return foot;
+}
+export function pickBear(x,y){
+  // Invert the centre of the plush, including the deep row's smaller
+  // silhouette. A steady finger and a drag use the same projection.
+  const z=clamp((y-303+28*.826)/(.718-28*.00142),0,218);
+  return {x:clamp(486+(x-486)/(.906+.00081*z),222,861),z};
+}
 const chute={x:105,z:146};
 const shades=[['#f296ad','#ad5072'],['#50cfc5','#247c91'],['#bc9ade','#73559a'],['#ed9161','#a94d43'],['#ffd04b','#af661e']];
 export function plush(c,x,y,k,s=1,a=0){
@@ -52,8 +63,7 @@ function step(r,u){
     r.idle--;
     for(const [type,,x,y] of u.points){
       if(type!==1&&type!==2)continue;
-      const z=clamp((y-274)/.71,0,218);
-      if(y>218)r.target={x:clamp(486+(x-486)/(.906+.00081*z),222,863),z};
+      if(y>218)r.target=pickBear(x,y);
     }
     if(Math.abs(u.x)+Math.abs(u.y)>.15)r.target=null;
     const vx=r.target?clamp((r.target.x-r.x)*.16,-speed,speed):u.x*speed;
@@ -155,16 +165,16 @@ function draw(c,r){
   const aim=r.phase==='aim',inClaw=r.carried>=0;
   for(const [i,b] of r.plush.entries()){
     if(b.gone||r.carried===i)continue;
-    const m=mark(b.x,b.z),s=tier(b.z);
-    ellipse(c,m.x,m.y,s*33,s*11,'#10395880');
-    plush(c,m.x,m.y-s*28,b.kind,s,b.a);
+    const m=bearAt(b.x,b.z),s=tier(b.z);
+    ellipse(c,m.x,m.y+s*28,s*33,s*11,'#10395880');
+    plush(c,m.x,m.y,b.kind,s,b.a);
   }
   if(aim||r.phase==='sink'){
     ellipse(c,at.x,at.y-29*grab.s,41*grab.s,31*grab.s,'#fffab341',yellow,4);
     line(c,grab.x,grab.y+19,at.x,at.y-22*grab.s,'#fff5adbb',2.5);
     star(c,at.x,at.y-32*grab.s,9.66,yellow);
-    const to=r.target&&mark(r.target.x,r.target.z);
-    if(to&&Math.hypot(to.x-at.x,to.y-at.y)>29)ellipse(c,to.x,to.y-29,30,16,null,ice,3);
+    const to=r.target&&bearAt(r.target.x,r.target.z);
+    if(to&&Math.hypot(to.x-at.x,to.y-at.y+29*grab.s)>29)ellipse(c,to.x,to.y,30,16,null,ice,3);
   }
   const track=bearing(r.x,r.z);
   line(c,39,track.y,920,track.y,'#252a55',13);line(c,43,track.y-4,916,track.y-4,'#78bcda',3);

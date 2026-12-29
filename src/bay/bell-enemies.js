@@ -1,10 +1,11 @@
-import * as T from 'three';
-import {group,box,soft,blob,cyl,ring,shadow,rod,beam,lit,glass,bake,dispose,label,paint,glow,v3,join,face} from './kit.js';
-import {rng,dist,TAU,clamp,mix,offset,damp,wrap} from './math.js';
-import {H,slate,block,iron,mortar,rim,pearl,bronze,honey,fire,blue,rose,wine,indigo,bell,emblem} from './bell-stone.js';
-import {armModel,arrowModel} from './bell-arms.js';
-import {enemyDef,isGuardian,clockAngle,waveRadius} from './bell-foes.js';
-const voidInk='#1e182b',light='#ffb26d',mask='#beb0a1',patina='#51878b';
+import {group,box,blob,cyl,ring,shadow,rod,lit,bake,paint,v3,join} from './kit.js';
+import {dist,TAU,clamp,damp,wrap} from './math.js';
+import {H,slate,iron,pearl,bronze,honey,fire,blue,rose} from './bell-stone.js';
+import {armModel} from './bell-arms.js';
+import {elbow} from './people.js';
+import {attackMotion} from './bell-motion.js';
+import {enemyDef,isGuardian} from './bell-foes.js';
+const voidInk='#1e182b',mask='#beb0a1',patina='#51878b';
 
 function biped(a,kind){
   const dark=kind==='executioner',mage=kind==='cantor'||kind==='choir'||kind==='bellkeeper',ranger=kind==='lancer';
@@ -85,7 +86,7 @@ function biped(a,kind){
     for(let i=0;i<12;i++)box(halo,Math.cos(i*TAU/12)*.928,Math.sin(i*TAU/12)*.929,0,.197,.036,.057,lit(pearl),0,i*TAU/12);
     bake(halo);
   }
-  let tool;
+  let tool,pike;
   if(dark){
     tool=group(main);cyl(tool,0,.269,0,.059,1.916,iron,8);
     box(tool,0,.854,0,.96,.453,.441,mat);
@@ -95,33 +96,60 @@ function biped(a,kind){
     }
     bake(tool);
   }else if(ranger){
-    tool=group(main);cyl(tool,0,.564,0,.043,2.751,bronze,7);
-    cyl(tool,0,2.114,0,.113,.474,mask,5,.002);bake(tool);
+    tool=group(main);pike=group(tool);
+    cyl(pike,0,1.228,0,.043,3.974,bronze,7);
+    cyl(pike,0,3.211,0,.072,.253,iron,8);
+    cyl(pike,0,3.39,0,.117,.491,mask,5,.002);bake(pike);
   }else tool=armModel(main,mage?'staff':leader?'axe':'sword');
   const shield=mage||ranger||leader?null:armModel(main,'shield');
+  tool.name='weapon';
   const fist=[-1,1].map(()=>blob(main,0,0,0,.102,.141,.113,voidInk,true));
   main.scale.setScalar(dark?1.593:keeper?1.572:leader?1.191:1);
+  const motion=attackMotion();
   return (e,t,wind,hit)=>{
-    const f=e.walk||0,wave=Math.sin(t*9+e.x)*f,slash=e.attack?.type==='arc',clock=!!e.attack;
-    const recovery=e.attack?.started?clamp((e.attack.t-e.attack.wind)/e.attack.live):0;
-    const slump=clamp(e.stun*3),impact=clamp(hit*7),ready=clock?wind:0;
-    main.position.y=mage?.104+.074*Math.sin(t*2.393):Math.abs(wave)*.072;
-    chest.rotation.x=impact*-.479+slump*.761+.189*f+.243*recovery;
-    chest.rotation.y=ready*(slash?-.613+1.364*recovery:.206);
+    const f=e.walk||0,wave=Math.sin(t*9+e.x)*f;
+    const m=motion(e.attack,t,e.stun),slash=m?.type==='arc',thrust=m?.type==='line';
+    const drive=m?.drive||0,raised=m?.lift||0,across=slash?m.sweep:0;
+    const heavy=m?.heavy,slump=clamp(e.stun*3),impact=clamp(hit*7);
+    const step=ranger&&thrust?drive*.372:drive*.216;
+    main.position.z=ranger&&thrust?Math.sin(step)*.865:0;
+    main.position.y=mage?.104+.074*Math.sin(t*2.393):Math.abs(wave)*.072-.858*(1-Math.cos(step));
+    const lean=impact*-.479+slump*.761+.189*f+.171*drive;
+    chest.position.z=.092*drive-.052*raised;
+    chest.rotation.x=lean;
+    chest.rotation.y=(slash?-.59:.108)*raised+(ranger||leader&&!mage?-.503:.389)*drive+.424*across;
     head.rotation.z=.054*Math.sin(t*2.607)+.139*slump;
-    cape.rotation.x=.182+.38*f+.072*Math.sin(t*4);
-    for(const [j,l] of legs.entries())l.rotation.x=(j===0?1:-1)*wave*.64+slump*(j?-.79:.57);
-    const raised=ready*(1-recovery);
-    const right=v3(-.428+.228*recovery,1.133+.687*raised-slump*.4,.27+.371*recovery);
-    const left=v3(.409,1.127+ready*.204-slump*.38,.312+raised*.178);
-    tool.position.copy(right);
-    tool.rotation.set(ranger?1.487+recovery*.114:mage?.148+recovery*.989:dark?.644-1.379*raised+recovery*1.167:.463+1.044*recovery-.79*raised,slash?1.17*recovery:0,slash?-.043+1.064*raised:dark?-.733:.241,'YXZ');
-    if(leader&&!mage||ranger){
-      left.set(0,.438,0).applyQuaternion(tool.quaternion).add(right);
+    cape.rotation.x=.182+.38*f+.072*Math.sin(t*4)+.244*drive;
+    for(const [j,l] of legs.entries())l.rotation.x=(j===0?1:-1)*(wave*.64+step-raised*.093)+slump*(j?-.79:.57);
+
+    const right=v3(-.428+(thrust?.191:.306)*drive+.318*across-.059*raised,
+      1.133+(thrust?.118:.604)*raised-slump*.4+.062*drive-.158*across,
+      .27+(ranger?.03:.567)*drive-.171*raised-.217*across);
+    if(ranger){
+      right.x=-.236+.172*across;right.z=.234+.154*drive-.122*raised;
+      pike.position.y=slash?-.99*(raised+drive):0;
+    }else if(leader&&!mage){
+      right.x+=.139*(1-drive);
+      right.y-=.164*raised;
+      right.z+=.131*raised;
     }
-    if(shield){shield.position.copy(left);shield.rotation.y=.473+.362*f;}
+    const left=v3(.409,1.127+raised*.204-slump*.38,.312+raised*.178-drive*.146);
+    tool.position.copy(right);
+    const rx=ranger?1.087-.328*raised+.485*drive:mage?.148+.953*drive-.298*raised:
+      .463-(heavy||dark?1.276:.79)*raised+(heavy||dark?1.206:1.082)*drive;
+    const ry=(ranger?.065:.091)*drive+across*(heavy?.813:1.05);
+    const rz=(slash&&!heavy?.96:dark?-.733:.241)*raised+(1-raised-drive)*(dark?-.733:.241)-.068*across;
+    tool.rotation.set(rx,ry,ranger?-.023*(1-drive):rz,'YXZ');
+    if(ranger)left.set(0,.389,0).applyQuaternion(tool.quaternion).add(right);
+    else if(leader&&!mage){
+      left.set(0,.016,0).applyQuaternion(tool.quaternion).add(tool.position);
+      right.set(0,-.347,0).applyQuaternion(tool.quaternion).add(tool.position);
+    }
+    if(shield){shield.position.copy(left);shield.rotation.y=.473+.362*f+.448*drive;}
     for(let j=0;j<2;j++){
-      const s=j?1:-1,palm=j?left:right,knee=v3(.489*s,1.129+.179*raised,-.029),joint=v3(.323*s,1.421,.021);
+      const s=j?1:-1,palm=j?left:right;
+      const joint=v3(s*.339,.311,.017).applyQuaternion(chest.quaternion).add(chest.position);
+      const knee=elbow(joint,palm,s,.384);
       if(wings[j])wings[j].rotation.y=s*(.145+.262*Math.sin(t*2)+.548*raised);
       fist[j].position.copy(palm);join(upper[j],joint,knee,.123);join(lower[j],palm,knee,.098);
     }
@@ -198,7 +226,7 @@ export function enemyRig(parent,kind){
   const fn=kind==='leviathan'?leviathan(a):kind==='hound'?hound(a):biped(a,kind);
   shadow(root,0,0,boss?4.064:1.881,boss?3.453:1.551,.063);
   const energy=group(root,0,height+.334,0);
-  const base=box(energy,0,0,0,1.121,.126,.041,lit('#2c1b2e'));
+  box(energy,0,0,0,1.121,.126,.041,lit('#2c1b2e'));
   const hp=box(energy,0,.016,.024,1.041,.057,.018,lit('#ff8b69'));
   const stun=box(energy,0,-.038,.023,1.049,.019,.017,lit(honey));
   const lock=box(energy,0,.239,0,.149,.149,.017,lit(pearl),0,H*.5);

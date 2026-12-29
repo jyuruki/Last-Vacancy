@@ -1,5 +1,6 @@
 import {Vector3} from 'three';
 import {dist,clamp} from './math.js';
+import {residentWorld,stationChase} from './metro-pursuit.js';
 import {Approaches,crewCanSee} from './approaches.js';
 
 // Use the character's actual floor response. A straight ray between the
@@ -70,23 +71,40 @@ function inactive(e,now){
     e.attackAge>=0||e.phoneLure?.until>now||e.frozenUntil>now||e.stunUntil>now||e.convertedUntil>now||e.wakeUntil>now;
 }
 
+// Short back-and-forth movement can keep resetting the ordinary progress
+// point. Sample a wider patch at the same low cadence, without penalizing
+// flankers circling a moving player or someone climbing a spiral stair.
+function circling(e,m,now){
+  const p=e.position;
+  const c=e.patch??={start:p.clone(),target:m.position.clone(),last:p.clone(),member:m.id,since:now,walked:0};
+  if(c.member!==m.id||c.start.distanceToSquared(p)>3.62**2||Math.abs(p.y-c.start.y)>.92||
+     c.target.distanceToSquared(m.position)>2.51**2||c.start.distanceTo(c.target)-p.distanceTo(c.target)>1.9){
+    c.start.copy(p);c.target.copy(m.position);c.last.copy(p);c.member=m.id;c.since=now;c.walked=0;
+    return false;
+  }
+  c.walked+=p.distanceTo(c.last);c.last.copy(p);
+  return now-c.since>4.88&&c.walked>4.34;
+}
 export class FieldPursuit{
   constructor(run,d){
-    this.run=run;this.n=run.world;this.d=d;
-    this.approach=new Approaches(run,d);this.retry=0;this.jobs=[];this.evacuated=0;
+    this.run=run;this.n=d.world=residentWorld(run.world);this.d=d;
+    this.approach=new Approaches(run,d,this.n);this.retry=0;this.jobs=[];this.evacuated=0;
   }
   route(e,target){
-    if(!this.n.nativeData?.trailGrid||e.practice)return;
+    if(e.practice)return;
+    if(this.n.metroPlan)return stationChase(this.n,e.position,target);
+    if(!this.n.nativeData?.trailGrid)return;
     const p=followFloor(this.n,e.position,target,Math.max(3.8,e.speed*1.73));
     if(p)return [p];
   }
   listen(e,m){
     const now=this.d.time;
-    if(inactive(e,now)||m.transit?.riding||m.coach||m.metro?.rider){e.checkpoint=null;return;}
+    if(inactive(e,now)||m.transit?.riding||m.coach||m.metro?.rider){e.checkpoint=e.patch=e.farSince=null;return;}
     const point=e.position;
     let s=e.checkpoint;
     if(s&&s.next>now)return;
-    if(!s||s.member!==m.id||s.point.distanceToSquared(point)>1.18**2){
+    const loop=circling(e,m,now);
+    if(!s||s.member!==m.id||!loop&&s.point.distanceToSquared(point)>1.18**2){
       s=e.checkpoint={member:m.id,point:point.clone(),since:now,next:now+.41,attempt:0};
     }
     s.next=now+.41;
@@ -99,7 +117,7 @@ export class FieldPursuit{
       this.retry=now+.49;
       if(this.reenter(e,m))return;
     }
-    if(age<1.61||s.at>now||s.searching||this.jobs.length>=4)return;
+    if(!loop&&age<1.61||s.at>now||s.searching||this.jobs.length>=4)return;
     // A moving walker can be trapped in a small loop while its distance
     // travelled looks healthy. First try another way around the obstruction.
     const rest=e.path.slice(e.pathIndex);
@@ -138,7 +156,7 @@ export class FieldPursuit{
     e.attackAge=-1;e.born=now;e.wakeUntil=now+1.06;e.spawnDepth=.48;
     e.nextAttack=e.wakeUntil+.38;e.lastProgress=now;e.progressPoint.copy(p);
     e.nextPlan=e.nextCableDecision=0;e.path=[];e.pathIndex=0;e.past.length=0;
-    e.farSince=null;e.checkpoint=null;e.focus=target.id;e.decide=now+.48;
+    e.farSince=e.patch=e.checkpoint=null;e.focus=target.id;e.decide=now+.48;
     this.retry=now+1.57;this.evacuated++;
     this.d.callbacks.onEvent({type:'new-route',enemy:e,position:p});
     return true;

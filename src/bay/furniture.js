@@ -1,19 +1,22 @@
-import {group,box,cyl,rod,soft,ring,blob,lit,glass,shadow,bake,paint,label,glow} from './kit.js';
-import {table,seat,plant,lamp,art,books,shelf,rug,wood,oak,maple,pine,ink,cream,brass,wine} from './props.js';
-import {product} from './catalogue.js';
+import {group,box,cyl,soft,ring,blob,lit,glass,shadow,paint,label} from './kit.js';
+import {cabinetDeck,homeFit} from './pixel/deck.js';
+import {restorations} from './restorations.js';
+import {table,seat,plant,lamp,art,shelf,rug,crate,wood,oak,maple,pine,ink,cream,brass,wine} from './props.js';
+import {product,cartonScale} from './catalogue.js';
 import {tankShape,tankFor,themes} from './fish-data.js';
 export function furniture(parent,kind,x=0,y=0,z=0,rot=0,on=true,home=null,item=null){
   const a=group(parent,x,y,z,rot),spec=product[kind];
   if(!spec)throw Error('Unknown product '+kind);
   const {w,h,d}=spec;
   switch(kind){
+    case 'carton':crate(a,0,0,0,cartonScale);break;
     case 'chair':case 'vintage':seat(a,0,0,0,'chair',kind==='vintage'?'#82618a':'#c57b39');break;
     case 'sofa':seat(a,0,0,0,'sofa','#398183');break;
     case 'table':case 'desk':table(a,0,0,w,d,h,kind==='desk'?wood:oak);break;
-    case 'fern':case 'succulent':case 'mall':plant(a,0,0,0,h,kind==='fern'?'#bf6044':cream,kind==='mall');break;
+    case 'fern':case 'succulent':plant(a,0,0,0,h,kind==='fern'?'#bf6044':cream);break;
     case 'bookcase':case 'estate':shelf(a,0,0,w,h);break;
     case 'print':art(a,0,h/2,0,w-.11,h-.11,0,1);break;
-    case 'lamp':case 'beacon':case 'ferry':case 'nature':lamp(a,0,0,0,h,kind==='ferry'?wine:brass,on,kind!=='lamp');break;
+    case 'lamp':case 'beacon':lamp(a,0,0,0,h,brass,on,kind!=='lamp');break;
     case 'rug':case 'quilt':rug(a,0,0,w,d,kind==='rug'?wine:pine);break;
     case 'records':
       box(a,0,.451,0,1.36,.823,.51,wood);box(a,0,h-.04,0,1.423,.08,.58,oak);
@@ -56,10 +59,10 @@ export function furniture(parent,kind,x=0,y=0,z=0,rot=0,on=true,home=null,item=n
     }
     case 'cabinet':
       box(a,0,.462,0,.92,.924,.714,pine);box(a,0,1.322,-.012,.935,.762,.821,ink);
-      box(a,0,1.319,.399,.828,.466,.016,lit('#2e6275'));box(a,0,.905,.253,w,.117,.476,brass);
+      box(a,0,1.319,.399,.828,.466,.016,lit('#2e6275'));box(a,0,.905,.298,w,.117,.583,brass);
       box(a,0,1.746,.01,1.023,.297,.73,wine);label(a,'PIXEL TIDE',0,1.75,.381,.914,.201,cream);
-      cyl(a,-.29,1.011,.439,.022,.191,ink);blob(a,-.29,1.101,.439,.056,.056,.056,wine);
-      for(let i=0;i<3;i++)cyl(a,.071+i*.123,.979,.436,.043,.038,[wine,pine,ink][i]);break;
+      cyl(a,homeFit.base[0],.967,homeFit.base[2],.068,.024,ink,12);
+      a.cabinetDeck=cabinetDeck(a,homeFit,wine,ink,[wine,pine,ink]);break;
     case 'bear':
       for(const s of [-1,1]){
         blob(a,.122*s,.422,0,.07,.069,.043,oak);blob(a,.124*s,.085,.086,.066,.067,.083,oak);
@@ -70,10 +73,7 @@ export function furniture(parent,kind,x=0,y=0,z=0,rot=0,on=true,home=null,item=n
     case 'cup':cyl(a,0,.04,0,.125,.08,wood);cyl(a,0,.188,0,.039,.252,brass,10);blob(a,0,.313,0,.077,.077,.077,'#ffe081');break;
     case 'ship':soft(a,0,.076,0,.551,.142,.247,wine);box(a,0,.189,0,.287,.161,.196,cream);cyl(a,-.107,.291,0,.034,.1,ink);break;
     case 'shell':for(let i=-3;i<=3;i++)blob(a,i*.031,.134,0,.039,.141,.06,paint('#ecab93',1+i*.058)).rotation.z=-i*.262;break;
-    default:
-      box(a,0,h/2,0,w,h,.093,ink);box(a,0,h/2,.055,w-.052,h-.046,.025,'#274453');
-      label(a,({rail:'A1   METRO',neon:'SUNDOWN',fold:'XII  •  VI',lift:'VERTIGO'})[kind]||spec.name,0,h/2,.08,w*.965,h*.55,on?'#ffd479':'#7e8188');
-      if(on)glow(a,0,h/2,.1,w*.44,'#ef765d');
+    default:restorations[kind](a,on);
   }
   if(!['wall','rug'].includes(spec.type))shadow(a,0,0,w*1.35,d*1.4);
   return a;

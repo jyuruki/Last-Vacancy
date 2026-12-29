@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bellCity} from '../src/bay/bell-city.js';
+import {forecastArrow} from '../src/bay/bell-arrows.js';
 import {vault,passagePoints} from '../src/bay/bell-vault.js';
 import {blank} from '../src/bay/save.js';
 import {ensureKnight} from '../src/bay/bell-data.js';
@@ -61,7 +62,7 @@ for(const [key,d] of Object.entries(routes))test(d.dungeon+' walk both direction
 // turn, hold, release, use a device, dodge and heal. All damage and phase
 // changes come from the fixed-step gameplay code.
 import {BellArena} from '../src/bay/bell-fight.js';
-import {insideAttack} from '../src/bay/bell-foes.js';
+import {insideAttack,runEnemy} from '../src/bay/bell-foes.js';
 import {makeLoadout,receiveGear,forge,equip,learn} from '../src/bay/bell-data.js';
 import {bossRoom,recordClear} from '../src/bay/bell-routes.js';
 import {bearing,clamp} from '../src/bay/math.js';
@@ -110,4 +111,114 @@ for(const key of Object.keys(routes))test('Solo ' + routes[key].boss+' encounter
  assert.ok(r.victory,detail);
  assert.deepEqual([...phases],[1,2,3]);assert.ok(shots>=5);assert.ok(r.contributions[q.id].player>0);
  w.free();
+});
+
+for(const hz of [30,60])test(`A Warden flanks the chapel column and respects cover at ${hz} Hz`,()=>{
+ const g=game(),city=g.s.bell,r=city.routes.quay=expedition('quay','tour-1');
+ const w=vault(g,'route:quay'),q=roomById(r,'quay-1C');
+ const z=new BellArena(w,city,{effect(){},save(){},clear(){}});
+ const p={id:'player',x:q.x+6.99,y:q.y,z:q.z+6.99,space:w.id,yaw:Math.PI,pitch:0};
+ const h=z.visit(p,makeLoadout(city)),wave=z.pulse(q.id),e=wave.enemies[0];
+ const clear=()=>w.sight({...p,y:p.y+1.11},{...e,y:e.y+1.06},.017)>.97;
+ assert.equal(e.kind,'warden');assert.ok(!clear());
+ for(let n=0;n<12*hz&&h.hp===h.stats.hp;n++){
+  z.tick(1/hz,[p]);
+  if(!clear())assert.equal(h.hp,h.stats.hp);
+ }
+ assert.ok(h.hp<h.stats.hp);assert.ok(clear());w.free();
+});
+
+test('the drawn arrow clears a lowered drawbridge but stays blocked by the pillars beside it',t=>{
+ const g=game(),city=g.s.bell,w=bellCity(g);t.after(()=>w.free());
+ const shot=(s,z)=>{
+   const p={x:22.613*s,y:0,z:z-.244*s,yaw:s*Math.PI/2,pitch:.014};
+   assert.ok(w.safe(p));
+   const hit=forecastArrow(w,p,1,[]);
+   return hit.surface&&dist(p,hit)<2.27;
+ };
+ for(const [s,key] of [[-1,'quay'],[1,'ward']]){
+   assert.equal(shot(s,2.438),true);
+   assert.equal(shot(s,1.222),true);
+   city.districts[key]={done:true};
+   w.tick(3,w.spawn);
+   assert.equal(shot(s,1.222),false);
+   assert.equal(shot(s,2.438),true);
+ }
+});
+
+test('the bookmark lectern keeps a clear aisle and selects the last unfinished route',t=>{
+ const g=game(),c=g.bell.city;
+ c.watch=true;c.districts={ward:{captain:true},quay:{captain:true}};
+ const quay=c.routes.quay=expedition('quay','book'),ward=c.routes.ward=expedition('ward','book');
+ c.bookmark=ward.id;
+ const w=bellCity(g),p=g.p={...w.spawn,eye:1.586};t.after(()=>w.free());
+ const book=w.objects.get('waybook');
+ assert.equal(w.target(p),book);assert.equal(book.title(),'Resume Iron Abbey');
+ const calls=[];g.bell.startRoute=(...args)=>calls.push(args);
+ book.use();assert.deepEqual(calls,[['ward',false,true,ward.id]]);
+ walk(w,p,{x:0,z:-6.34});walk(w,p,w.spawn);
+ ward.victory=true;w.tick(.28,p);assert.equal(book.title(),'Resume Tidevault');
+ quay.victory=true;w.tick(.28,p);assert.equal(book.hidden(),true);
+ assert.ok(w.safe({x:book.x,z:book.z,y:0}));
+});
+test('a replacement route cannot accept a tap aimed at an abandoned layout',t=>{
+ const g=game(),c=g.bell.city;c.watch=true;c.districts.quay={captain:true};
+ c.routes.quay=expedition('quay','old');g.p={x:0,y:0,z:8.9};
+ let called=false;g.bell.startRoute=()=>called=true;
+ const messages=[];g.tell=s=>messages.push(s);
+ const w=bellCity(g);t.after(()=>w.free());const book=w.objects.get('waybook');
+ c.routes.quay=expedition('quay','new');book.use();
+ assert.ok(!called&&messages.length===1);w.tick(.28,g.p);book.use();assert.ok(called);
+});
+test('a companion inside the expedition takes precedence over an older solo bookmark',async()=>{
+ const {bookmarked}=await import('../src/bay/bell-bookmark.js');
+ const g=game(),c=g.bell.city;c.watch=true;
+ const quay=c.routes.quay=expedition('quay','sea'),ward=c.routes.ward=expedition('ward','fire');
+ const friends=[{space:'route:ward',away:true},{space:'route:quay',down:true}];
+ assert.equal(bookmarked(c,quay.id,friends),null);
+ c.districts={ward:{captain:true},quay:{captain:true}};
+ assert.equal(bookmarked(c,quay.id,friends).r,quay);
+ friends[0].away=false;assert.equal(bookmarked(c,quay.id,friends).r,ward);
+ friends[1].down=false;assert.equal(bookmarked(c,quay.id,friends).r,quay);
+ ward.victory=quay.victory=true;assert.equal(bookmarked(c,quay.id,friends),null);
+});
+
+test('The Quay captain can see past the rail after a blocked rush or a retreat behind the pillar',()=>{
+ const g=game(),city=g.s.bell;city.watch=true;
+ const w=bellCity(g);w.tick(3,w.spawn);
+ const p={id:'player',space:w.id,x:-31.823,y:0,z:-9.929,yaw:0};
+ assert.ok(w.safe(p));
+ for(const rate of [30,60])for(const behind of [null,-9.32,-9.17,-8.76]){
+  const zone=new BellArena(w,city,{effect(){},save(){},clear(){}});
+  const h=zone.visit(p,makeLoadout(city)),gr=zone.pulse('quay-captain');
+  const e=gr.enemies[0];gr.enemies=[e];
+  if(behind){
+   Object.assign(e,{x:-33.32,z:behind,seq:1});
+   assert.ok(w.sight({...e,y:1.04},{...p,y:1.11},.017)<.928);
+  }
+  let hit=null;
+  zone.hurt=()=>{
+   assert.ok(w.sight({...e,y:1.06},{...p,y:1.11},.017)>=.928);
+   hit=e.attack.key;
+  };
+  for(let i=0;i<8*rate&&!hit;i++)runEnemy(zone,e,gr,1/rate,[h]);
+  assert.equal(hit,'cleave',rate+' Hz from '+(behind||'spawn'));
+ }
+ w.free();
+});
+
+for(const [seed,room] of [[1,'quay-3B'],[3,'quay-1C']])test(room+' glint has a clear kneeling spot beside the octagonal pier',t=>{
+ const g=game(),r=g.s.bell.routes.quay=expedition('quay','tour-'+seed);
+ const w=vault(g,'route:quay');
+ t.after(()=>w.free());
+ w.tick(1,w.spawn);
+ const d=w.devices.get(room+'-find-0');
+ assert.equal(roomById(r,room).shape,'octagon');
+ assert.ok(w.safe(d));
+ const p={x:d.x-1.8,y:d.y,z:d.z,pitch:-.471,yaw:Math.PI/2};
+ assert.ok(w.safe(p));
+ assert.equal(w.target(p,null)?.id,d.id);
+ walk(w,p,{...d,x:d.x-.557});
+ g.s.bell.found.push(r.id+'/'+d.id);
+ assert.equal(w.target(p,null),null);
 });

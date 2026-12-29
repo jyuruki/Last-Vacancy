@@ -1,18 +1,17 @@
 import * as T from 'three';
-import {clamp,dist,wrap,mix,rng,damp,TAU,bearing,offset} from './math.js';
-import {group,box,soft,cyl,blob,rod,ring,glass,lit,canvasMat,print,shadow,bake,label,clearGroup,dispose,v3} from './kit.js';
-import {cream,brass,wood,maple,ink,oak,bone,pine,wine} from './props.js';
-import {court,hoops,rack,rackBall,inside,ballSpeed} from './court-physics.js';
-import {stickPose,points} from './court-game.js';
+import {clamp,dist,mix,rng,TAU} from './math.js';
+import {group,box,soft,cyl,rod,ring,glass,lit,canvasMat,print,shadow,bake,label,clearGroup} from './kit.js';
+import {cream,brass,ink} from './props.js';
+import {court,hoops,rack,inside} from './court-physics.js';
+import {points} from './court-game.js';
 const H=Math.PI*.5,R=Math.PI;
-const sea='#28747a',cyan='#64cebd',cedar='#225349',asphalt='#38555c',wire='#31454a',column='#244049',chalk='#ffefd3',red='#e85222',coral='#f49b62';
+const sea='#28747a',cedar='#225349',asphalt='#38555c',wire='#31454a',column='#244049',chalk='#ffefd3',red='#e85222';
 function surface(){
  const draw=(ctx,W,B)=>{
    const random=rng('cedar');
    ctx.fillStyle='#a15d47';ctx.fillRect(0,0,W,B);
    ctx.save();ctx.translate(W/2,B/2);ctx.scale(W/court.w,B/court.d);
    const h=14-1.575,r=court.arc,k=court.corner,phi=Math.acos(k/r),short=Math.sin(phi)*r;
-   const round=(x,y,r)=>{ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.stroke();};
    const line=(x,y,a,b)=>{ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.stroke();};
    ctx.fillStyle='#368585';ctx.fillRect(-7.5,-14,15,28);
    ctx.lineWidth=.055;ctx.strokeStyle=chalk;ctx.lineJoin='round';
@@ -218,7 +217,7 @@ function fence(w,p){
  box(sign,0,0,0,3.413,.754,.124,cedar);
  label(sign,'CEDAR COURT',0,.015,.071,3.236,.508,cream,null,0,'Headland');
  for(const s of [-1,1])box(sign,0,s*.334,.074,3.361,.04,.033,brass);
- w.courtGate=w.door('cedarGate',gate,court.y,22,R,{width:gap,height:2.719,auto:3.701,trim:column,name:'Open court gate',draw:(leaf,width,h)=>{
+ w.courtGate=w.door('cedarGate',gate,court.y,22,R,{width:gap,height:2.719,auto:3.701,trim:column,name:'Open court gate',pulls:[[.296,1.138,.075]],draw:(leaf,width,h)=>{
    for(const s of [-1,1]){
      box(leaf,s*(width*.5-.052),h/2,0,.083,h-.028,.091,sea);
      box(leaf,0,h/2+s*(h/2-.061),0,width-.057,.087,.092,sea);
@@ -269,7 +268,7 @@ export class CourtScene{
    this.atRack=w.focus('courtRack',rack.x,rack.y,rack.z,()=>game.state.mode==='rack'?'Pick up ball':'Return to rack',()=>game.grab(true),
      {r:2.009,size:.582,hidden:()=>!inside(this.g.p)||!!game.state.owner,sub:()=>game.state.mode==='rack'?'Hold Shoot, release at the mark':''});
    this.target=w.focus('cedarBall',rack.x,rack.y,rack.z,'Pick up ball',()=>game.grab(false),{
-     r:1.707,size:.529,bias:-.144,owner:'courtRack',hidden:()=>!inside(this.g.p)||!!game.state.owner||game.state.mode==='rack'||game.ball.y>2.2||
+     r:1.707,size:.529,bias:-.144,owner:'courtRack',hidden:()=>!inside(this.g.p)||!!game.state.owner||game.state.mode==='rack'||game.ball.y>2.2||game.state.t<game.state.looseUntil||
        game.state.shot?.id===this.g.s.id&&game.state.t-game.state.since<.431
    });
    this.settled=false;
@@ -297,7 +296,7 @@ export class CourtScene{
    if(!t.disabled)this.w.hot.relocate(t,t.r);
    const mesh=this.ball;
    let target=b;
-   const me=this.game.state.owner===g.s.id;
+   const me=this.game.state.owner===g.s.id||!!g.activity?.preview?.ball&&g.activity?.court;
    if(me&&g.world?.id==='town'){
      const pose=g.activity?.court?g.activity.visualBall?.():null;
      if(pose)target=pose;
@@ -305,7 +304,8 @@ export class CourtScene{
    if(!g.net.guest||me||!this.settled||dist(target,mesh.position)>2.81)mesh.position.set(target.x,target.y,target.z);
    else mesh.position.lerp(target,1-Math.exp(-dt*24.87));
    this.settled=true;
-   mesh.rotation.set(b.ax,b.ay,b.az);
+   const spin=target.ax!=null?target:b;
+   mesh.rotation.set(spin.ax,spin.ay,spin.az);
    if(s.mode==='rack')mesh.rotation.z=.414;
    const r=mesh.position;
    this.shadow.position.set(r.x,court.y+.009,r.z);

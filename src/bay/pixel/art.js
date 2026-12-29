@@ -126,11 +126,12 @@ export function effects(c,r){
 }
 export function paintScreen(c,spec,r,local={}){
   const s=c.canvas.width/W;
-  c.save();c.setTransform(s,0,0,c.canvas.height/H,0,0);
+  c.save();c.setTransform(s,0,0,c.canvas.height/(local.projection?.height||H),0,0);
   c.lineCap='round';c.lineJoin='round';c.textBaseline='middle';c.globalAlpha=1;
   c.save();spec.draw(c,r,local);c.restore();
+  if(local.projection?.effectY)c.translate(0,local.projection.effectY);
   effects(c,r);
-  if(r.end&&local.cabinet){
+  if(r.end&&(local.cabinet||local.watch)){
     rect(c,0,0,W,H,'#0b1136ac');big(c,r.end.title,480,234,57,spec.colors[0],808);
     txt(c,r.score+' PTS',480,320,53,paper);
   }

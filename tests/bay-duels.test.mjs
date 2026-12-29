@@ -192,6 +192,7 @@ test('A private boss drill can move, aim and draw a pose without the public map 
     assert.ok(!pose.seat&&!pose.hide);
   }
   assert.ok(hall.spawn.distanceTo(r.local.position)>2&&p.pitch<0&&p.yaw>0);
+  assert.equal(g.s.stats.distance,0);
   assert.ok(scene.children.length);
   close();
 });

@@ -5,26 +5,36 @@ const ROOT='bay-cache/'+new URL(scope).pathname+'/';
 const SHELL=ROOT+'shell-'+EDITION;
 const DATA=ROOT+'media-v1';
 const base=new URL('index.html',scope).href;
-const records=FILES.map(([path,bytes,rev,shell])=>{
+const records=FILES.map(([path,bytes,rev,shell,versioned])=>{
   const url=new URL(path,scope).href;
-  return {url,bytes,rev,shell,key:shell?url:url+'?bay-rev='+rev};
+  return {url,bytes,rev,shell,versioned,key:shell?url:url+'?bay-rev='+rev};
 });
 const byPath=new Map(records.map(a=>[new URL(a.url).pathname,a]));
 const media=records.filter(a=>!a.shell);
 const total=media.reduce((v,r)=>v+r.bytes,0);
 let download=null,cancel=false;
 async function fetchOne(r,cache){
-  const res=await fetch(r.url,{cache:'no-cache',credentials:'same-origin'});
+  const res=await fetch(r.url,{cache:r.versioned?'force-cache':'no-cache',credentials:'same-origin'});
   if(!res.ok||res.type==='opaque')throw Error('Missing resource');
   await cache.put(r.key,res.clone());
   return res;
 }
 async function stage(){
   const shell=await caches.open(SHELL);
+  const previous=(await caches.keys()).filter(k=>k.startsWith(ROOT+'shell-')&&k!==SHELL);
+  // Only Vite outputs with a content hash can move between editions. A
+  // Home Screen update must fetch the current HTML, icons and manifest.
+  async function keep(r){
+    if(r.versioned)for(const cacheName of previous){
+      const old=await caches.match(r.url,{cacheName});
+      if(old?.ok&&old.status===200)return shell.put(r.key,old);
+    }
+    await fetchOne(r,shell);
+  }
   let index=0;
   const core=records.filter(a=>a.shell);
   await Promise.all(Array.from({length:4},async()=>{
-    while(index<core.length)await fetchOne(core[index++],shell);
+    while(index<core.length)await keep(core[index++]);
   }));
 }
 self.addEventListener('install',e=>e.waitUntil(stage()));

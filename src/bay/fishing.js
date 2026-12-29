@@ -1,12 +1,18 @@
-import {clamp,damp,dist,bearing,wrap,offset,id,mix,range,clone} from './math.js';
+import {clamp,dist,wrap,offset,id} from './math.js';
 import {action} from './interface.js';
 import {success,fail,inRange} from './net.js';
-import {stands,rods,SEA,receiveCatch} from './fish-data.js';
+import {stands,rods,deliverCatch} from './fish-data.js';
 import {wharf,launch,moor,atPier,stepBoat,aboard,rodOrigin} from './boating.js';
-import {newLine,stepLine,drawCast,releaseCast,twitch,hook,nettable,scoop,resetLine,aimLine} from './angling.js';
-import {LineArt,fishingHands} from './fish-art.js';
+import {newLine,stepLine,drawCast,releaseCast,twitch,hook,nettable,scoop,resetLine,aimLine,inSwing} from './angling.js';
+import {LineArt,fishingHands,netHands} from './fish-art.js';
 import {makeHarbour,outfitter} from './harbour.js';
-import {Angler} from './angler.js';
+import {deckFrame,seatTilt,wheelHands} from './boat-fit.js';
+import {HarbourAccess} from './harbour-access.js';
+import {HelmLog,atHelm,readHelm,changeHelm,blendBoat} from './helm-sync.js';
+import {publicLine,restoreLine,RodPreview,liftGuest} from './rod-sync.js';
+import {Angler,NetAssist} from './angler.js';
+import {returnFish} from './swim-away.js';
+import {lifting} from './landing-net.js';
 import {installJournal} from './journal.js';
 import {installTanks} from './aquarium.js';
 
@@ -21,37 +27,41 @@ const quiet={x:0,y:0,reel:false};
 const seatKey=n=>'boat:seat'+n;
 const lineKey=id=>'rod:'+id;
 const fishingActions=['cast','launch','scoop'];
-const publicLine=s=>{
-  const {biteAt,biteLife,dips,lastTwitch,deep,velocity,fish,...state}=s;
-  return {...state,velocity,fish:s.showFish?fish:null};
-};
 export class Saltglass{
   constructor(g){
-    this.g=g;this.boat=launch();this.shore=null;this.lines=new Map();this.drawing=new Map();this.inputs=new Map();this.controlAge=0;
+    this.g=g;this.boat=launch();this.shore=null;this.lines=new Map();this.drawing=new Map();this.inputs=new Map();this.preview=new RodPreview();
+    this.access=new HarbourAccess(this);this.helm=new HelmLog();this.helmFrame=null;
     const net=g.net;
+    net.handle('declineSalt',(a,o)=>this.access.decline(a.id,o.ticket));
     net.handle('cast',(a,o)=>this.fish(a,o));
     net.handle('launch',(a,o)=>this.sail(a,o));
     net.handle('scoop',(a,o)=>this.assist(a,o));
-    net.grant('landing',(p,o)=>receiveCatch(p,o));
+    net.collect('landing',(key,body)=>deliverCatch(g.store,key,body));
     net.on('netHelp',o=>{if(o.helper===g.s.id){g.sound.play('water',.812,.927);g.tell('Netted for '+o.name,2.143,'reward');}});
     net.channel('salt',{
       setup:()=>this.frame(),write:()=>this.frame(),read:o=>this.read(o),load:o=>this.read(o,true),
       leave:who=>{if(!net.guest)this.leave(who);},
-      closed:guest=>{if(guest){this.boat=launch();this.lines.clear();this.next=null;this.inputs.clear();}},
-      intent:()=>g.activity?.id==='angler'?g.activity.input:undefined,
+      sleep:()=>{if(net.guest)this.access.reset();},
+      closed:guest=>{this.access.reset();if(guest){this.boat=launch();this.lines.clear();this.next=null;this.inputs.clear();this.preview.reset();this.helm.reset();this.helmFrame=null;}},
+      intent:()=>{
+        if(g.activity?.id!=='angler')return;
+        const ticket=this.access.accepted;
+        if(this.boat.pilot===g.s.id)return {...this.helm.packet(),ticket};
+        const s=this.localLine;
+        return {...g.activity.input,ticket,id:s?.id,nonce:s?.nonce};
+      },
       anchor:(a,next,intent)=>{
-        if(!this.busy(a.id))return false;
+        if(!this.busy(a.id)&&!this.helping(a.id))return false;
+        if(!this.access.allow(a.id,next,intent))return true;
         this.control(a.id,intent);this.bind(next,a.id);return true;
       },
-      allows:(a,op)=>!this.busy(a.id)||fishingActions.includes(op),
+      allows:(a,op)=>op==='declineSalt'||!this.access.held.has(a.id)&&!this.helping(a.id)&&(!this.busy(a.id)||fishingActions.includes(op)),
       pose:(a,rig)=>{
         if(a.space!=='town')return;
-        if(this.busy(a.id)){
+        if(this.busy(a.id)||this.helping(a.id)){
           rig.root.visible=dist(g.p,a)<62;rig.name.visible=dist(g.p,a)>2.527&&dist(g.p,a)<17;
           return this.pose(a.id,false,a.yaw);
         }
-        const helping=this.helping(a.id);
-        if(helping)return {hands:[[.217,1,.835],[-.143,1.138,.519]],yaw:bearing(a,helping.lure)};
       }
     });
   }
@@ -70,30 +80,44 @@ export class Saltglass{
   }
   interior(w,l,p){return outfitter(this,w,l,p);}
   frame(){return {boat:this.boat,lines:[...this.lines.values()].map(publicLine)};}
+  acceptBoat(frame,initial=false){
+    const g=this.g,b=this.boat;
+    if(!initial&&frame.epoch<b.epoch)return;
+    const changed=initial||frame.epoch!==b.epoch,far=initial||frame.serial!==b.serial||dist(frame,b)>5;
+    if(changed||far){
+      Object.assign(b,frame);this.next=null;this.helm.reset(frame);
+      if(far&&this.localSeat>=0)g.camReset=true;
+      return;
+    }
+    Object.assign(b,{pilot:frame.pilot,anchor:frame.anchor,seats:frame.seats});
+    if(b.pilot===g.s.id&&!g.net.waiting){
+      if(this.helm.correct(b,frame))g.camReset=true;
+      this.next=null;
+    }else this.next={b:frame,age:0};
+  }
   read(o,initial=false){
     if(!o)return;
-    const g=this.g,b=this.boat,prev=this.busy(g.s.id);
-    if(initial||b.serial!==o.boat.serial||dist(o.boat,b)>5){
-      Object.assign(b,o.boat);this.next=null;
-      if(this.localSeat>=0)g.camReset=true;
-    }else{
-      this.next={b:o.boat,age:0};
-      Object.assign(b,{pilot:o.boat.pilot,anchor:o.boat.anchor,seats:o.boat.seats});
-    }
+    const g=this.g,prev=this.busy(g.s.id);
+    this.acceptBoat(o.boat,initial);
     const ids=new Set();
     for(const item of o.lines){
+      if(item.angler===g.s.id&&this.access.pending?.op==='cast')continue;
       const old=this.lines.get(item.angler);ids.add(item.angler);
-      if(old&&old.id===item.id){
-        const p=old.lure,oldPhase=old.phase;Object.assign(old,item);
-        if(item.phase===oldPhase&&dist(p,item.lure)<3){old.smooth=item.lure;old.lure=p;}
-        else old.smooth=null;
-      }else this.lines.set(item.angler,item);
+      if(old&&old.id===item.id)this.preview.merge(old,item,item.angler===g.s.id);
+      else this.lines.set(item.angler,restoreLine(item));
     }
     for(const who of this.lines.keys())if(!ids.has(who))this.lines.delete(who);
     if(prev&&!this.busy(g.s.id)&&g.activity?.id==='angler')this.localExit(g.activity.destination);
   }
   control(who,o){
     if(!this.busy(who))return;
+    if(who===this.boat.pilot&&who!==this.g.s.id){
+      const frame=readHelm(this.boat,this.helmFrame,o,this.g.elapsed);
+      if(frame)this.helmFrame=frame;
+      return;
+    }
+    const line=this.lines.get(who);
+    if(o?.id&&(o.id!==line?.id||o.nonce!==line.nonce))return;
     this.inputs.set(who,{x:real(o?.x),y:real(o?.y),yaw:Number.isFinite(o?.yaw)?real(o.yaw,-Math.PI,Math.PI):this.lines.get(who)?.yaw,reel:o?.reel===true,time:this.g.elapsed});
   }
   intent(who){
@@ -102,13 +126,13 @@ export class Saltglass{
   }
   location(who){
     const s=this.lines.get(who),i=this.seat(who);
-    if(i>=0)return s?rodOrigin(this.boat,i):aboard(this.boat,i,this.boat.pilot===who);
-    return s?.spot;
+    if(i>=0)return s?s.spot:aboard(this.boat,i,this.boat.pilot===who,this.g.elapsed);
+    return s?.spot||this.helping(who)?.netter;
   }
   bind(a,who){
     const p=this.location(who),s=this.lines.get(who);
     if(!p||!a)return;
-    Object.assign(a,{x:p.x,y:p.y,z:p.z,space:'town',held:'angler',seat:'',walk:0,down:false,vx:0,vz:0,yaw:s?.yaw??p.yaw});
+    Object.assign(a,{x:p.x,y:p.y,z:p.z,space:'town',held:this.seat(who)<0&&!s?'netting':'angler',seat:'',walk:0,down:false,vx:0,vz:0,yaw:s?.yaw??p.yaw});
   }
   bindCrew(){
     for(const who of this.boat.seats){
@@ -118,25 +142,33 @@ export class Saltglass{
   pose(who,first,yaw){
     const s=this.lines.get(who),b=this.boat,seat=this.seat(who),pos=this.location(who),pilot=who===b.pilot,assist=this.helping(who);
     if(!pos)return {};
+    const angle=assist?.netter.yaw??s?.yaw??pos.yaw;
+    const vehicleTilt=seat>=0?seatTilt(deckFrame(b,this.g.elapsed),angle):null;
     let hands=null;
-    if(s)hands=fishingHands(s,this.g.elapsed);
-    else if(pilot)hands=[[-.167,.862-b.steer*.121,.442],[.167,.862+b.steer*.121,.442]];
-    if(s?.phase==='reach'||assist&&s)hands[1]=[.211,seat<0?1.011:.794,.462];
-    else if(assist)hands=[[.211,seat<0?1.011:.794,.462],[-.142,seat<0?1.002:.809,.463]];
-    const angle=s?.yaw??pos.yaw;
+    if(s)hands=fishingHands(s,vehicleTilt);
+    else if(pilot)hands=wheelHands(b.steer);
+    if(assist||s&&(s.phase==='reach'||s.phase==='swim'||lifting(s)&&s.helper===who))hands=netHands(assist||s,vehicleTilt,pos,angle,hands);
     return {pos,first,yaw:angle,headYaw:clamp(wrap(angle-yaw),-1.257,1.257),pitch:s?-.126:0,
-      walk:0,seat:seat>=0,noShadow:seat>=0,action:0,hands,wave:0,vehicleTilt:seat>=0?[-b.pitch,0,-b.roll]:null};
+      walk:0,seat:seat>=0,deckSeat:seat>=0&&!pilot,noShadow:seat>=0,action:0,hands,wave:0,vehicleTilt};
   }
   owns(actor,type){return Object.hasOwn(rods,type)&&(actor.id!==this.g.s.id||this.g.s.fish.gear.includes(type));}
+  castBlocked(s){
+    const g=this.g;
+    if(g.s.id!==s.angler&&g.world.id==='town'&&inSwing(s,g.p))return true;
+    for(const p of g.net.actors.values())if(p.space==='town'&&inSwing(s,p))return true;
+    for(const p of this.shore?.walkers||[])if(p.active&&inSwing(s,p))return true;
+    return false;
+  }
   fish(a,o){
     const g=this.g,net=g.net,who=a.id,seat=this.seat(who),s=this.lines.get(who);
     if(a.space!=='town'||a.down)return fail('Return to the harbour');
+    if(this.helping(who))return fail('Lift the net first');
     if(o.act==='begin'){
       if(s||!this.owns(a,o.rod))return fail('Rod unavailable');
       let spot,token;
       if(seat>=0){
         if(!this.boat.anchor||Math.abs(this.boat.v)>.52)return fail('Drop anchor and wait for the boat to settle');
-        spot=rodOrigin(this.boat,seat);token='launch'+seat;
+        spot=rodOrigin(this.boat,seat,g.elapsed);token='launch'+seat;
       }else{
         if(a.seat||a.held||!Object.hasOwn(stands,o.place))return fail('Free your hands');
         spot=stands[o.place];token=o.place;
@@ -144,12 +176,16 @@ export class Saltglass{
         if(this.occupied(token))return fail('Try another rod stand');
       }
       if(!net.ownership.take(lineKey(token),who))return fail('Try a free spot');
-      if(this.boat.pilot===who)this.boat.pilot='';
+      const pilot=this.boat.pilot===who;
+      if(pilot)changeHelm(this.boat,'',true);
       const next=newLine(id(),who,token,o.rod,spot);this.lines.set(who,next);this.bind(net.actors.get(who),who);
+      this.access.reserve(who,o.ticket,next.id,pilot);
       return success({entry:publicLine(next),boat:this.boat});
     }
+    if(s&&o.nonce!=null&&s.nonce!==o.nonce)return fail('');
     if(s&&s.id===o.id&&s.phase==='land'&&o.act==='next'&&s.t>.757){
-      resetLine(s);return success();
+      if(o.release!==s.fish?.id||!returnFish(s,this.boat))resetLine(s);
+      return success();
     }
     if(!s||s.id!==o.id||s.phase==='land')return fail('Rod unavailable');
     if(o.act==='put'){
@@ -160,10 +196,14 @@ export class Saltglass{
     if(o.act==='cancel'&&s.phase==='draw'){resetLine(s);return success();}
     if(o.act==='cast'){
       aimLine(s,o.yaw);
+      if(this.castBlocked(s)){resetLine(s);return fail('Leave room for a cast');}
       if(!releaseCast(s,real(o.seconds,0,2.5),real(o.flick,0,1),this.boat))return fail('Aim out over clear water');
       return success();
     }
-    if(o.act==='lift'){hook(s);return success();}
+    if(o.act==='lift'){
+      if(who===g.s.id)hook(s,this.boat);else liftGuest(s,o,this.boat);
+      return success();
+    }
     if(o.act==='twitch'){twitch(s);return success();}
     if(o.act==='wind'&&['soak','nibble'].includes(s.phase)){resetLine(s);return success();}
     return fail('');
@@ -171,6 +211,7 @@ export class Saltglass{
   sail(a,o){
     const b=this.boat,net=this.g.net,who=a.id,n=this.seat(who),captain=b.pilot===who;
     if(a.space!=='town'||a.down)return fail('Return to the wharf');
+    if(this.helping(who))return fail('Lift the net first');
     if(o.act==='board'||o.act==='call'){
       if(this.busy(who)||a.seat||a.held||!inRange(a,'town',wharf,3.997))return fail('Move to the boarding steps');
       if(o.act==='call'){
@@ -181,26 +222,27 @@ export class Saltglass{
       const slot=b.seats.indexOf('');
       if(slot<0||!net.ownership.take(seatKey(slot),who))return fail('Full boat');
       b.seats[slot]=who;
-      if(!slot&&!b.pilot)b.pilot=who;
+      if(!slot&&!b.pilot)changeHelm(b,who,true);
+      this.access.reserve(who,o.ticket);
       this.bindCrew();return success({board:true,boat:b});
     }
     if(n<0)return fail('Board the launch first');
     if(this.lines.has(who))return fail('Stow your rod first');
     if(o.act==='helm'){
-      if(captain){b.anchor=true;b.pilot='';return success({boat:b});}
+      if(captain){changeHelm(b,'',true);return success({boat:b});}
       if(b.pilot||b.seats[0]&&b.seats[0]!==who)return fail('Helm in use');
       if(n!==0){
         if(!net.ownership.take(seatKey(0),who))return fail('Helm in use');
         b.seats[0]=who;b.seats[n]='';net.ownership.release(seatKey(n),who);
       }
-      b.pilot=who;this.bindCrew();return success({boat:b});
+      changeHelm(b,who,b.anchor);this.bindCrew();return success({boat:b});
     }
     if(o.act==='move'){
       if(!b.anchor||Math.abs(b.v)>.5)return fail('Drop anchor first');
       const to=Number(o.slot);
       if(!Number.isInteger(to)||to<0||to>3||to===n||b.seats[to]||!net.ownership.take(seatKey(to),who))return fail('Seat taken');
       b.seats[to]=who;b.seats[n]='';net.ownership.release(seatKey(n),who);
-      if(captain)b.pilot='';
+      if(captain)changeHelm(b,'',true);
       this.bindCrew();return success({boat:b});
     }
     if(o.act==='off'){
@@ -210,9 +252,11 @@ export class Saltglass{
       this.leave(who,dest);return success({off:true,pos:dest,boat:b});
     }
     if(!captain)return fail('Take the helm first');
+    if(o.epoch!=null&&o.epoch!==b.epoch)return fail('');
     if(o.act==='anchor'){
+      if(b.anchor&&this.access.boarding())return fail('Wait for everyone to board');
       if(b.anchor&&this.boatLines().length)return fail('Wait for every rod to be stowed');
-      b.anchor=!b.anchor;return success({boat:b});
+      changeHelm(b,who,!b.anchor);return success({boat:b});
     }
     if(o.act==='home'){
       if(this.boatLines().length)return fail('Wait for every rod to be stowed');
@@ -222,9 +266,9 @@ export class Saltglass{
   }
   assist(a,o){
     const s=this.lines.get(o.owner),g=this.g;
-    if(!s||s.id!==o.id||a.space!=='town'||a.down||a.id!==s.angler&&(this.lines.has(a.id)||a.held&&this.seat(a.id)<0||this.boat.pilot===a.id))return fail('Free your hands for the net');
+    if(!s||s.id!==o.id||o.nonce!=null&&s.nonce!==o.nonce||a.space!=='town'||a.down||a.id!==s.angler&&(this.helping(a.id)||this.lines.has(a.id)||(a.seat||a.held)&&this.seat(a.id)<0||this.boat.pilot===a.id))return fail('Free your hands for the net');
     const origin=this.location(a.id)||a;
-    if(!scoop(s,origin,a.id))return fail('Bring the fish closer');
+    if(!scoop(s,{...origin,boat:this.seat(a.id)>=0},a.id))return fail('Bring the fish closer');
     if(a.id!==s.angler)g.net.event('netHelp',{helper:a.id,name:g.net.actor(s.angler)?.name||'friend'});
     // Grant once on physical contact. The catch decision survives disconnect,
     // an interrupted landing animation or a lost acknowledgement.
@@ -232,14 +276,14 @@ export class Saltglass{
     return success();
   }
   helping(who){
-    return [...this.lines.values()].find(s=>s.helper===who&&s.phase==='land');
+    for(const s of this.lines.values())if(s.helper===who&&s.angler!==who&&lifting(s))return s;
   }
   assistable(){
     const g=this.g;
-    if(this.localLine||g.world.id!=='town'||this.boat.pilot===g.s.id||g.activity&&g.activity.id!=='angler')return;
+    if(this.localLine||g.seated||this.helping(g.s.id)||g.world.id!=='town'||this.boat.pilot===g.s.id||g.activity&&g.activity.id!=='angler')return;
     return [...this.lines.values()].find(s=>s.angler!==g.s.id&&nettable(s,g.p));
   }
-  scoop(s){if(s)this.g.net.request('scoop',{owner:s.angler,id:s.id});}
+  scoop(s){if(s)this.g.net.request('scoop',{owner:s.angler,id:s.id,nonce:s.nonce});}
   hud(base){
     if(this.assistable())base.items.push(action('net','Net fish','fish','major'));
   }
@@ -260,10 +304,10 @@ export class Saltglass{
   }
   leave(who,dest=null){
     const g=this.g,b=this.boat,n=this.seat(who);
-    this.stow(who);this.inputs.delete(who);
+    this.access.held.delete(who);this.stow(who);this.inputs.delete(who);
     if(n>=0){
       b.seats[n]='';g.net.ownership.release(seatKey(n),who);
-      if(b.pilot===who){b.pilot='';b.anchor=true;}
+      if(b.pilot===who)changeHelm(b,'',true);
       const a=g.net.actors.get(who);
       if(a)Object.assign(a,dest||wharf,{held:'',seat:''});
     }
@@ -272,10 +316,10 @@ export class Saltglass{
     const g=this.g,b=g.s.fish;
     if(b.landing)return g.catchView();
     const rod=b.gear.includes(b.rod)?b.rod:'cane';
-    g.net.request('cast',{act:'begin',place,rod},o=>{
+    this.access.request('cast',{act:'begin',place,rod},o=>{
       if(!o?.entry)return;
       if(g.net.guest){
-        this.lines.set(g.s.id,o.entry);Object.assign(this.boat,o.boat);
+        this.preview.reset();this.lines.set(g.s.id,restoreLine(o.entry));this.acceptBoat(o.boat);
       }
       if(g.activity?.id!=='angler')g.begin(new Angler(this));
       else{g.close();g.activity.prepare();}
@@ -288,18 +332,18 @@ export class Saltglass{
   board(){
     const g=this.g;
     if(g.activity)return g.tell('Free your hands first');
-    g.net.request('launch',{act:atPier(this.boat)?'board':'call'},o=>{
-      if(o?.boat&&g.net.guest)Object.assign(this.boat,o.boat);
+    this.access.request('launch',{act:atPier(this.boat)?'board':'call'},o=>{
+      if(o?.boat&&g.net.guest)this.acceptBoat(o.boat);
       if(o?.board)g.begin(new Angler(this));else g.tell('Puffin is back at the steps');
     });
   }
   launchAction(act,slot){
     const g=this.g;
-    return g.net.request('launch',{act,slot},o=>{
-      if(o?.boat&&g.net.guest)Object.assign(this.boat,o.boat);
+    return g.net.request('launch',{act,slot,epoch:this.boat.epoch},o=>{
+      if(o?.boat&&g.net.guest)this.acceptBoat(o.boat);
       if(o?.off)return this.localExit(o.pos);
       if(o?.dock){g.camReset=true;g.ui.flash?.('#e4f3e4',.874,431);}
-      g.close();g.activity?.prepare?.();
+      g.close();if(act!=='anchor')g.activity?.prepare?.();
     });
   }
   localExit(dest){
@@ -312,34 +356,35 @@ export class Saltglass{
   tick(dt){
     const g=this.g,b=this.boat,local=g.activity?.id==='angler'?g.activity:null;
     if(!this.shore)return;
+    if(this.access.held.size)this.access.expire();
     if(local)this.control(g.s.id,g.panel?quiet:local.input);
-    const now=this.intent(b.pilot);
+    const now=b.pilot===g.s.id?this.intent(b.pilot):g.net.guest?quiet:atHelm(b,this.helmFrame,g.elapsed);
     if(g.net.guest){
       const snap=this.next,n=snap?.b;
-      if(n){
+      if(b.pilot===g.s.id&&!g.net.waiting){
+        const u=this.helm.add(b,local?now:quiet);
+        stepBoat(b,u,dt);
+      }else if(n&&!g.net.waiting){
         snap.age+=dt;
-        const steer=b.pilot===g.s.id&&!g.net.waiting;
-        if(steer)stepBoat(b,now,dt);
-        const q=offset(n,n.yaw,0,n.v*clamp(snap.age,0,.085));
-        for(const k of ['x','z'])b[k]=damp(b[k],q[k],steer?5.55:17,dt);
-        for(const k of ['v','pitch','roll','turn','steer'])b[k]=damp(b[k],n[k],steer?4.32:16,dt);
-        b.yaw=wrap(b.yaw+wrap(n.yaw-b.yaw)*clamp(dt*(steer?5.4:18)));
+        const t=clamp(snap.age,0,.083),q=offset(n,n.yaw,0,n.v*t);
+        blendBoat(b,{...n,...q,yaw:wrap(n.yaw+n.turn*t)},1-Math.exp(-dt*18));
       }
       for(const s of this.lines.values()){
-        if(s.smooth)for(const k of ['x','y','z'])s.lure[k]=damp(s.lure[k],s.smooth[k],28,dt);
-        if(s.phase==='draw')s.t=Math.min(2,s.t+dt);
-        if(s.angler===g.s.id&&local)aimLine(s,local.yaw);
+        if(s.spot.boat&&this.seat(s.angler)>=0)s.spot=rodOrigin(b,this.seat(s.angler),g.elapsed);
+        if(!g.net.waiting)this.preview.step(s,dt,s.angler===g.s.id&&local?local.input:null);
       }
     }else{
       if(b.pilot||Math.abs(b.v)>.001||Math.abs(b.turn)>.001)stepBoat(b,now,dt);
       if(b.seats.some(Boolean))this.bindCrew();
       for(const [who,s] of this.lines){
-        if(s.spot.boat){const seat=this.seat(who);if(seat<0){this.stow(who);continue;}s.spot=rodOrigin(b,seat);}
+        if(s.spot.boat){const seat=this.seat(who);if(seat<0){this.stow(who);continue;}s.spot=rodOrigin(b,seat,g.elapsed);}
         const input=this.intent(who);
         if(input!==quiet&&Number.isFinite(input.yaw))aimLine(s,input.yaw);
         stepLine(s,dt,input,b);
       }
     }
+    const assist=this.helping(g.s.id);
+    if(assist&&!g.activity&&!g.panel&&g.world===this.shore)g.begin(new NetAssist(this,assist));
     if(local){
       local.sync();
       const s=this.localLine;
@@ -365,7 +410,7 @@ export class Saltglass{
       let art=this.drawing.get(who);
       if(!art){art=new LineArt(g.world,s.rod);this.drawing.set(who,art);}
       art.root.visible=true;
-      art.apply(s,g.elapsed,who===g.s.id?g.activity?.target:null,s.helper&&g.net.actor(s.helper));
+      art.apply(s,g.elapsed,who===g.s.id?g.activity?.target:null,this.boat);
     }
   }
 }

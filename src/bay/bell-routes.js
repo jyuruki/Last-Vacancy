@@ -1,4 +1,5 @@
-import {rng,shuffled,hash,clamp,id,dist,pick,clone,within} from './math.js';
+import {completeLayout} from './bell-layout.js';
+import {rng,shuffled,hash,id,pick} from './math.js';
 
 export const LAYOUT=1;
 export const routes={
@@ -114,12 +115,7 @@ export function expedition(key,seed=id()){
   const layout=graph(key,seed);
   return {id:id(),key,seed,version:LAYOUT,layout,checkpoint:startRoom({layout}).id,cleared:[],solved:{},discovered:[],claimed:{},contributions:{},chests:[],victory:false};
 }
-export function layoutOK(r){
-  if(!r||!r.layout||!Object.hasOwn(routes,r.key)||r.layout.key!==r.key||r.layout.version!==r.version)return false;
-  const {rooms,links}=r.layout;if(!Array.isArray(rooms)||rooms.length!==(r.key==='spire'?7:21)||!Array.isArray(links))return false;
-  const ids=new Set(rooms.map(q=>q.id));
-  return ids.size===rooms.length&&ids.has(r.checkpoint)&&links.every(l=>ids.has(l.a)&&ids.has(l.b))&&!!startRoom(r)&&!!bossRoom(r);
-}
+export const layoutOK=r=>completeLayout(r,routes,archetypes);
 export function gateOpen(r,key){
   if(!key||r.victory)return true;
   if(key==='all')return routes[r.key].rituals.every(k=>r.solved[k]?.complete);
@@ -164,12 +160,12 @@ export function publicCity(bell){
 }
 export const bellOpen=h=>!!h?.districts?.quay?.done&&!!h?.districts?.ward?.done;
 export const sideName=sign=>sign<0?'quay':'ward';
-export function cityEncounter(p){
+export function cityEncounter(p,pad=0){
   const a=Math.abs(p.x);
-  if(a<=12.412&&Math.abs(p.z)<12.672)return 'watch';
+  if(a<=12.412+pad&&Math.abs(p.z)<12.672+pad)return 'watch';
   const key=sideName(p.x);
-  if(a>29&&a<49.52&&p.z< -7.665)return key+'-captain';
-  if(a>31&&a<50&&p.z>6.7)return key+'-hunt';
+  if(a>29-pad&&a<49.52+pad&&p.z< -7.665+pad)return key+'-captain';
+  if(a>31-pad&&a<50+pad&&p.z>6.7-pad)return key+'-hunt';
   return '';
 }
 export function cityFoes(key){

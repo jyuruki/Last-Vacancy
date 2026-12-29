@@ -122,3 +122,73 @@ test('a short grid connection beside a wall only samples its neighborhood',()=>{
   assert.ok(result.at(-1).distanceTo(b)<.001);
   assert.ok(grid.cells.size<120);
 });
+
+test('a warning keeps its original crew member when the lead changes to another district',t=>{
+  const p=point(0,-10),{a,d,m,run}=block(t,[p]);
+  const far=actor('two',point(121,0));run.members.set(far.id,far);
+  Object.assign(d,{started:true,pending:2,wave:4,nextSpawn:1.18,player:m});
+  a.prime();assert.ok(d.spawnWarning);
+  d.player=far;d.time=d.spawnWarning.readyAt+.01;
+  assert.deepEqual(a.next(far),p);assert.equal(d.visibleSpawn,true);
+});
+test('a nearby ally looking into a marked entrance cancels it before a resident emerges',t=>{
+  const p=point(0,-10),{a,d,m,run}=block(t,[p]);
+  Object.assign(d,{started:true,pending:2,wave:4,nextSpawn:1.18,player:m});
+  a.prime();assert.ok(d.spawnWarning);
+  const near=actor('two',point(0,-3.9));run.members.set(near.id,near);
+  d.time=d.spawnWarning.readyAt+.01;
+  assert.equal(a.next(m),null);assert.equal(d.spawnWarning,null);assert.equal(a.turn,0);
+});
+test('a reserved approach survives a lead change only if its intended player is still on foot',t=>{
+  const p=point(0,11),{a,d,m,run}=block(t,[p]);
+  const far=actor('two',point(128,0));run.members.set(far.id,far);
+  Object.assign(d,{started:true,pending:2,wave:3,nextSpawn:1.2,player:m});
+  a.prime();assert.ok(a.pending);
+  d.player=far;d.time=d.nextSpawn;
+  assert.deepEqual(a.next(far),p);
+  d.time=4;d.nextSpawn=5;d.player=m;
+  a.prime();assert.ok(a.pending);
+  m.coach=2;d.player=far;d.time=5;
+  assert.equal(a.next(far),null);
+});
+
+test('a searched third approach breaks an alternating pair when a safe recess exists',t=>{
+  for(const points of [[point(-4,9),point(4,9)],[point(-5,-10),point(5,-10)]]){
+    const {a,m,n}=block(t,points);
+    n.canMove=()=>true;n.groundY=()=>0;n.roomAt=()=>({id:0,opened:true});
+    for(const p of points)a.record(p);
+    const choice=a.pick(m,[m],null,true);
+    assert.ok(choice);
+    assert.ok(points.every(p=>p.distanceTo(choice.q)>2.22));
+    assert.ok(choice.show);
+    assert.ok(a.viable(choice.q,m));
+  }
+});
+
+test('a hidden resident pacing the same corridor uses a new route after a local detour fails',t=>{
+  const {n,d,h,m}=block(t,[point(-7,7)]);
+  const e=d.spawn('normal',point(7,5));e.health-=14;
+  n.raycastDistance=()=>1;
+  for(let j=0;j<33&&!h.evacuated;j++){
+    d.time=1+j*.42;e.position.x=7+(j%2?1.64:0);
+    h.listen(e,m);
+    if(j<14)assert.equal(h.evacuated,0);
+  }
+  assert.ok(h.jobs.length>0);assert.equal(h.evacuated,1);
+  assert.equal(e.health,e.maxHealth-14);assert.equal(e.position.x,-7);
+});
+test('a player kiting the crowd, a freeze or a working detour does not trigger a relocation',t=>{
+  const {n,d,h,m}=block(t,[point(-7,7)]);
+  n.raycastDistance=()=>1;
+  for(const kind of ['player','detour','freeze']){
+    const e=d.spawn('normal',point(7,5));
+    for(let j=0;j<41;j++){
+      d.time+=.42;
+      e.position.x=7+(j%2?1.64:0);e.position.z=kind==='detour'?5+j*.42:5;
+      m.position.z=kind==='player'?j*.41:0;
+      if(kind==='freeze'&&j%10===8)e.frozenUntil=d.time+.69;
+      h.listen(e,m);
+    }
+    assert.equal(h.evacuated,0,kind);
+  }
+});

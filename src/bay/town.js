@@ -1,15 +1,12 @@
 import * as T from 'three';
+import {seatTarget} from './seating.js';
 import {Space} from './space.js';
 import {house} from './home.js';
-import {group,box,cyl,rod,label,lit,glass,ring,blob,shadow,bake,face,glow,paint,sky,print,canvasMat} from './kit.js';
-import {art,tree,seat,plant,table,shelf,flowerBox,windowPane,roof,wood,oak,maple,pine,cream,brass,bone,wine,ink,computer} from './props.js';
-import {X,Z,places,place,residences,paths,parks,townGround,segments,roadAt,bank,shoulder} from './geography.js';
-import {TAU,rng,clamp,dist,wrap,within,mix} from './math.js';
+import {group,box,cyl,rod,label,lit,glass,ring,blob,bake,face,paint,print} from './kit.js';
+import {art,tree,seat,plant,table,shelf,flowerBox,roof,wood,oak,pine,cream,brass,bone,wine,ink} from './props.js';
+import {X,Z,places,residences,paths,parks,townGround,segments,roadSection,coastalBluff,headlandTree,coastCrossing,shoulder,shopPalette as colors} from './geography.js';
+import {TAU,rng,dist,bearing} from './math.js';
 import {Person} from './people.js';
-const colors=[
- ['#e6b77f','#47695c','#a44937'],['#8cb8ad','#284e56','#ce854a'],['#eed3ac','#466c69','#ba7137'],
- ['#eebf7e','#86482f','#428181'],['#88a0a8','#384454','#d99243'],['#edce9b','#b53f35','#436660'],['#487185','#213c5e','#e56b67']
-];
 const H=Math.PI/2;
 export function makeTown(g){
   const w=new Space(g,'town');w.land=townGround;w.bounds=[-133,480,-96,480];w.time=0;
@@ -17,7 +14,7 @@ export function makeTown(g){
   shore(g,w);roads(w);house(g,w);
   for(const poi of places)if(poi.w&&!['home','court','dock','parcel','gull','commons','band','garden','orchard','bluff'].includes(poi.id))shopfront(g,w,poi);
   for(const [i,l] of residences.entries())residence(w,l,i);
-  park(g,w);streetlife(g,w);
+  park(g,w);
   g.extendTown?.(w);
   const garden=group(w.fixed);
   for(const {x,z,r,hue} of parks){
@@ -113,22 +110,22 @@ function shore(g,w){
   }
   // Split coast. Every cross-section is shared by the minimap and vehicle sampler.
   const roadmat='#52616a',edge='#c6ae83';
-  const firstEnd=segments.find(s=>s.name==='end'),lastStart=segments.filter(s=>s.name==='start').at(-1);
-  function slice(s,t){
-    const p=t?s.b:s.a,near=segments[segments.indexOf(s)+(t?1:-1)],same=near?.name===s.name;
-    const edge=!same&&(s.name==='ridge'||s.name==='narrows')?(t?firstEnd:lastStart):s;
-    const dx=same?(s.dx+near.dx)/2:edge.dx,dz=same?(s.dz+near.dz)/2:edge.dz,f=Math.hypot(dx,dz);
-    const k=same?(bank(s)+bank(near))/2:bank(s);
-    return (r,y=.029)=>[p.x+r*dz/f,p.y+y+k*r,p.z-r*dx/f];
-  }
   for(const s of segments){
-    const u=slice(s,0),v=slice(s,1);
+    const u=roadSection(s,0),v=roadSection(s,1);
     const band=(l,r,y,c)=>face(a,[u(l,y),v(l,y),v(r,y),u(r,y)],c,[0,1,2,0,2,3]);
     // Tessellate the banked ribbons edge-to-edge. Full-width overlapping
     // quads intersect where both gradient and heading change.
     const bevel=s.name==='ridge'&&s.i>=17&&s.i<=29;
     const y=.028+(s.name==='ridge'?.009:0);
     band(-.077,.077,y,s.i%2?'#f5cb76':roadmat);
+    if(coastCrossing(s))for(let j=-4;j<=4;j++){
+      const a1=j-.243,a2=j+.243;
+      const cut=(x,sign)=>{
+        const q=u(x,y+.016);
+        return [q[0]+s.dx*.791*sign,q[1]+(s.b.y-s.a.y)*.791*sign/s.length,q[2]+s.dz*.791*sign];
+      };
+      face(a,[cut(a1,-1),cut(a1,1),cut(a2,1),cut(a2,-1)],bone,[0,1,2,0,2,3]);
+    }
     for(const side of [-1,1]){
       const strip=(l,r,c)=>side===1?band(l,r,y,c):band(-r,-l,y,c);
       strip(.077,4.713,roadmat);
@@ -152,16 +149,7 @@ function shore(g,w){
         }
       }else if(!s.bridge){
         const c=side>0?'#76975d':'#698d64',index=side>0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
-        const layer=(at,i)=>{
-          const phase=i*.39+side,hard=.731*Math.sin(i*8.6914),height=at(0,0)[1];
-          const width=14.3+Math.sin(phase)*1.447+hard;
-          const grass=at(side*width,-1.73+.56*Math.cos(phase*1.432));
-          const ledge=at(side*(width+1.27+.581*hard),-2.65+.51*Math.cos(phase*1.432));
-          const mid=at(side*(width+2.47+hard),-3.48-.395*height);
-          const toe=at(side*(width+5.311+.63*hard),-height-2.673);
-          return [at(side*7.151,.016),grass,ledge,mid,toe];
-        };
-        const left=layer(u,s.i),right=layer(v,s.i+1);
+        const left=coastalBluff(u,s.i,side),right=coastalBluff(v,s.i+1,side);
         const tint=1+Math.sin(s.i*3.5)*.089;
         for(const [i,color] of [c,'#839160','#9a8873','#7c776c'].entries()){
           face(a,[left[i],right[i],right[i+1],left[i+1]],i?paint(color,tint):color,index);
@@ -173,10 +161,9 @@ function shore(g,w){
           const profile=[a0,...edge,a1];
           for(let i=0;i<profile.length-2;i++)face(a,[a1,profile[i],profile[i+1]],'#867b68',forward===(side>0)?[0,2,1]:[0,1,2]);
         }
-        const p=u(side*11.78,-1.24);
-        const nearest=roadAt({x:p[0],z:p[2]},p[1]);
-        if(s.i%3===0&&(p[0]>137||p[2]>147)&&nearest?.d>8.75)tree(a,p[0],p[2],1.426+random()*1.385,Math.floor(random()*3),p[1],true);
-        if(s.i%4===2&&p[1]>3.3){
+        const p=headlandTree(s,u,side);
+        if(p)tree(a,p[0],p[2],1.426+random()*1.385,Math.floor(random()*3),p[1],true);
+        if(s.i%4===2&&u(side*11.78,-1.24)[1]>3.3){
           const rock=left[4];
           blob(a,rock[0],-.832,rock[2],3.791,1.778+Math.sin(s.i*4.3),3.577,'#788284',true);
         }
@@ -213,8 +200,11 @@ function shore(g,w){
 }
 function roads(w){
   const a=w.fixed,road='#58636a',curb='#b3b2a4',paver='#d2c4a9';
+  // Only the top of the asphalt is visible. Thin sides on street-length
+  // boxes produce extreme triangles which can pierce walls in rasterizers.
+  // Short surface patches also cull with the surrounding street cells.
   for(const x of X){
-    box(a,x,.005,15,9,.024,184,road);
+    for(let j=0;j<8;j++)print(a,road,x,.017,-77+(j+.5)*23,9,23,0,-H);
     for(let z=-77;z<106;z+=4.2)if(!Z.some(v=>Math.abs(z-v)<6.6))box(a,x,.024,z,.091,.012,2.13,'#edcf87');
     for(const s of [-1,1])for(let j=0;j<Z.length-1;j++){
       const z=(Z[j]+Z[j+1])/2,d=Z[j+1]-Z[j]-9;
@@ -224,7 +214,7 @@ function roads(w){
     }
   }
   for(const z of Z){
-    box(a,0,.014,z,225,.024,9,road);
+    for(let j=-4;j<=4;j++)print(a,road,j*25,.026,z,25,9,0,-H);
     for(let x=-110;x<110;x+=4.2)if(!X.some(v=>Math.abs(x-v)<6.7))box(a,x,.032,z,2.182,.012,.091,'#edcf87');
     for(const s of [-1,1])for(let j=0;j<X.length-1;j++){
       const x=(X[j]+X[j+1])/2,d=X[j+1]-X[j]-9;
@@ -309,6 +299,9 @@ function shopfront(g,w,l){
   const gap=Math.abs(street-frontZ)-7.08;
   if(gap>.01)box(a,0,.016,stage+gap*.5,Math.min(5,width),.042,gap,'#d4bea1');
   if(walkIn){
+    // The walkable finish is on top of the slab, level with the furniture.
+    // Otherwise the shop floor hides the soles and contact shadows.
+    w.floor(x,.053,z,width-.203,d-.203);
     const interior=group(w.dynamic,x,.052,z,faceYaw);l.roomHeight=height;
     w.interiors.push({...l,root:interior});
     if(g.shopInside?.(w,l,interior)!==true)shopRoom(g,w,l,interior,accent);
@@ -345,8 +338,8 @@ function shopRoom(g,w,l,p,accent){
   art(p,0,2.116,-d*.5+.17,3.481,1.735,0,l.style);
   if(id==='cafe')for(const side of [-1,1]){
     table(p,side*2.67,1.637,1.623,.77);seat(p,side*2.67,2.72,Math.PI,'bench');
-    w.solid(x+side*2.67*f,.431,z+1.637*f,1.623,.861,.77);w.solid(x+side*2.67*f,.494,z+2.72*f,1.98,.982,.786);
-    w.focus('cafeSeat'+side,x+side*2.67*f,.693,z+2.72*f,'Sit',()=>g.sit('cafeSeat'+side,x+side*2.67*f,.04,z+2.72*f,f>0?0:Math.PI));
+    w.solid(x+side*2.67*f,.431,z+1.637*f,1.623,.861,.77);w.solid(x+side*2.67*f,.494,z+2.72*f,1.98,.982,.786,{owner:'cafeSeat'+side});
+    seatTarget(g,w,'cafeSeat'+side,x+side*2.67*f,.693,z+2.72*f,'Sit',[x+side*2.67*f,.04,z+2.72*f,f>0?0:Math.PI]);
   }
 }
 function residence(w,l,i){
@@ -366,6 +359,10 @@ function residence(w,l,i){
 }
 function park(g,w){
   const a=w.fixed;
+  for(const [u,v] of paths.trails){
+    box(a,(u.x+v.x)/2,.025,(u.z+v.z)/2,1.715,.042,dist(u,v)+.064,'#e2c691',-bearing(u,v));
+    cyl(a,u.x,.023,u.z,.859,.047,'#e2c691',12);
+  }
   // Hand shafts rotate from the same 36 minute clock as traffic and daylight.
   const t=group(a,0,0,-53);
   w.solid(0,5,-53,5.683,10,5.684);
@@ -403,7 +400,7 @@ function park(g,w){
   for(const [i,[x,z,yaw]] of [[-11,-43,0],[6,-48,H],[4,32,0],[-5,43,Math.PI],[8,117,Math.PI],[-14,4,H],[113,45,-H]].entries()){
     seat(a,x,z,yaw,'bench',wood);const side=Math.abs(Math.sin(yaw))>.6;
     w.solid(x,.46,z,side?.812:1.942,.924,side?1.942:.82,{owner:'bench'+i});
-    w.focus('bench'+i,x,.642,z,'Sit',()=>g.sit('bench'+i,x,z===-43?.155:0,z,Math.PI-yaw));
+    seatTarget(g,w,'bench'+i,x,.642,z,'Sit',[x,z===-43?.155:0,z,Math.PI-yaw]);
   }
   for(const [x,z] of [[0,38],[0,-41]]){
     cyl(a,x,.214,z,2.584,.428,bone,24);cyl(a,x,.439,z,2.216,.062,'#5fb0b4',24);
@@ -417,36 +414,4 @@ function park(g,w){
   cyl(light,0,13.781,0,2.252,1.62,wine,12,.24);
   w.solid(117,5.5,-47,4.83,11,4.83);
   for(let j=0;j<10;j++)box(a,-12+j*2.59,.019,107.283,2.531,.071,.967,'#b6ad91');
-}
-function streetlife(g,w){
-  const random=rng('streets');
-  w.walkers=[];
-  const routes=[[-105,-63,-69,15],[-63,-21,-27,15],[-21,21,-69,-27],[21,69,-27,15],[21,69,15,61],[69,105,15,61],[-21,21,15,61],[69,105,-27,15]];
-  for(let i=0;i<16;i++){
-    const [a,b,c,d]=routes[i%routes.length];
-    const xs=[a+6.45,b-6.45],zs=[c+6.45,d-6.45];
-    const loop=Array.from({length:4},(_,j)=>({x:xs[j===1||j===2?1:0],z:zs[j>=2?1:0]}));
-    if(i>=8)loop.reverse();
-    const rig=new Person(w.dynamic,{skin:i%6,dye:i%4,hair:i%9},{top:['salt','coral','polo','knit','sage'][i%5],bottom:i%2?'shorts':'jeans',outer:i%3?'':'jacket'});
-    const at=Math.floor(random()*4),o={...loop[at],y:.089,yaw:0,loop,target:(at+1)%4,rig,phase:i,wait:random()*3};
-    const hot=w.focus('local'+i,o.x,1.416,o.z,'Say hello',()=>{o.wait=5;g.neighbor?.(i);},{size:.51,r:2.147});
-    o.hot=hot;w.walkers.push(o);
-  }
-  w.update.push((dt,eye)=>{
-    for(const [i,o] of w.walkers.entries()){
-      const near=dist(eye,o),day=g.clock()%2160;
-      o.rig.root.visible=near<35&&(day>495&&day<1875||i%5===0);o.hot.disabled=!o.rig.root.visible;
-      if(!o.rig.root.visible)continue;
-      const goal=o.loop[o.target],len=dist(o,goal);let moving=0;
-      if(o.wait>0||near<1.381){o.wait-=dt;o.yaw=Math.atan2(eye.x-o.x,o.z-eye.z);}
-      else if(len<.19){o.target=(o.target+1)%4;o.wait=.73;}
-      else{
-        moving=1;o.yaw=Math.atan2(goal.x-o.x,o.z-goal.z);
-        const speed=dt*(.88+.129*(i%5));o.x+=Math.sin(o.yaw)*speed;o.z-=Math.cos(o.yaw)*speed;o.phase+=speed*4.633;
-        o.hot.x=o.x;o.hot.z=o.z;
-        w.hot.relocate(o.hot,o.hot.r);
-      }
-      o.rig.place(o);o.rig.animate({t:g.elapsed,walk:moving*.68,phase:o.phase,wave:o.wait>3.5?1:0});
-    }
-  });
 }

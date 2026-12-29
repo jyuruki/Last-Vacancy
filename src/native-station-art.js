@@ -186,7 +186,7 @@ export function buildNativeStationArt(world, raw, item) {
     } else if (raw.kind === 5) {
       const dispense = started > 0 && age < 1.25 ? Math.sin(Math.PI * age / 1.25) : 0;
       moving.position.copy(nativePosition([49 + 15 * dispense, -13, 73 - 9 * dispense]));
-      const powered = raw.item === 'Revive' || world.powered; caption(powered ? world.mobileView ? 'READY' : `${raw.price} PTS` : 'NO POWER'); for (const lamp of lightRecords) lamp.intensity = powered ? 11 : 1.5;
+      const powered = world.powered || (!world.mobileView && raw.item === 'Revive'); caption(powered ? world.mobileView ? 'READY' : `${raw.price} PTS` : 'NO POWER'); for (const lamp of lightRecords) lamp.intensity = powered ? 11 : 1.5;
     } else if (raw.kind === 3) prize.position.copy(nativePosition([13 + (started > 0 && age < .45 ? 12 * Math.sin(Math.PI * age / .45) : 0), 0, 108]));
   }
   update(0, world._time || 0);

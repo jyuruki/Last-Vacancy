@@ -1,5 +1,7 @@
 import {along,across,LINE_COLORS,carAt,scheduledArrival} from '../metro-rail.js';
 import {button,el} from './interface.js';
+import {direction} from './dispatch.js';
+import {RailWalk,boarding,platformGate} from './rail-walk.js';
 import {esc,clamp,dist} from './math.js';
 
 const color=l=>'#'+LINE_COLORS[l.id%LINE_COLORS.length].toString(16).padStart(6,'0');
@@ -21,6 +23,9 @@ export function route(lines,from,to,current){
     costs.set(key,f.cost);
     if(f.id===to)return f.legs;
     for(const line of lines){
+      // All later stops on this line were already queued as direct rides.
+      // A tie via an intermediate stop must never create a false transfer.
+      if(line===f.legs.at(-1)?.line)continue;
       const i=line.stops.findIndex(s=>s.stationId===f.id);
       if(i<0)continue;
       for(let j=0;j<line.stops.length;j++){
@@ -48,11 +53,11 @@ export function closestStation(svc,room,p){
   return near;
 }
 
-export function routeStatus(svc,room,p,dest){
+export function routeStatus(svc,room,p,dest,prepared){
   const t=svc.attached;
   if(!dest)return '';
   const {line,stop}=closestStation(svc,room,p);
-  const legs=route(svc.lines,stop.stationId,dest.stationId,t?.line);
+  const legs=prepared||route(svc.lines,stop.stationId,dest.stationId,t?.line);
   if(!legs)return '';
   if(!legs.length){
     if(!t)return stop.name+' · A1 to street';
@@ -71,17 +76,89 @@ export function routeStatus(svc,room,p,dest){
 export class RailGuide{
   constructor(run){
     this.run=run;this.svc=run.local.metro;this.chosen=null;this.bell='';this.soundAt=0;
+    this.walk=new RailWalk(run.site);
   }
   here(){return closestStation(this.svc,this.run.site.room,this.run.local.position);}
-  status(){return routeStatus(this.svc,this.run.site.room,this.run.local.position,this.chosen);}
-  hint(){
-    const t=this.svc.attached,p=this.run.local.position,standard=this.svc.description(p);
-    if(!t){
-      if(this.chosen&&standard)return this.status()+' · '+standard.split(' · ').pop();
-      return this.chosen?this.status():standard;
+  pin(stop){
+    if(stop)this.run.tracked=null;
+    this.chosen=stop;this.bell='';this.source=this.auto=null;this.step=this.leg=this.board=null;this.walk.reset();
+  }
+  target(){
+    const item=this.run.tracked;
+    if(this.source!==item){
+      this.source=item;this.auto=null;this.bell='';
+      const room=this.run.site.n.rooms[item?.roomId];
+      if(room){
+        const stop=closestStation({lines:this.svc.lines},room,item.pos)?.stop;
+        if(stop&&stop.stationId===(room.stationId??room.zone))this.auto=stop;
+      }
     }
+    return this.chosen||(item&&this.auto);
+  }
+  itinerary(){
+    const dest=this.target();if(!dest)return;
+    const from=this.here().stop.stationId,line=this.svc.attached?.line;
+    if(from!==this.from||dest.stationId!==this.to||this.on!==line){
+      this.from=from;this.to=dest.stationId;this.on=line;
+      this.legs=route(this.svc.lines,from,this.to,line);
+    }
+    return this.legs;
+  }
+  status(){
+    const dest=this.target();
+    if(!dest)return '';
+    if(!this.svc.attached&&this.here().stop.stationId===dest.stationId){
+      if(this.auto)return dest.name+' · Follow the gold arrows';
+      if(this.run.site.room?.navigationOnly)return dest.name+' · Street';
+    }
+    return routeStatus(this.svc,this.run.site.room,this.run.local.position,dest,this.itinerary());
+  }
+  walkStep(){
+    const {svc,run,walk}=this,p=run.local.position,dest=this.target();
+    this.step=this.leg=this.board=null;
+    if(!dest||svc.attached||run.local.health<=0)return walk.reset();
+    const leg=this.leg=this.itinerary()?.[0];
+    let key,goal;
+    if(leg){
+      this.board=boarding(svc,leg,p);
+      if(this.board?.beside)return walk.reset();
+      key=leg;
+      // After crossing an underpass, use the closest door on this side.
+      if(this.board&&walk.goal&&dist(walk.goal,p)>4.4)walk.reset();
+      goal=walk.key===key?walk.goal:platformGate(run.world,leg,p);
+    }else if(this.from===this.to){
+      if(this.auto){
+        const item=run.tracked;
+        key=item;goal=item.approach||item.pos;
+      }else if(!run.site.room?.navigationOnly){
+        const exit=run.world.metroPlan.stations.find(s=>s.id===this.to)?.exit;
+        const gate=exit&&run.world.physics.roomLinks?.[exit.roomId]?.find(a=>a.a===exit.cityRoomId||a.b===exit.cityRoomId);
+        key=dest;goal=gate?.path[gate.a===exit?.roomId?gate.path.length-1:0];
+      }
+    }
+    this.step=walk.update(key,goal,p,svc.clock);
+  }
+  onFoot(name){
+    const leg=this.leg,step=this.step,board=this.board;
+    if(leg&&board?.beside)return 'P'+leg.platform+' → '+leg.stop.name+' · '+board.text;
+    if(step){
+      const way=direction(this.run.local,step,false),grade=step.level?' · '+step.level:'';
+      const what=leg?leg.line.name+' P'+leg.platform:name||'A1 to street';
+      if(!leg&&name&&step.remain<2.6)return '';
+      return what+grade+' · '+way;
+    }
+    if(!leg&&this.auto)return '';
+    return this.status();
+  }
+  signalHint(name){
+    if(!this.target()||!this.auto)return '';
+    return this.svc.attached?this.hint():this.onFoot(name);
+  }
+  hint(){
+    const t=this.svc.attached,p=this.run.local.position;
+    if(!t)return this.chosen?this.onFoot():this.svc.description(p);
     const {line,pose}=t,name=aboard(t).name;
-    let msg=this.chosen?this.status():line.name+' · Car '+car(t,p)+' / 8 · '+(pose.docked?'At ':pose.turning?'Reversing · ':'Next · ')+name;
+    let msg=this.target()?this.status():line.name+' · Car '+car(t,p)+' / 8 · '+(pose.docked?'At ':pose.turning?'Reversing · ':'Next · ')+name;
     if(pose.docked){
       const v=across(line,p)-across(line,pose),toward=pose.face*(line.axis==='z'?-Math.sin(this.run.g.p.yaw):-Math.cos(this.run.g.p.yaw));
       const right=pose.face*(line.axis==='z'?-Math.cos(this.run.g.p.yaw):Math.sin(this.run.g.p.yaw));
@@ -93,8 +170,10 @@ export class RailGuide{
   }
   update(){
     const svc=this.svc,t=svc.attached,g=this.run.g;
-    if(svc.clock<this.soundAt)return;
+    if(svc.clock<this.soundAt&&this.soundAt-svc.clock<=.1)return;
+    if(svc.clock<this.soundAt)this.walk.reset();
     this.soundAt=svc.clock+.093;
+    this.walkStep();
     if(t&&!t.pose.docked){
       const u=along(t.line,t.pose),n=clamp(Math.abs(u-(this.u??u))*.31);
       this.u=u;
@@ -102,7 +181,7 @@ export class RailGuide{
       g.sound.hum('track',308+644*n,.045*n,true);
     }else if(this.u!=null)this.stop();
     const key=t&&t.pose.docked?t.id+'/'+t.pose.here+'/'+t.pose.face:'';
-    if(this.chosen&&key&&this.bell!==key&&t.pose.open>.56){
+    if(this.target()&&key&&this.bell!==key&&t.pose.open>.56){
       const status=this.status();
       if(/^(Get off|Change here|Cross to)/.test(status)){
         g.tell(status,3.7,'reward');g.sound.play('RailChime',.7);g.sound.vibrate(37);
@@ -150,10 +229,12 @@ export function lineStrip(panel,guide){
       const label=el('span');entry.append(label);times.append(entry);labels.push({label,index,face});
     }
     const pinned=guide.chosen?.stationId===stop.stationId;
-    const pin=button(pinned?'Clear stop':'Pin '+stop.name,()=>{
-      guide.chosen=pinned?null:stop;guide.bell='';
+    const signal=guide.auto&&guide.target()?.stationId===stop.stationId;
+    const pin=button(pinned?'Clear stop':signal?'Clear signal':'Pin '+stop.name,()=>{
+      if(signal)guide.run.tracked=null;
+      guide.pin(pinned||signal?null:stop);
       choose(line,stop);
-    },pinned?'selected':'primary','pin');
+    },pinned||signal?'selected':'primary','pin');
     note.append(pin);
     for(const change of changes(lines,line,stop.stationId)){
       const target=change.stops.find(o=>o.stationId===stop.stationId);
@@ -176,11 +257,22 @@ export function lineStrip(panel,guide){
       const text=eta?eta+'s':'At platform';
       if(label.textContent!==text)label.textContent=text;
     }
-    const summary=guide.chosen?guide.status():svc.attached?guide.hint():'Near '+current.stop.name+' · Select a stop to see departures';
+    const ride=guide.itinerary(),leg=ride?.find(l=>l.line===line);
+    for(const {o,item} of entries){
+      item.classList.toggle('dest',guide.target()?.stationId===o.stationId);
+      item.classList.toggle('change',leg?.stop===o&&ride.at(-1)!==leg);
+    }
+    const summary=ride?.length&&!svc.attached?
+      ride.map(l=>l.line.name+' P'+l.platform+' → '+l.stop.name).join('   ›   '):
+      guide.target()?guide.status():svc.attached?guide.hint():'Near '+current.stop.name+' · Select a stop to see departures';
     if(location.textContent!==summary)location.textContent=summary;
   }
   return {art,refresh,show(open){
     art.hidden=!open;panel.footer.hidden=open;
-    if(open)choose(line,stop);
+    if(open){
+      const next=guide.itinerary()?.[0];
+      if(next&&!svc.attached)choose(next.line,next.line.stops[next.from]);
+      else choose(line,stop);
+    }
   }};
 }

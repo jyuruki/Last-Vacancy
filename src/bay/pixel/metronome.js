@@ -104,7 +104,10 @@ export class RhythmClock{
   offset(at){
     // Input time relative to the first unpublished simulation tick. This
     // preserves placement between frames on 30 Hz and high refresh panels.
-    return this.now()+(stamp(at)-performance.now())-(this.player.r.t+1)*tickDuration;
+    const lead=this.now()-(this.player.r.t+1)*tickDuration;
+    // Match due() when a wake-up causes a new transport origin.
+    if(lead>=36*tickDuration||lead< -31*tickDuration)return 0;
+    return lead+Math.min(0,stamp(at)-performance.now());
   }
   step(r){if(r.end)this.pause();}
   pause(){

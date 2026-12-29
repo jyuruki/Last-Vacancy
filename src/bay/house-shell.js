@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {group,box,cyl,rod,lit,glow,bake,paint} from './kit.js';
 import {windowPane,roof,bed,shelf,table,computer,rug,art,oak,pine,cream,bone,brass,wood} from './props.js';
+import {updateLightPools,localLamp} from './home-light.js';
+import {fixture} from './house-access.js';
 import {finishes} from './catalogue.js';
 import {clamp,within,dist} from './math.js';
 import {lampStyles,survey} from './survey.js';
@@ -88,7 +90,7 @@ function secondFloor(g,w,a,s){
   art(loft,-.121,1.734,2.361,2.17,1.439,-H,1);
   rug(loft,-3.69,.39,3.861,3.128,'#95727e');
   rug(loft,3.384,2.831,3.021,2.031,'#496766');
-  w.focus('study',3.29,4.38,.83,'House computer',()=>g.computer());
+  fixture(w,'study','House computer',()=>g.computer());
 }
 function houseLights(w,cover,h,chart){
   const specs=[[-3.99,-3.119],[-3.53,3.811],[3.737,2.493],[3.64,-3.5],[0,0],[11.011,.913]];
@@ -109,18 +111,20 @@ function houseLights(w,cover,h,chart){
       lights.push({x,y:base+2.44,z,tone,a});
     }
   }
-  // A single local light follows the nearest ceiling fixture in this room.
+  // One local light follows the nearest active fixture in this room.
   // Keep the shader count fixed as the house gains more rooms.
   const lamp=new T.PointLight(0xffda93,0,5.95,1.67);cover.add(lamp);
   w.update.push((dt,eye)=>{
     lamp.intensity=0;
+    updateLightPools(w.homeStuff,w.night,Math.abs(eye.x)<28&&Math.abs(eye.z+5)<27);
     if(!cover.visible||w.g?.opt?.power||Math.abs(eye.x)>15||eye.z>6||eye.z< -18)return;
-    const area=chart.near(eye.x,eye.z,eye.y>3.18?3.26:.04);
+    const area=chart.near(eye.x,eye.z,eye.y>3.18?3.26:.04)||null;
     let nearest=null,d=5.83;
     for(const o of lights){
       if(o.a!==area)continue;
       const l=dist(o,eye);if(l<d){nearest=o;d=l;}
     }
+    nearest=localLamp(w.homeStuff,area,eye,nearest,d);
     if(!nearest)return;
     lamp.position.copy(nearest);lamp.color.set(nearest.tone.color);
     lamp.intensity=nearest.tone.power*(w.night?8.284:4.721);

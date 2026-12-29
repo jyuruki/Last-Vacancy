@@ -1,6 +1,10 @@
 import * as T from 'three';
-import {group,box,rod,cyl,label,mesh,lit,glass,glow,bake,dispose,v3,makeLights,sky,daylight,paint} from './kit.js';
-import {dist,range,within,segmentBox,hitCircleBox,clamp,damp,offset,forward,bearing,wrap} from './math.js';
+import {walkingEye} from './body-view.js';
+import {doorNoise} from './door-audio.js';
+import {fitLevers} from './latch.js';
+import {leafAt,leafPoint,swingAngle,openSide,obstructed,hitPanel} from './hinge.js';
+import {group,box,cyl,label,lit,bake,dispose,makeLights,sky,daylight,paint} from './kit.js';
+import {dist,within,segmentBox,hitCircleBox,clamp,wrap} from './math.js';
 
 export const RADIUS=.305, EYE=1.59;
 const key=(x,z)=>x*65536+z;
@@ -39,7 +43,7 @@ export class Bins{
     }
     return out;
   }
-  sweep(){for(const [k,list] of this.map)if(list.some(b=>b.removed))list.splice(0,list.length,...list.filter(b=>!b.removed));}
+  sweep(){for(const list of this.map.values())if(list.some(b=>b.removed))list.splice(0,list.length,...list.filter(b=>!b.removed));}
 }
 
 export class Space{
@@ -66,7 +70,7 @@ export class Space{
   }
   focus(id,x,y,z,title,use,opts={}){
     const o={id,x,y,z,title,use,r:2.12,size:.43,...opts};
-    this.objects.set(id,o);this.hot.insert(o,o.r);
+    this.objects.set(id,o);this.hot.insert(o,o.search??o.r);
     return o;
   }
   remove(id){
@@ -128,21 +132,40 @@ export class Space{
   target(p,last){
     const eye={x:p.x,y:p.y+(p.eye??EYE),z:p.z},cp=Math.cos(p.pitch||0);
     const ax=Math.sin(p.yaw)*cp,az=-Math.cos(p.yaw)*cp,ay=Math.sin(p.pitch||0);
+    const g=this.g;
+    let origin=p===g?.p&&!g.third&&!g.activity&&!g.seated&&!g.rising?walkingEye(p):eye;
+    if(origin!==eye&&this.sight(eye,origin)<1)origin=eye;
     let nearest=null,best=Infinity;
     for(const o of this.hot.query(p.x,p.z,.02)){
       if(o.hidden?.()||o.removed||o.disabled)continue;
       const dx=o.x-eye.x,dy=o.y-eye.y,dz=o.z-eye.z;
       const d=Math.hypot(dx,dz);
-      if(d>o.r||Math.abs(dy)>2.24||o.front&&o.front(p)===false)continue;
+      if(d>(o.search??o.r)||Math.abs(dy)>2.24||o.front&&o.front(p)===false)continue;
+      if(o.trace){
+        const hit=o.trace(origin,ax,ay,az,last);
+        if(hit&&hit.at*.25-2<best&&this.sight(origin,hit,0,o.owner||o.id)>=.993){
+          nearest=hit.o;best=hit.at*.25-2;
+        }
+        continue;
+      }
+      if(o.panel){
+        const at=hitPanel(this,o,origin,ax,ay,az);
+        if(at!=null){
+          const score=at*.25-2;
+          if(score<best){nearest=o;best=score;}
+          continue;
+        }
+      }
+      if(d>o.r)continue;
       // A precise hit can select an exposed edge of a table even if its
       // centre is hidden by a plant. Use the first visible surface under
       // the reticle, then fall back to the generous near-focus cone.
       if(o.hitbox){
-        const far={x:eye.x+4*ax,y:eye.y+4*ay,z:eye.z+4*az};
-        const at=segmentBox(eye,far,o.hitbox,.017);
+        const far={x:origin.x+4*ax,y:origin.y+4*ay,z:origin.z+4*az};
+        const at=segmentBox(origin,far,o.hitbox,.017);
         if(at<1){
           const score=at-2;
-          if(score<best&&(o.through||this.sight(eye,far,0,o.owner||o.id)>=at-.009)){
+          if(score<best&&(o.through||this.sight(origin,far,0,o.owner||o.id)>=at-.009)){
             nearest=o;best=score;continue;
           }
         }
@@ -151,7 +174,7 @@ export class Space{
       const dot=(dx*ax+y*ay+dz*az)/(len||1);
       const margin=Math.asin(clamp(o.size/Math.max(.5,len),0,.78));
       const angle=Math.acos(clamp(dot,-1,1));
-      if(angle>.39+margin+(last===o?.08:0)&&!(d<.62&&dot>-.12))continue;
+      if(angle>(o.cone??.39)+margin+(last===o?.08:0)&&!(d<.62&&dot>-.12))continue;
       const score=angle-.37*margin+.12*d-(last===o?.09:0)+(o.bias||0);
       if(score>=best)continue;
       if(!o.through&&this.sight(eye,o,0,o.owner||o.id)<1-(o.occlusion??.29)/Math.max(.4,len))continue;
@@ -214,8 +237,8 @@ function createDoor(w,id,x,y,z,dir,opts){
         box(leaf,xx,yy,s*.072,width*.332,height*(i?.44:.28),.038,paint(base,1.14));
       }
       cyl(leaf,half-.17,1.03,s*.086,.073,.075,metal,12,1,Math.PI/2);
-      box(leaf,half-.25,1.03,s*.139,.225,.04,.045,metal);
     }
+    d.press=fitLevers(leaf,width,metal);
     if(opts.badge){
       box(leaf,0,1.63,.106,width*.76,.36,.04,'#201f2a');
       label(leaf,opts.badge,0,1.63,.131,width*.74,.236,opts.ink||'#ffe5ae');
@@ -227,67 +250,86 @@ function createDoor(w,id,x,y,z,dir,opts){
     const n=width/6;colliders.push(w.solid(x,y+height/2,z,n,height,n,{owner:id,dynamic:true}));
   }
   d.sync=()=>{
-    const a=d.sign*d.t*1.61;hinge.rotation.y=a;
+    const l=leafAt(d);hinge.rotation.y=swingAngle(d);
+    if(d.focus&&!d.portal)d.focus.panel=d.t>.092?{...l,width,height}:null;
     for(const [i,b] of colliders.entries()){
-      const l=width*(i+.5)/6,p=localToWorld(d,-half+Math.cos(a)*l,0,-Math.sin(a)*l);
+      const p=leafPoint(l,width*(i+.5)/6,0,0);
       b.x=p.x;b.z=p.z;
-      b.w=Math.abs(Math.cos(dir-a))*width/6+.074;b.d=Math.abs(Math.sin(dir-a))*width/6+.074;
-      b.disabled=d.portal&&d.t>.79;
+      b.w=Math.abs(l.c)*width/6+.074;b.d=Math.abs(l.s)*width/6+.074;
+      b.disabled=!!d.portal;
     }
   };
   if(d.portal){
     d.wall=w.solid(x,y+height/2,z,Math.abs(Math.cos(dir))*width+.1,height,Math.abs(Math.sin(dir))*width+.1,{owner:id,dynamic:true});
-    const back=box(parent,0,height/2,-.094,width,height,.07,paint(base,.72));d.back=back;
-    d.sill=box(parent,0,height/2,-.04,width-.008,height-.01,.025,lit('#0a0a13'));
+    d.back=d.leaf.clone();d.back.position.x=0;parent.add(d.back);
+    d.sill=box(parent,0,height/2,-.009,width+.003,height+.003,.005,lit('#0a0a13'));
     d.back.visible=d.sill.visible=false;w.portals.push(d);
   }
-  d.set=(open,sign=1,silent=false)=>{
+  d.set=(open,sign=1,silent=false,byHand=false)=>{
     if(d.open===open)return;
     if(open){
-      d.sign=d.portal?1:sign;
-      if(d.portal){d.preview=true;d.sill.visible=true;w.g.prepareDoor?.(d);}
+      if(!d.t)d.sign=d.portal?1:sign;
+      if(d.portal){
+        d.preview=true;
+        if(!w.g.net?.guest||w.g.world?.id===w.id&&dist(d,w.g.p)<5.2)w.g.prepareDoor?.(d);
+      }
     }
-    d.open=open;d.moving=true;d.autoTime=0;
-    if(!silent)w.g.sound.play('door');
+    // A manual press begins immediately. Give the fingers time to meet
+    // the lever before the leaf carries it away. An automatic opening,
+    // a reversal or a returning passage has already cleared the latch.
+    d.latchTime=byHand&&open&&d.t===0?(d.press?.094:.067):0;
+    d.arriving=0;d.open=open;d.moving=true;d.autoTime=0;d.stalled=false;d.budget=.136;d.correction=0;
+    if(!silent)doorNoise(w.g,d);
   };
   d.toggle=()=>{
     if(d.before&&d.before(d)===false)return;
     const a=inFrame(d,w.g.p);
     if(d.portal&&a.z<-.05)return;
-    w.g.doorAction?.(d,!d.open,a.z>=0?1:-1);
+    w.g.doorAction?.(d,!d.open,openSide(d,w.g.p));
   };
+  d.hide=()=>{d.wall.disabled=false;d.rendered=d.preview=false;d.back.visible=d.sill.visible=false;d.leaf.visible=true;};
   d.tick=dt=>{
-    const players=w.g.people?.(w.id)||[w.g.p];
-    if(d.auto&&d.open){
-      d.autoTime+=dt;
-      if(d.autoTime>d.auto&&players.every(p=>dist(p,d)>half+1))d.set(false,d.sign);
+    const remote=w.g.net?.guest&&w.id!=='housePreview'&&d.budget!=null;
+    const players=remote?null:w.g.people?.(w.id)||[w.g.p];
+    if(!remote&&d.auto&&d.open&&!d.moving){
+      const near=players.some(p=>dist(p,d)<half+1.22)||
+        d.portal&&d.dest&&w.g.people?.(d.portal)?.some(p=>dist(p,d.exit)<half+1.22);
+      d.autoTime=near?0:d.autoTime+dt;
+      if(d.autoTime>d.auto)d.set(false,d.sign,w.id!==w.g.world?.id||dist(d,w.g.p)>14);
     }
     if(d.moving){
-      const next=clamp(d.t+(d.open?1:-1)*dt*1.9);
-      const a=d.sign*next*1.61;
-      const blocked=players.some(p=>{
-        const loc=inFrame(d,p);
-        if(loc.y>height||loc.y+1.6<0)return false;
-        if(!d.open&&Math.abs(loc.z)<.57&&Math.abs(loc.x)<half+.26)return true;
-        const u=(loc.x+half)*Math.cos(a)-loc.z*Math.sin(a),v=(loc.x+half)*Math.sin(a)+loc.z*Math.cos(a);
-        return u>-.17&&u<width+.23&&Math.abs(v)<.265&&(!d.open||Math.sign(loc.z)!==d.sign);
-      });
-      if(blocked&&!d.open){d.set(true,d.sign);return;}
-      if(!blocked){d.t=next;d.sync();}
+      if(d.latchTime>0){
+        const press=Math.min(dt,d.latchTime);d.latchTime-=press;dt-=press;
+      }
+      let correction=0;
+      if(remote){
+        dt=Math.min(dt,d.budget);d.budget-=dt;
+        correction=d.correction*(1-Math.exp(-16*dt));d.correction-=correction;
+      }
+      const next=clamp(d.t+(d.open?1:-1)*dt*1.9+correction);
+      if(!remote){
+        d.stalled=obstructed(w,d,next,players);
+        if(d.stalled&&!d.open){d.set(true,d.sign);return;}
+      }
+      if(!d.stalled&&next!==d.t){d.t=next;d.sync();}
       if(d.t===(d.open?1:0)){
         d.moving=false;
-        if(!d.open&&d.portal){d.preview=false;d.back.visible=d.sill.visible=false;}
+        if(!d.open){
+          if(w.g.world?.id===w.id)doorNoise(w.g,d,'bolt',.72);
+          if(d.portal)d.hide();
+        }
       }
     }
     if(d.portal){
       const loc=inFrame(d,w.g.p);
-      d.wall.disabled=!!(d.t>.8&&d.ready&&loc.z>-.1);
-      d.back.visible=d.preview&&loc.z<-.04;
+      d.wall.disabled=!!(d.open&&d.t>.8&&d.ready&&loc.z>=-.001&&!w.g.activity?.noPortal&&!w.g.seated);
     }
   };
   d.sync();
-  d.focus=w.focus(id,x,y+height*.51,z,()=>d.open?(d.portal?'Close passage':'Close '+(d.name||'door')):d.name||'Open door',d.toggle,
-    {r:opts.reach||2.65,size:.77,owner:id,front:p=>!d.portal||inFrame(d,p).z>-.05,bias:opts.bias||0});
-  if(opts.startOpen){d.t=1;d.open=true;d.sync();}
+  const closing=d.portal?'Close passage':'Close '+(d.name||'door').replace(/^Open · /,'');
+  d.focus=w.focus(id,x,y+height*.51,z,()=>d.open?closing:d.name||'Open door',d.toggle,
+    {r:opts.reach||2.65,search:d.portal?undefined:3.234,size:.77,owner:id,latch:true,front:p=>!d.portal||inFrame(d,p).z>-.05,bias:opts.bias||0});
+  d.focus.sub=()=>d.stalled?'Clear the swing of the door':'';
+  if(opts.startOpen){d.t=1;d.autoTime=0;d.open=true;d.sync();}
   return d;
 }

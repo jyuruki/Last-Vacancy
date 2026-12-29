@@ -3,6 +3,7 @@ import {atrium as A} from './atrium-plan.js';
 import {el,button} from './interface.js';
 import {venueInfo} from './survival-data.js';
 import {deckList,surveyed,mapFit,zoomAt} from './field-survey.js';
+import {pinTarget,surveyedFind,trackSignal} from './dispatch.js';
 import {lineStrip} from './rail-guide.js';
 
 const paper='#0e202c',ink='#081820',light='#ffe19c',cream='#fff5db',mint='#80e0cc',rose='#ff806a',blue='#89c8ff',pink='#efbcff';
@@ -10,7 +11,7 @@ const symbol={
   power:['ϟ','Power',light],perk:['+','Perk',mint],quest:['◆','Dispatch',pink],transit:['⇄','Transit',blue],
   zipline:['↗','Rescue line',blue],device:['●','Device',blue],trap:['!','Trap',rose],case:['▤','Salvage',light],
   vault:['▤','Cache',light],anomaly:['◎','Aperture',pink],lab:['×','Prototype',pink],anchor:['◇','Anchor',pink],
-  curse:['?','Pact',pink],hunt:['!','Hunt',rose],enemy:['✦','Last enemy',rose],ally:['◆','Crew',blue],door:['▬','Gate','#ff9f72']
+  locker:['⌁','Test case',mint],curse:['?','Pact',pink],hunt:['!','Hunt',rose],enemy:['✦','Last enemy',rose],ally:['◆','Crew',blue],converted:['◇','Charmed',mint],door:['▬','Gate','#ff9f72']
 };
 const line=(c,color,thick)=>{
   c.lineWidth=thick;c.strokeStyle=color;c.lineCap='round';c.lineJoin='round';c.stroke();
@@ -190,14 +191,18 @@ function markers(run,deck){
   for(const a of [...site.things,...site.spots.filter(o=>o.type==='hunt')]){
     if(a.type==='door'||a.done||!symbol[a.type])continue;
     const room=n.rooms[a.roomId],p=a.stationPosition||a.pos;
-    if(!survey.onDeck(deck,room,p))continue;
-    const active=a.type==='perk'&&m.perks.has(a.perkId)||a.type==='power'&&m.power;
+    if(a.type==='case'||a.type==='hunt'){
+      if(!surveyedFind(run,a,deck))continue;
+    }else if(!survey.onDeck(deck,room,p))continue;
+    const active=a.type==='perk'&&m.perks.has(a.perkId)||a.type==='power'&&m.power||a.type==='curse'&&m.t.curse||a.type==='locker'&&m.t.borrowed?.includes(a.id);
     const tag=a.type==='perk'?({Jug:'+',Speed:'R',DoubleTap:'×2',Revive:'♥'}[a.perkId]):a.type==='device'?({Washdown:'≈',ServicePhone:'☎',ShopShutter:'≡'}[a.nativeItem]):'';
     const name=a.type==='hunt'?a.guardian?'Guardian':'Sentry':a.type==='power'?'Mains power':a.type==='perk'?a.label:site.prompt(a,m);
     list.push({type:a.type,pos:p,name:name+(active?' · Active':''),id:a.id,tag,active});
   }
   const enemy=run.lastEnemy;
-  if(enemy&&survey.onDeck(deck,n.roomAt(enemy.position),enemy.position))
+  for(const e of run.director?.enemies||[])if(e.alive&&e.convertedUntil>run.time&&survey.onDeck(deck,n.roomAt(e.position),e.position))
+    list.push({type:'converted',pos:e.position,id:'charm-'+(e.remoteKey??e.id),name:'Ally · '+Math.ceil(e.convertedUntil-run.time)+'s'});
+  if(enemy&&!(enemy.convertedUntil>run.time)&&survey.onDeck(deck,n.roomAt(enemy.position),enemy.position))
     list.push({type:'enemy',pos:enemy.position,id:'enemy',name:'Last enemy'});
   for(const a of run.g.net.people('survival')){
     if(survey.onDeck(deck,n.roomAt(a),a))list.push({type:'ally',pos:a,name:a.name+(a.down?' · Down':''),id:a.id});
@@ -222,6 +227,7 @@ function drawMarks(c,v,run,deck,selected,mini=false){
     }
     hits.push({x,y,px,py,mark});
     if(mark.id===selected)ring(c,x,y,15,cream,false,1.4);
+    if(run.tracked&&mark.id===run.tracked.id)ring(c,x,y,18,mint,false,2.3);
     if(mark.type==='door'){
       c.save();c.translate(x,y);
       if(mark.axis==='x')c.rotate(Math.PI/2);
@@ -269,7 +275,7 @@ function ctrl(text,fn,ic){
 }
 function legend(){
   const card=el('div','survey-key');
-  const content=['power','perk','quest','door','transit','trap','case','enemy','ally','hunt','zipline','device'];
+  const content=['power','perk','quest','door','transit','trap','case','enemy','ally','converted','hunt','zipline','device','locker','curse'];
   for(const k of content){
     const [mark,name,tone]=symbol[k];
     card.append(el('span','', '<i style="color:'+tone+'">'+mark+'</i>'+name));
@@ -277,7 +283,7 @@ function legend(){
   return card;
 }
 
-export function chartView(run){
+export function chartView(run,pin){
   const {g,world,local:m}=run,s=m.survey;
   if(!s.deck)s.observe(m.position,world.roomAt(m.position));
   if(!s.deck)return g.tell('Reach a landing to survey this area');
@@ -286,7 +292,7 @@ export function chartView(run){
   const canvas=el('canvas','chart-board'),key=legend(),detail=el('div','survey-detail');
   key.hidden=detail.hidden=true;
   p.body.append(canvas,key,detail);
-  canvas.setAttribute('aria-label','Surveyed ground. Drag to move, pinch to zoom, tap a symbol for its name.');
+  canvas.setAttribute('aria-label','Surveyed ground. Drag to move, pinch to zoom, tap a symbol to inspect or track a find.');
   const toggle=button('Key',()=>{key.hidden=!key.hidden;detail.hidden=true;toggle.classList.toggle('selected',!key.hidden);});
   p.header.insertBefore(toggle,p.closeButton);
   const guide=run.site.travel?.guide;
@@ -302,12 +308,26 @@ export function chartView(run){
       p.header.querySelector('h2').textContent=railOpen?'Metro':'Survey';
       rail.show(railOpen);
     };
-    if(m.metro.rider)switchView(true);
+    if(m.metro.rider&&!pin)switchView(true);
   }
   const ctx=canvas.getContext('2d',{alpha:false});
   const bg=el('canvas'),paperCtx=bg.getContext('2d',{alpha:false});
   const view={x:0,z:0,k:10},base=world.venue==='Nature'?6.8:world.venue==='TerminalZero'?5:12;
   let deck=s.deck,follow=true,hits=[],selected='',prev='',scale=5,next=0;
+  let picked;
+  const inspect=(text,id)=>{
+    detail.textContent=text;
+    picked=pinTarget(run,id,deck);
+    if(picked){
+      const pinned=run.tracked===picked;
+      detail.append(button(pinned?'Clear':'Track',()=>{
+        if(!picked||picked!==pinTarget(run,id,deck))return;
+        trackSignal(run,pinned?null:picked);
+        g.close();
+      },'primary','pin'));
+    }
+    detail.hidden=false;
+  };
   const badge=el('strong','chart-level');
   const focus=(place,mine=false)=>{
     deck=place;follow=mine;selected='';
@@ -329,6 +349,11 @@ export function chartView(run){
   const all=button('Fit',fit),me=button('Me',()=>focus(s.deck,true),'primary','pin');
   p.footer.append(lower,badge,higher,minus,plus,all,me);
   focus(deck,true);
+  if(pin&&s.onDeck(pin.deck,world.rooms[pin.place.roomId],pin.point)){
+    focus(pin.deck);
+    view.x=pin.point.x;view.z=pin.point.z;selected=pin.place.id;
+    inspect(pin.name+' · '+world.rooms[pin.place.roomId].name,selected);
+  }
   const pointers=new Map();
   const here=e=>{
     const b=canvas.getBoundingClientRect();
@@ -368,8 +393,7 @@ export function chartView(run){
     }
     selected=selected!==best?.id?best?.id||'':'';
     if(selected){
-      detail.textContent=best.name+'  ·  '+Math.round(dist(best.pos,m.position))+' m';
-      detail.hidden=false;
+      inspect(best.name+'  ·  '+Math.round(dist(best.pos,m.position))+' m',selected);
     }else detail.hidden=true;
     next=0;
   };
@@ -383,11 +407,14 @@ export function chartView(run){
     if(rail&&!rail.art.hidden)return rail.refresh();
     const now=performance.now();if(now<next)return;next=now+59;
     if(follow&&s.deck!==deck)focus(s.deck,true);
+    if(!detail.hidden&&picked&&picked!==pinTarget(run,selected,deck)){
+      detail.hidden=true;picked=null;selected='';
+    }
     const riding=m.metro?.rider||m.transit?.riding;
     if(follow&&!riding){view.x=m.position.x;view.z=m.position.z;}
     const order=deckList(s),d=order.indexOf(deck);
     lower.hidden=higher.hidden=order.length<2;lower.disabled=d===0;higher.disabled=d===order.length-1;
-    const room=world.rooms[deck.last.room];
+    const room=world.rooms[pin&&selected===pin.place.id?pin.place.roomId:deck.last.room];
     const position=deck.key==='reserve'?Math.round(deck.last.y)+' m':deck.name;
     const text=(riding&&follow?m.transit?.label||m.metro?.description(m.position)||'In transit':position+' · '+room.name);
     if(badge.textContent!==text)badge.textContent=text;

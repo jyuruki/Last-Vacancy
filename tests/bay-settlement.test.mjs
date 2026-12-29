@@ -5,6 +5,8 @@ import {fieldManifest,ticketKey,tripResult,verifiesTrip} from '../src/bay/settle
 import {reserveTrip,freshPlan,creditTrip,settleTrip} from '../src/bay/survival-data.js';
 import {Party} from '../src/bay/net.js';
 import {installMotel} from '../src/bay/motel.js';
+import {Site} from '../src/bay/trip-site.js';
+import {plans,recipes,craft,craftReason} from '../src/bay/economy.js';
 
 const visitor=()=>{
  const s=blank(),store={data:s,tail:Promise.resolve(),rev:4,durable:4,
@@ -37,11 +39,44 @@ test('old, malformed and unrelated settlement data cannot replace the current tr
  assert.equal(valid.guns,undefined);assert.equal(valid.stock,undefined);assert.equal(valid.cards,undefined);
  for(const bad of [{run:'wrong'}, {plan:{...t.plan,venue:'Ferry'}}, {spent:{ammo:{shell:400}}},
     {spent:{ammo:{pistol:-4}}},{spent:{ammo:{},unknown:2}},{cash:1.5},{xp:-3},{kills:Infinity},
-    {parts:{toString:7}},{mastery:{constructor:12}},{found:[1]},{trophies:'The Other'}]){
+    {parts:{toString:7}},{mastery:{constructor:12}},{found:[1]},{trophies:'The Other'},
+    {plans:['Ferry']},{plans:['Motel','Motel']},{cases:-1},{signals:.1},{revives:'1'}]){
    assert.equal(await g.net.redeem(key,{kind:'trip',t:{...valid,...bad}}),false);
  }
  assert.equal(s.cash,95);assert.deepEqual(s.receipts,{});
  assert.equal(s.lv.pending.cash,27);
+});
+test('amber salvage grants the finder and nearby living teammates their own plan once, including guest settlement',async()=>{
+ const {g,s,key,t}=visitor();
+ const a=[0,18.5,18.51,3].map((x,id)=>({id,position:{x,y:0,z:0},health:id===3?0:100,t:id===1?t:reserveTrip(blank(),t.plan)}));
+ const run={members:new Map(a.map(m=>[m.id,m])),message(){}};
+ const box=()=>Site.prototype.teamFind.call({run},a[0],14,{glass:2,tissue:1},'Salvage','case');
+ box();box();
+ assert.deepEqual(a.map(m=>m.t.plans),[['Motel'],['Motel'],[],[]]);
+ assert.deepEqual(a.map(m=>m.t.cases||0),[2,2,0,0]);
+ assert.equal(t.cash,55);assert.equal(t.parts.glass,4);
+ const record=tripResult(t);
+ await g.net.redeem(key,{kind:'trip',t:record});
+ await g.net.redeem(key,{kind:'trip',t:record});
+ assert.deepEqual(s.plans,['Motel']);assert.equal(s.cash,150);
+ assert.equal(s.reports[0].newPlan,'Sundown neon');
+ creditTrip(s,{...t,run:'later'});
+ assert.deepEqual(s.plans,['Motel']);assert.equal(s.reports[0].newPlan,undefined);
+});
+test('all seven plans open the right restoration and a full garage leaves cash and salvage untouched',()=>{
+ for(const [venue,kind,parts] of plans){
+   const s=blank(),t=reserveTrip(s,freshPlan(venue)),recipe=recipes.find(r=>r.venue===venue);
+   Object.assign(s.parts,parts);
+   assert.match(craftReason(s,recipe),/amber case/);
+   t.plans=[venue];creditTrip(s,t);
+   assert.equal(s.reports[0].newPlan,recipe.name);
+   s.home.storage.length=48;
+   const before=structuredClone(s);
+   assert.match(craft(s,recipe),/full/);assert.deepEqual(s,before);
+   s.home.storage.length=3;
+   assert.equal(craft(s,recipe),'');assert.equal(s.home.storage.at(-1).kind,kind);
+   assert.equal(s.cash,83);assert.ok(Object.values(s.parts).every(q=>q===0));
+ }
 });
 test('a receipt delivered twice and a recovered local checkpoint share one credit and supply debit',async()=>{
  const {g,s,key,store,t}=visitor();

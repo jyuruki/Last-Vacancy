@@ -11,7 +11,7 @@ function fixture() {
     onCollect:gift=>collected.push(gift.id),burst(){},beam(){}
   });
   const game={time:0,health:78,maxHealth:100,position:new Vector3(),velocity:new Vector3(),points:0,
-    director:{enemies:[],stun(e,s){e.stunned=s;},convert(e,s){e.convertedUntil=game.time+s;},rewind(e,s){e.rewound=s;}}
+    director:{enemies:[],stun(e,s){e.stunned=s;},convert(e,s,c){e.owner=c;e.convertedUntil=game.time+s;},rewind(e,s){e.rewound=s;}}
   };
   const kill=(type='normal',position=new Vector3())=>relics.creditedKill(game,{type,position});
   const tick=time=>{game.time=time;relics.update(game,game.position);};
@@ -78,11 +78,12 @@ test('periodic relics use their PC radii, nearest-target limits and pulse interv
   activate('ClockworkComet');tick(4);assert.deepEqual(members.map(e=>e.rewound||0),[2.6,2.6,2.6,2.6,0,0]);
   activate('WinterCrown');tick(4);assert.ok(members.every(e=>e.chillUntil===6.35));
   activate('EventHorizon');tick(4);assert.equal(members[0].frozenUntil,6.65);assert.equal(members[1].frozenUntil,0);
-  activate('PaperDragon');members[0].burnUntil=10;members[0].burnDamage=20;tick(4);
-  assert.equal(members[0].burnDamage,20);assert.equal(members[1].burnDamage,12);assert.equal(members[2].burnDamage,0);
+  game.id='crew2';activate('PaperDragon');members[0].burnUntil=10;members[0].burnDamage=20;tick(4);
+  assert.equal(members[1].burnContext.attacker,'crew2');assert.equal(members[0].burnDamage,20);assert.equal(members[1].burnDamage,12);assert.equal(members[2].burnDamage,0);
   activate('SignalBloom');tick(4);assert.equal(game.points,48);world.raycastDistance=()=>0;tick(9);assert.equal(game.points,48);
   game.director.enemies=[boss];world.raycastDistance=(_p,_d,max)=>max;tick(14);assert.equal(game.points,56);
   game.director.enemies=members;activate('MothLantern');tick(14);assert.equal(members[0].convertedUntil,21);
+  assert.deepEqual(members[0].owner,{attacker:'crew2',weaponId:'MothLantern'});
 });
 
 test('Jade pays for walking distance and skips transit, teleports and stationary ticks',()=>{

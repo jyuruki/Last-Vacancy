@@ -1,18 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {BufferGeometry,BufferAttribute,Group,Mesh,Scene,Vector3,Raycaster,PerspectiveCamera} from 'three';
+import {BufferGeometry,BufferAttribute,Group,Mesh,Vector3,Raycaster,PerspectiveCamera} from 'three';
 import {blank} from '../src/bay/save.js';
 import {WEAPON_BY_ID} from '../src/data.js';
 import {SURVIVOR} from '../src/player-native.js';
-import {freshPlan,reserveTrip} from '../src/bay/survival-data.js';
-import {combatCommand,combatTick,CombatFX,setupMember,moveSurvivor} from '../src/bay/trip-fight.js';
+import {fight} from './support/bay-combat.mjs';
+import {sampleAim,moveSurvivor} from '../src/bay/trip-fight.js';
 import {rigWeapon,reloadPose,splitRigidParts,operate} from '../src/bay/weapon-parts.js';
 import {PHASE,equipmentPhase,makeSupplies,fingers} from '../src/bay/weapon-hands.js';
 import {heldWeapon,publicHands} from '../src/bay/crew-weapons.js';
+import {FieldTravel} from '../src/bay/field-travel.js';
 import {FieldEffects,trace} from '../src/bay/field-effects.js';
-import {ProvingHall} from '../src/proving-hall.js';
-import {EnemyDirector} from '../src/enemies.js';
 import {dispose} from '../src/bay/kit.js';
 import {Trip} from '../src/bay/trip.js';
 import {Person} from '../src/bay/people.js';
@@ -29,22 +28,6 @@ function geometry(id){
   }
   g.setAttribute('position',read(p.attributes.POSITION,3));g.setIndex(read(p.indices,1));
   return g;
-}
-function fight(t,id='Pistol'){
-  const scene=new Scene(),world=new ProvingHall(scene,{venue:'Motel',seed:777});
-  const p=blank(),plan=freshPlan('Motel',false,'Clerk'),manifest=reserveTrip(p,plan,'test');
-  const d=new EnemyDirector(scene,world),m=setupMember('one',manifest,{x:0,y:0,z:0,yaw:0,pitch:0},d,1.3);
-  const signals=[];
-  const g={p:{x:0,y:0,z:0,yaw:0,pitch:0,phase:0,walk:0,eye:1.54},opt:{},net:{host:true},s:{stats:{distance:0}},sound:{play(){}}};
-  const r={g,world,director:d,local:m,myId:m.id,host:true,w:{dynamic:scene},time:1,steps:0,started:true,random:()=>.35,signal:e=>signals.push(e),message(){}};
-  r.fx=new CombatFX(r);d.time=m.time=r.time;
-  const spec=WEAPON_BY_ID[id],gun=manifest.guns[0];
-  Object.assign(gun,{id,capacity:spec.magazine,mag:spec.magazine,paid:0,free:60,tune:0});
-  const command=(key,options={})=>combatCommand(r,m,key,options);
-  const tick=now=>{r.time=m.time=d.time=now;combatTick(r,m);};
-  const enemy=(z=-3)=>d.spawn('normal',new Vector3(0,0,z),{wave:32,practice:true});
-  t.after(()=>{r.fx.dispose();d.dispose();world.dispose();});
-  return {m,r,g,d,gun,signals,command,tick,enemy};
 }
 const near=(a,b)=>assert.ok(Math.abs(a-b)<.00001,a+' vs '+b);
 
@@ -140,6 +123,24 @@ test('The Kinetic branch retains impact through armor and one extra body while r
   assert.equal(foes[2].lastContext.attacker,m.id);
 });
 
+test('optional aim does not grab or fire through a converted ally in front of a pursuer',t=>{
+  const {g,d,r,m,enemy}=fight(t);
+  const ally=enemy(-2),z=enemy(-4),shots=[];
+  d.raycast=()=>[{enemy:ally},{enemy:z}];
+  r.fire=auto=>shots.push(auto);
+  g.opt.autoFire=true;
+  d.convert(ally,4);const hp=ally.health;
+  ally.burnUntil=10;ally.burnDamage=25;ally.nextBurn=1;
+  d.paintStatus(ally);sampleAim(r);
+  assert.equal(ally.health,hp);assert.equal(ally.statusArt,'ally');
+  assert.equal(r.aimAlly,ally);assert.equal(r.nearAim,false);assert.deepEqual(shots,[]);
+  d.time=m.time=r.time=5.1;d.paintStatus(ally);sampleAim(r);
+  assert.equal(ally.statusArt,'fire');assert.equal(ally.health,hp);
+  assert.equal(r.aimAlly,null);assert.equal(r.nearAim,true);assert.deepEqual(shots,[true]);
+  m.inspect=8;d.time=m.time=r.time=5.2;sampleAim(r);
+  assert.equal(shots.length,1);
+});
+
 test('Matching shot counters from different crew members preserve elemental attribution',t=>{
   const {d,enemy}=fight(t);
   const e=enemy();e.health=e.maxHealth=1800;
@@ -159,10 +160,61 @@ test('A late observer sees live projectiles and field effects but owns no damage
   for(let i=0;i<4;i++)f.tick(1/60);
   send();remote.tick(1/30,f);
   const o=remote.remote.get(f.thrown[0].id);assert.equal(o.type,'frag');
-  assert.ok(o.node.position.z<-.4);
+  assert.ok(o.node.position.z<-.2&&o.node.position.z>-.4);
+  const middle=o.node.rotation.x;
+  send();remote.tick(.041,f);
+  assert.deepEqual(o.node.position,o.p);assert.notEqual(o.node.rotation.x,middle);
+  assert.equal(o.node.rotation.x,o.roll);
+  const stop=o.node.position.clone();
+  remote.tick(.099,f);assert.deepEqual(o.node.position,stop);
   remote.read();assert.equal(remote.remote.size,0);assert.equal(root.children.length,0);
   for(let i=0;i<154;i++)f.tick(1/60);
   assert.equal(f.shared.write(f),undefined);
+});
+
+test('a stationary frag ticks seven times, reports a single hit and leaves no looping effect',t=>{
+  const {r,g,m,enemy,signals}=fight(t),sounds=[];
+  g.sound.play=(...args)=>sounds.push(args);
+  const zombie=enemy(-2),before=zombie.health;
+  r.fx.grenade(m,new Vector3(1,.08,-2),new Vector3());
+  r.fx.thrown[0].rest=true;
+  for(let i=0;i<180;i++)r.fx.tick(1/60);
+  assert.ok(zombie.health<before);assert.equal(signals.filter(s=>s.kind==='hit').length,1);
+  assert.equal(signals.filter(s=>s.kind==='boom').length,1);
+  assert.equal(sounds.length,7);
+  for(const [id,volume,pitch,pan] of sounds){
+    assert.equal(id,'fuse');assert.ok(pan>0&&volume>0&&pitch>0);
+  }
+  assert.equal(r.fx.thrown.length,0);assert.equal(r.fx.active.length,0);
+});
+test('a late or paused guest hears no stale countdown and leaves blast authority alone',t=>{
+  const {r,g,m,enemy,signals}=fight(t),sounds=[];
+  g.sound.play=(...args)=>sounds.push(args);
+  const zombie=enemy(-2),before=zombie.health;
+  const remote=r.fx.shared,join=ttl=>remote.read([[],[[1,-1,.09,-2,3,ttl]]]);
+  join(.44);r.fx.tick(.02);assert.equal(sounds.length,0);
+  for(let i=0;i<24;i++){join(.306);r.fx.tick(.033);}
+  assert.equal(sounds.length,1);assert.ok(sounds[0][3]<0);
+  remote.read();r.fx.tick(.25);
+  assert.equal(m.t.spent.grenade||0,0);assert.equal(zombie.health,before);
+  assert.equal(signals.length,0);assert.equal(r.fx.active.length,0);
+});
+
+test('a crew member can signal a held frag, including during a rail request, without creating one',t=>{
+  const {r,m}=fight(t);
+  const travel=Object.assign(Object.create(FieldTravel.prototype),{
+    run:{members:new Map([[m.id,m]]),time:m.time,priming:{at:0}},rides:new Map(),released:new Map(),
+    rail:{intent:()=>({route:1}),anchor:()=>false}
+  });
+  const a={id:m.id},next={space:'survival'},held=travel.intent();
+  assert.deepEqual(held,{route:1,readyFrag:true});m.t.stock.grenade=2;
+  travel.anchor(a,next,held);
+  assert.deepEqual(publicHands(m),[0,-1,6]);
+  travel.run.priming=null;travel.anchor(a,next,travel.intent());
+  assert.equal(m.readyFrag,false);assert.equal(m.t.stock.grenade,2);
+  assert.equal(r.fx.thrown.length,0);
+  m.t.stock.grenade=0;travel.anchor(a,next,held);
+  assert.equal(m.readyFrag,false);
 });
 
 test('All 24 weapon traces can reuse a pooled effect, including a blade, a spark and a bullet',t=>{

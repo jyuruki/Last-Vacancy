@@ -93,13 +93,43 @@ export function shadow(p,x,z,w,d,y=.012){
 const bakedSolid=shared(new T.MeshLambertMaterial({vertexColors:true}));
 const bakedLight=shared(new T.MeshBasicMaterial({vertexColors:true}));
 const inverse=new T.Matrix4(),localMatrix=new T.Matrix4(),normal=new T.Matrix3(),pos=v3(),norm=v3();
+// Small moving details can stay in a merged cell. Keep the original
+// primitive as a local transform and upload only its changed vertices.
+const details=new WeakMap();
+export function adjustable(mesh,travel=.16){
+  const span={travel};
+  details.set(mesh,span);
+  function upload(a,offset,count){
+    if(!a.updateRanges.some(q=>q.start===offset*3))a.addUpdateRange(offset*3,count*3);
+    a.needsUpdate=true;
+  }
+  return ()=>{
+    const {basis,offset,geo}=span;
+    if(!geo)return;
+    mesh.updateMatrix();
+    localMatrix.multiplyMatrices(basis,mesh.matrix);
+    normal.getNormalMatrix(localMatrix);
+    const {position:v,normal:n}=mesh.geometry.attributes,{position:t,normal:b}=geo.attributes;
+    for(let i=0;i<v.count;i++){
+      pos.fromBufferAttribute(v,i).applyMatrix4(localMatrix).toArray(t.array,(i+offset)*3);
+      norm.fromBufferAttribute(n,i).applyNormalMatrix(normal).toArray(b.array,(i+offset)*3);
+    }
+    upload(t,offset,v.count);upload(b,offset,v.count);
+  };
+}
 function combine(group,list,material){
   let vc=0,ic=0;
   for(const m of list){const g=m.geometry;vc+=g.attributes.position.count;ic+=g.index?.count??g.attributes.position.count;}
   const positions=new Float32Array(vc*3),normals=new Float32Array(vc*3),colors=new Uint8Array(vc*3),uv=material.map?new Float32Array(vc*2):null;
   const indices=vc>65535?new Uint32Array(ic):new Uint16Array(ic);
-  let offset=0,k=0;
+  let offset=0,k=0,spans;
   for(const m of list){
+    const span=details.get(m);
+    if(span){
+      span.offset=offset;
+      span.basis=new T.Matrix4().multiplyMatrices(inverse,m.parent.matrixWorld);
+      (spans??=[]).push(span);
+    }
     localMatrix.multiplyMatrices(inverse,m.matrixWorld);normal.getNormalMatrix(localMatrix);
     const g=m.geometry,att=g.attributes,c=m.material.color;
     for(let i=0;i<att.position.count;i++){
@@ -120,6 +150,10 @@ function combine(group,list,material){
   geo.setAttribute('color',new T.BufferAttribute(colors,3,true));
   if(uv)geo.setAttribute('uv',new T.BufferAttribute(uv,2));
   geo.setIndex(new T.BufferAttribute(indices,1));geo.computeBoundingSphere();
+  if(spans){
+    geo.boundingSphere.radius+=Math.max(...spans.map(s=>s.travel));
+    for(const span of spans)span.geo=geo;
+  }
   const batch=new T.Mesh(geo,material);batch.receiveShadow=true;batch.castShadow=material===bakedSolid;
   batch.matrixAutoUpdate=false;group.add(batch);batch.userData.batched=true;
   if(material===shade)batch.renderOrder=1;
@@ -155,6 +189,7 @@ export function dispose(parent){
     for(const m of (Array.isArray(obj.material)?obj.material:[obj.material])){
       if(m&&!m.userData.shared){if(m.map&&!m.map.userData.shared)m.map.dispose();m.dispose();}
     }
+    if(obj.isInstancedMesh)obj.dispose();
     if(obj.shadow)obj.shadow.dispose();
   });
   parent.removeFromParent();parent.clear();

@@ -1,4 +1,7 @@
-import {within} from './math.js';
+import {standPoints,aboveSeat} from './seating.js';
+import {clamp,within,segmentBox} from './math.js';
+import {inGarden} from './garden.js';
+import {visibleFrom} from './house-access.js';
 
 // Use one eighth of a metre for both the editor's room fills and walking
 // tests. Index 0 is reserved for off-plan points, including bad coordinates.
@@ -113,7 +116,49 @@ export function survey(plan,styles=[]){
   }
   return {areas,at,near,spans,cells};
 }
-export function circulation(plan,items,people=[]){
+
+// Try the common approaches first. The remaining eighth-metre samples pick
+// up tight corners, narrow passes and gaps between furniture.
+const approaches=[];
+for(let u=-19;u<=19;u++)for(let v=-19;v<=19;v++){
+  const distance=Math.hypot(u,v);
+  if(distance>=3&&distance<=19)approaches.push({u,v,score:Math.abs(11-distance)+Math.min(Math.abs(u),Math.abs(v))*.25});
+}
+approaches.sort((a,b)=>a.score-b.score);
+
+function clear(eye,aim,box,obstacles){
+  const at=segmentBox(eye,aim,box,.017);
+  if(at>1)return false;
+  const l=Math.min(eye.x,aim.x),r=Math.max(eye.x,aim.x),t=Math.min(eye.z,aim.z),b=Math.max(eye.z,aim.z);
+  for(const v of obstacles){
+    if(v===box||v.x+v.w/2<l||v.x-v.w/2>r||v.z+v.d/2<t||v.z-v.d/2>b)continue;
+    if(segmentBox(eye,aim,v)<at-.006)return false;
+  }
+  return true;
+}
+
+function approach(box,cells,obstacles){
+  const i=ix(box.x),j=iz(box.z),level=box.floor>2?1:0;
+  const screen=box.type==='arcade',directional=screen||box.type==='wall';
+  const dx=Math.sin(box.rot),dz=Math.cos(box.rot);
+  const centre={x:box.x,z:box.z,y:box.y-box.h*.5+clamp(box.h*.7,.07,1.341)};
+  const high={...centre,y:box.y+box.h*.41};
+  const eye={x:0,z:0,y:box.floor+1.59};
+  for(const {u,v} of approaches){
+    const x=i+u,z=j+v;
+    if(x<1||x>=nx-1||z<1||z>=nz-1)continue;
+    const k=level*plane+x+nx*z;
+    if(cells[k]!==2)continue;
+    eye.x=x0+x*step;eye.z=z0+z*step;
+    const a=eye.x-box.x,b=eye.z-box.z;
+    if(a*a+b*b>2.302**2)continue;
+    if(directional&&a*dx+b*dz<(screen?.52:.195))continue;
+    if(clear(eye,centre,box,obstacles)||!directional&&clear(eye,high,box,obstacles))return k;
+  }
+  return 0;
+}
+
+export function circulation(plan,items,people=[],stops=null,targets=[]){
   const cells=base(plan),queue=new Int32Array(plane);
   // Include real thresholds and a strip of front walk outside the door.
   stamp(cells,{x:0,z:7.365,w:1.456,d:2.82},0,1);
@@ -125,12 +170,12 @@ export function circulation(plan,items,people=[]){
   stamp(cells,{x:10.91,z:1.11,w:2.678,d:5.867},0,0,.309);
   for(const b of items)raster(plan,cells,b,.31);
   const pos=p=>cell(p.x,p.z,level(p)),free=(v,n)=>cells[cell(v.x,v.z,n)]===1;
-  const find=(p,goal,r=.26)=>{
+  const find=(p,goal,r=.26,visible=null)=>{
     const n=level(p),i=ix(p.x),j=iz(p.z),span=Math.ceil(r*units);
     for(let x=-span;x<=span;x++)for(let z=-span;z<=span;z++){
       if((x*x+z*z)*step*step>r*r)continue;
       const k=n*plane+i+x+nx*(j+z);
-      if(cells[k]===goal)return k;
+      if(cells[k]===goal&&(!visible||visible(point(k))))return k;
     }
     return 0;
   };
@@ -149,8 +194,11 @@ export function circulation(plan,items,people=[]){
     if(cells[upstairs]!==1)return 'Keep the top landing clear';
     fill(cells,upstairs,2,queue);
   }
+  const obstacles=[...plan.walls,...plan.windows.map(v=>({...v,...rectAtDoor(v)})),...plan.fixtures,...items];
   for(const t of plan.access){
-    if(!find(t,2,t.radius||.278))return 'No clear route to '+t.name;
+    const k=find(t,2,t.radius||.278,t.key?p=>visibleFrom(p,t.key,obstacles):null);
+    if(!k)return 'No clear route to '+t.name;
+    if(stops&&t.key)stops.set(t.key,point(k));
   }
   // Every interior doorway has to be reachable without first walking through
   // a blocked frame or crossing outside the plan. Exterior exits stop inside.
@@ -161,14 +209,57 @@ export function circulation(plan,items,people=[]){
   for(const p of people){
     if(!plan.rooms.some(b=>within(p,b,.006))||p.y>6.6)continue;
     if(plan.upper&&within(p,plan.stairs.gap,.29))continue;
+    if(p.seat&&p.returnTo){
+      const from=aboveSeat(p),options=standPoints(p,p.returnTo,p.yaw);
+      if(!options.some(v=>cells[pos(v)]===2&&obstacles.every(b=>segmentBox(from,aboveSeat(v),b,.016)>.995))){
+        return 'Leave room to stand up beside the seat';
+      }
+    }
     if(p.seat||p.held?.startsWith('ride'))continue;
     if(!find(p,2,.356))return 'That would leave someone cut off';
+  }
+  for(const b of targets){
+    if(inGarden(plan,b))continue;
+    const k=approach(b,cells,obstacles);
+    if(!k)return b.type==='arcade'?'Leave space to play in front of the arcade':b.name+' · No clear approach';
+    if(stops)stops.set(b.id,point(k));
   }
   // A sealed pocket wide enough for a person is an unconnected room even
   // when everyone happens to be on the other side during purchase.
   for(let i=0;i<cells.length;i++)if(cells[i]===1){
     const count=fill(cells,i,3,queue);
     if(count>=55)return 'A room needs a clear doorway';
+  }
+  const garden=plan.garden;
+  if(!garden)return '';
+  // Check the lawn separately. A trip round the back cannot rescue a
+  // blocked room inside. Reuse the indoor buffers after that proof.
+  const {area,bench,exits}=garden;
+  cells.fill(0,0,plane);
+  stamp(cells,area,0,1,-.315);
+  for(const r of plan.rooms)if(r.y<3)stamp(cells,r,0,0,.416);
+  if(garden.lab&&!garden.dining)stamp(cells,{x:14,z:-9,w:3.4,d:6},0,0);
+  for(const b of plan.fixtures)if(b.y<3)raster(plan,cells,b,.309);
+  for(const b of items)if(inGarden(plan,b))raster(plan,cells,b,.31);
+  const entrance=cell(exits[0].x,exits[0].z,0);
+  if(!cells[entrance])return 'Keep the garden doorway clear';
+  fill(cells,entrance,2,queue);
+  for(const d of exits)if(!find(d,2,.265))return 'Leave a path between garden doors';
+  const aim={x:bench.x,y:.642,z:bench.z+.157};
+  const seeBench=v=>obstacles.every(b=>b.id===bench.id||segmentBox({x:v.x,z:v.z,y:v.y+1.59},aim,b,.014)>.989);
+  if(!find({x:bench.x,z:bench.z+1.395},2,.718,seeBench))return 'Leave space in front of the garden bench';
+  for(const b of targets)if(inGarden(plan,b)){
+    const k=approach(b,cells,obstacles);
+    if(!k)return b.name+' · No clear approach in the garden';
+    if(stops)stops.set(b.id,point(k));
+  }
+  for(const p of people){
+    if(!inGarden(plan,p)||p.held?.startsWith('ride'))continue;
+    if(p.seat){
+      if(!p.returnTo)continue;
+      const from=aboveSeat(p);
+      if(!standPoints(p,p.returnTo,p.yaw).some(v=>cells[pos(v)]===2&&obstacles.every(b=>segmentBox(from,aboveSeat(v),b,.016)>.995)))return 'Leave room to stand in the garden';
+    }else if(!find(p,2,.414))return 'That would leave someone cut off in the garden';
   }
   return '';
 }

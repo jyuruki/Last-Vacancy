@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blank,pack,unpack} from '../src/bay/save.js';
-import {designs,blueprint,learn,freePoints,ensureKnight,wearer,receiveGear,forge,exchange,makeLoadout,readLoadout,battleStats,equip,signature,choices,awardBell} from '../src/bay/bell-data.js';
+import {designs,blueprint,learn,replaceSkill,freePoints,ensureKnight,wearer,receiveGear,forge,exchange,makeLoadout,readLoadout,battleStats,equip,signature,choices,awardBell} from '../src/bay/bell-data.js';
 import {graph,expedition,accessible,routes,rituals,recordClear,gateOpen,roomById,bossRoom,layoutOK,trackEvent,eligible,publicCity} from '../src/bay/bell-routes.js';
 
 test('Graph identity, connected stairs, required seals and both way detours over 160 seeds per route',()=>{
@@ -61,4 +61,18 @@ test('Legendary choices require earned district keys and never auto-complete a v
  awardBell(p,{chest:{owner,side,id:'two'}});
  assert.equal(awardBell(p,body),false);
  assert.equal(choices(p.bell,owner,side).keys,1);assert.equal(p.bell.watch,false);assert.equal(p.cash,95);
+});
+
+test('one learned skill can fund a different discipline in a single saved loadout',()=>{
+ const s=blank(),h=ensureKnight(s.bell);
+ h.xp=106;learn(h,'flock');learn(h,'mercy');
+ assert.equal(freePoints(h),0);
+ for(const pair of [['flock','mercy'],['flock','flock'],['unknown','red'],['mercy','constructor'],['mercy',null]])
+  assert.equal(replaceSkill(h,...pair),false);
+ assert.deepEqual(h.skills,['flock','mercy']);
+ assert.ok(replaceSkill(h,'flock','red'));
+ assert.equal(freePoints(h),0);
+ assert.deepEqual(unpack(pack(s,3)).bell.skills,['red','mercy']);
+ const live=readLoadout(makeLoadout(h));
+ assert.ok(live.skills.includes('red')&&!live.skills.includes('flock'));
 });

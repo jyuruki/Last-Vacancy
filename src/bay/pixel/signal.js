@@ -10,7 +10,7 @@ export const signal={
   number:9,name:'Signal Range',id:'signal',colors:['#ff9662','#6ee8ea','#792f45'],
   control:'direct',options:[difficulty('Breakwater','Squall')],
   blurb:'Paint the red targets',
-  tips:['Touch a target, track with your thumb and lift to fire. Lead the far boats more. Tap Reload for six rounds.',
+  tips:['Drag Fire or track a target directly. Lift to shoot. Lead the far boats more. Reload gives six rounds.',
     'Spare the blue crew. A third friendly hit ends the round. Centre shots pay extra.'],
   keys:()=>[['main','Fire','aim'],['second','Reload','rotate']],
   dragAim:r=>r.aim,
@@ -80,7 +80,7 @@ function step(r,u){
     q.x=clamp(q.x+u.x*7.81,0,960);q.y=clamp(q.y+u.y*6.17,144,483);
     let fire=released(u,'main')&&!cancelled(u,'main');
     for(const [op,id,x,y] of u.points){
-      const drag=id===9&&held(u,'main')&&op===2;
+      const drag=id===9&&(held(u,'main')||fire)&&op===2;
       if(op===1&&r.trigger===null)r.trigger=id;
       if(drag||id===r.trigger){
         if(op===4){r.trigger=null;continue;}

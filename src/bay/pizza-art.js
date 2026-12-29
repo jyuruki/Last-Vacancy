@@ -1,8 +1,8 @@
 import * as T from 'three';
-import {group,box,soft,cyl,blob,ring,lit,rod,beam,face,mesh,bake,shadow,dispose,clearGroup,paint,label,v3} from './kit.js';
-import {TAU,clamp,wrap,rng,mix} from './math.js';
-import {cream,brass,bone,wood,oak,maple,wine,ink,pine} from './props.js';
-import {ingredients,food,shapeAt,emptyPie,samples,BOTH,menu} from './pizza-food.js';
+import {group,box,soft,cyl,blob,ring,rod,bake,dispose,paint} from './kit.js';
+import {TAU,clamp,rng} from './math.js';
+import {cream,wood} from './props.js';
+import {ingredients,food,shapeAt,samples} from './pizza-food.js';
 import {baseRadius} from './pizza-plan.js';
 
 export const red='#c83732',sauce='#c6341d',milk='#fff1bd',board='#e0a360',crust='#ebaa59',hot='#ac532c',dough='#fcd895',boxcard='#d3965d',boxpaper='#ffe8bb',teal='#286364',steel='#9eabae',rail='#49565e',lime='#6b913e';
@@ -32,7 +32,7 @@ export function morsel(parent,key,x=0,y=0,z=0,yaw=0,scale=1,cooked=false,cheap=f
     }
   }else if(key==='mush'){
     soft(p,0,.019,.032,.065,.039,.099,'#f4d9ac');
-    const top=blob(p,0,.021,-.024,.099,.034,.073,c,true);
+    blob(p,0,.021,-.024,.099,.034,.073,c,true);
     blob(p,0,.045,-.007,.079,.013,.046,cooked?'#925536':'#a17048',true);
     box(p,0,.056,.018,.041,.007,.08,'#efd2a8');
   }else if(key==='green'||key==='onion'){
@@ -61,7 +61,7 @@ export function morsel(parent,key,x=0,y=0,z=0,yaw=0,scale=1,cooked=false,cheap=f
   return p;
 }
 export function scattered(p,key,x,y,z,w,d,seed=33){
-  const rand=rng(seed+key),s=(w+d)/2;
+  const rand=rng(seed+key);
   if(key==='sauce'){
     circle(p,x,y,z,w*.493,sauce,.031,18);
     for(let j=0;j<9;j++)chip(p,x+(rand()-.5)*w*.573,y+.014,z+(rand()-.5)*w*.467,.02+rand()*.021,j%3===1?'#fa7051':'#961b18');
@@ -199,23 +199,6 @@ export function pieOnPan(p,pie,cooked=false,r=.426){
   const o=group(p);pan(o,r,cooked);
   const art=new PieArt(o,cooked,true);art.draw(pie);art.root.scale.setScalar(r*.904/baseRadius);
   return o;
-}
-export function sixSlices(p,pie,n=6){
-  const a=group(p);
-  const r=.372;
-  circle(a,0,0,0,r+.034,'#fff0d3',.036,28);
-  ring(a,0,.023,0,r+.027,.018,teal,H,0,0,28);
-  for(let j=0;j<n;j++){
-    const angle=TAU*j/6,part=group(a,Math.cos(angle)*.016,.063,-Math.sin(angle)*.016);
-    const t=TAU/12-.017,u=angle-t,v=angle+t;
-    const x=Math.cos(angle),z=-Math.sin(angle);
-    face(part,[[0,0,0],[Math.cos(u)*r,0,-Math.sin(u)*r],[x*r,0,z*r],[Math.cos(v)*r,0,-Math.sin(v)*r]],'#ffbd52');
-    for(const b of [u,v])rod(part,[Math.cos(b)*r,.012,-Math.sin(b)*r],[x*r,.012,z*r],.027,hot,6);
-    const toppings=ingredients.filter(i=>i.n>1&&pie.layers[i.n]);
-    const k=toppings[j%toppings.length]?.id||'basil';
-    morsel(part,k,x*.213,.011,z*.213,j*.936,.715,true,true);
-  }
-  return bake(a);
 }
 export function carton(p,closed=false){
   const root=group(p),base=group(root),lid=group(root,0,.106,-.457),flaps=[];

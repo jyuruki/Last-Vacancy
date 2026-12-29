@@ -4,8 +4,8 @@ import {place,residences} from './geography.js';
 export const recipeArea=place.pizza;
 const point=(x,z,y=0,yaw=0)=>({x,y,z,yaw});
 export const kitchen={
- sign:point(32.294,23.646,1.629),front:point(34.8,24),staff:point(29.372,31.659),
- till:point(32.644,31.732,1.303),pickup:point(36.317,31.732,1.281),
+ sign:point(32.294,23.646,1.629),front:point(34.8,24),staff:{...point(31.071,31.659),dir:0,width:1.552},
+ till:point(32.97,31.732,1.303),pickup:point(36.317,31.732,1.281),
  online:point(41.058,33.67,1.441,-Math.PI/2),switch:point(41.076,34.614,1.248,-Math.PI/2),
  load:point(28.947,38.797,1.013),ready:point(28.845,33.611,1.119),
  bins:point(31.139,33.537,.936),
@@ -17,12 +17,16 @@ export const kitchen={
    {...point(37.977,26.487,.829),side:'booth'}, {...point(41.058,25.739,.799),side:'patio'},
    {...point(41.058,28.246,.799),side:'patio'}
  ],
- line:[point(32.511,30.685),point(32.511,29.411),point(32.511,28.132)],
- waits:[point(36.356,30.684),point(37.999,30.621),point(35.357,28.717),point(36.937,28.814)],
- arrive:point(35.206,23.174),inside:point(34.806,25.614),exit:point(34.294,22.014),
+ line:[point(32.887,30.685),point(32.887,29.411),point(32.887,28.132)],
+ waits:[point(35.148,28.366),point(36.317,28.366),point(37.604,28.366),point(37.974,30.543)],
+ arrive:point(34.347,23.049),inside:point(34.341,25.604),exit:point(35.239,22.117),
  padRoof:4.26
 };
 export const baseRadius=.667;
+export const doughSlots=[-.596,0,.596];
+export function drawerSlot(x){
+  return Math.abs(x)<.298?1:x>0?2:0;
+}
 export const counterHeight=.993;
 export const firstBoard=orders=>[1,0,2].find(i=>!orders.some(o=>o.board===i))??-1;
 export const nextPad=pads=>pads.findIndex(p=>!p.order&&p.state==='rest');
@@ -41,7 +45,7 @@ export function patronSpot(home){
 }
 export const standAt=(k,i=0)=>{
  if(k==='prep'){
-   const v=kitchen.prep[i];return point(v.x,v.z-1.574,.064,Math.PI);
+   const v=kitchen.prep[i];return point(v.x,v.z-1.386,.064,Math.PI);
  }
  const v=kitchen.boxes[i];return point(v.x,v.z+1.286,.064);
 };
@@ -63,14 +67,34 @@ export const ticketText=o=>'#'+o.number+(o.kind==='online'?' · Pad '+(o.pad+1):
 export const beltTime=24,spacing=8.011;
 export function ovenPosition(o,clock){
  const t=clock-o.start;
- const z=kitchen.load.z-mix(0,4.988,clamp(t/beltTime));
+ // The last rollers slow down at the output so a tray can rise clear of
+ // the belt, align with its slot, then slide into the open rack.
+ const u=clamp(t/beltTime),brake=clamp((u-.65)/.35);
+ const z=kitchen.load.z-4.988*u+.731*brake*brake;
  // A two-place lift on the input end keeps the walking aisle clear.
  // The next tray stays high until the previous pan is a diameter away.
  const gap=Math.max(0,-t/spacing);
  const lift=Math.floor(gap)+clamp((gap%1)*2.34);
  return {x:kitchen.load.x,y:1.011+lift*.345,z,yaw:0};
 }
-export const rackSpot=i=>point(29.526-(i%2)*.892,33.514,1.649-(Math.floor(i/2)%3)*.301);
+// Four counter guests, three pads and two sharing pies may all finish
+// before anyone starts packing. Reserve their actual space, including boxes.
+export const outputRack={x:29.109,z:33.493,pitch:1.019,top:1.762,gap:.333,rows:5};
+const rackRow=i=>[1,0,2,3,4][Math.floor(i/2)];
+export const rackAddress=i=>'ABCDE'[rackRow(i)]+(i%2===0?'2':'1');
+export function rackSpot(i){
+ const {x,z,pitch,top,gap}=outputRack;
+ return point(x+(i%2?-.5:.5)*pitch,z,top-rackRow(i)*gap);
+}
+export const transferTime=1.02;
+export function outputPosition(o,clock){
+ const end=rackSpot(o.rack);
+ if(o.form!=='baked'||!o.fromOven||clock-o.since>=transferTime)return end;
+ const t=clamp((clock-o.since)/transferTime);
+ const ease=u=>u*u*(3-2*u);
+ const a=ease(clamp(t/.54)),b=ease(clamp((t-.545)/.455)),start=ovenPosition(o,o.start+beltTime);
+ return point(mix(start.x,end.x,a),mix(start.z,end.z,b),mix(start.y,end.y,a));
+}
 export const statusText=(o,clock)=>{
  if(o.stage!=='oven')return stageLabel(o);
  const t=clock-o.start;return t<0?'Load '+Math.ceil(-t)+'s':Math.max(1,Math.ceil(beltTime-t))+'s';

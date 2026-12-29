@@ -1,4 +1,6 @@
-import {el,icon,button,bodyText,line} from './interface.js';
+import {cabinetWarning} from './moving-home.js';
+import {houseOccupants} from './seating.js';
+import {el,icon,button,bodyText,line,action} from './interface.js';
 import {id,clone,dist,clamp,wrap,esc,money,within,offset} from './math.js';
 import {itemRect,shellPlan,wallValid,validateLayout} from './plan.js';
 import {design,revision,Draft,quote,settlePlan,transition,wallKinds,wallPrice,refitHome} from './construction.js';
@@ -6,6 +8,7 @@ import {ArchitectStage,snapEndpoints} from './architect-view.js';
 import {roomMenu,segmentMenu,additionsMenu,extensionMenu} from './builder-tools.js';
 import {fail,success} from './net.js';
 import {place} from './geography.js';
+import {gripWall,dragWall} from './wall-grip.js';
 
 function editingHome(a){
   return a.space==='town'&&(Math.abs(a.x)<16&&a.z>-19&&a.z<8||within(a,place.hearth,3));
@@ -25,7 +28,7 @@ export function installArchitect(g){
     if(!editingHome(a)||!net.host||a.id===g.s.id)return fail('Use the house computer or Hearth & Hem');
     const base=g.s.home;
     if(revision(base)!==msg.rev)return fail('A newer design was built');
-    const q=quote(base,msg.plan,g.people('town'),true);
+    const q=quote(base,msg.plan,houseOccupants(g),true);
     if(q.error||!q.pay.length)return fail(q.error||'No changes');
     net.suggest(a,q.pay[0].name+(q.pay.length>1?' + '+(q.pay.length-1):''),q.h,q.cost,'architecture');
     return success();
@@ -59,7 +62,7 @@ const tips={
 };
 export class Builder{
   constructor(g,offer,key){
-    this.id='architect';this.g=g;this.offer=offer;this.key=key;this.visitor=g.net.guest;
+    this.id='architect';this.g=g;this.directAim=true;this.offer=offer;this.key=key;this.visitor=g.net.guest;
     this.lockMove=this.noRescue=this.blockUse=this.blockFocus=this.noOrbit=this.noPortal=true;
     this.draft=new Draft(g.homeData());
     this.walk=false;this.level=g.p.y>3.08?1:0;this.light=0;
@@ -90,8 +93,8 @@ export class Builder{
     return a?itemRect(a):null;
   }
   totals(){
-    if(this.itemOffer)return {pay:[{name:'Move '+this.offer.name,cost:0}],cost:0,error:validateLayout(this.offer.plan,this.g.people('town'))};
-    return quote(this.draft.base,this.draft.data,this.g.people('town'),this.visitor||!!this.offer);
+    if(this.itemOffer)return {pay:[{name:'Move '+this.offer.name,cost:0}],cost:0,error:cabinetWarning(this.g,this.offer.plan)||validateLayout(this.offer.plan,houseOccupants(this.g),this.g.s.home)};
+    return quote(this.draft.base,this.draft.data,houseOccupants(this.g),this.visitor||!!this.offer);
   }
   load(){
     if(!this.stage)return;
@@ -102,7 +105,7 @@ export class Builder{
     this.controls(true);this.g.refresh=0;
   }
   testHome(h,info){
-    const q=quote(this.draft.base,design(h),this.g.people('town'),this.visitor);
+    const q=quote(this.draft.base,design(h),houseOccupants(this.g),this.visitor);
     this.stage.load(h);this.stage.dirty=true;
     info.replaceChildren(q.error?line(q.error,'',null,'Check','bad'):line('Plan total','',null,money(q.cost)));
     return q.error;
@@ -111,11 +114,13 @@ export class Builder{
     const t=performance.now();
     if(!force&&t<(this.nextUi||0))return;this.nextUi=t+95;
     const w=this.stage.w,area=this.walk?w.rooms.near(this.stage.walker.x,this.stage.walker.z,this.level?3.26:.04):null;
-    const q=this.q,a=this.pending,now=this.current(),upper=now.additions.includes('upper');
+    const q=this.q,a=this.pending,now=this.before?this.draft.base:this.itemOffer?this.offer.plan:this.draft.data;
+    const upper=now.additions.includes('upper');
     const small=innerWidth<680;
     const count=w.rooms.areas.filter(v=>v.level===this.level).length;
     const readOnly=this.offer||this.before;
-    const hint=this.before?'Original house':this.issue||q.error||(a?'Drag the ends or body':this.offer?'Proposed by '+this.offer.by:this.walk?area?.name||'Walk through the design':tips[this.selected]);
+    const guide=this.walk&&a?a.len.toFixed(2)+' m · '+(this.grip?'Aim or walk · Release to set':'Hold Move and drag'):'Drag the ends or body';
+    const hint=this.before?'Original house':this.issue||q.error||(a?guide:this.offer?'Proposed by '+this.offer.by:this.walk?area?.name||'Walk through the design':tips[this.selected]);
     const plan=keyBtn('review',(this.visitor?'Send':'Review')+' '+money(a?this.pendingPrice:q.cost),'check','review');
     const head='<div class="arch-head"><div class="arch-caps">'+
       btnIcon('close','Exit architect','close')+
@@ -141,7 +146,9 @@ export class Builder{
   hud(){
     const w=this.walk,s=this.stage,focus=w&&s.focus;
     const hint=focus?typeof focus.title==='function'?focus.title():focus.title:'';
-    return {mode:w?'architect-walk':'architect',top:[],items:[],reticle:w,balance:false,title:hint||'',icon:'use'};
+    const moving=w&&this.pending&&!this.before&&!this.offer;
+    return {mode:w?'architect-walk':'architect',top:[],items:moving?[action('main','Move','aim','major',true)]:[],
+      reticle:w,balance:false,title:moving?'':hint||'',icon:'use'};
   }
   look(u){
     if(this.walk){
@@ -150,7 +157,9 @@ export class Builder{
     return true;
   }
   tick(dt,u){
-    this.stage.step(dt,u);this.controls();
+    this.stage.step(dt,u);
+    if(this.grip)this.moveGrip();
+    this.controls();
     if(!this.g.panel&&this.g.elapsed-this.since>1.21){
       this.q=this.totals();this.since=this.g.elapsed;
     }
@@ -158,12 +167,40 @@ export class Builder{
   drawScene(dt){this.stage.draw(dt);}
   keyMap(code){return {KeyZ:'arch-undo',KeyY:'arch-redo',Delete:'arch-erase',Backspace:'arch-erase',Enter:'arch-apply',KeyR:'arch-turn',KeyC:'arch-walk'}[code];}
   scroll(delta){if(!this.walk)this.stage.zoom(delta<0?1.197:.837);}
+  moveGrip(){
+    const next=dragWall(this.grip,this.stage.walker,p=>this.snapped(p));
+    if(next.x!==this.pending.x||next.z!==this.pending.z)this.pick(next);
+  }
+  stopGrip(cancel){
+    const hold=this.grip;
+    if(!hold)return;
+    if(!cancel){
+      const input=this.g.input;
+      if(input.turnX||input.turnY)this.look(input.takeLook());
+      this.moveGrip();
+    }
+    this.grip=null;
+    this.pick(cancel?hold.original:this.pending);
+    this.checkPick(!cancel);
+    this.g.refresh=0;
+  }
+  inputReset(){this.stopGrip(true);}
   act(key,phase){
+    if(key==='main'&&this.walk&&this.pending&&!this.before&&!this.offer){
+      if(phase==='down'){
+        this.grip=gripWall(this.pending,this.stage.walker);this.controls(true);
+      }else this.stopGrip(phase==='cancel');
+      return true;
+    }
     if(phase!=='down')return true;
+    if(this.grip){
+      if(key==='menu'||key==='pause')this.stopGrip(true);
+      else return true;
+    }
     const v=this.stage;
     const k=key.startsWith('arch-')?key.slice(5):key;
     if(k==='menu'||k==='close'||k==='pause'){this.exit();return true;}
-    if(k==='use'&&this.walk){v.focus?.use();return true;}
+    if(k==='use'&&this.walk){if(!this.pending)v.focus?.use();return true;}
     if(k==='walk'||k==='view'||k==='map'){this.changeView();return true;}
     if(k==='in'||k==='out'){v.zoom(k==='in'?1.33:.752);return true;}
     if(k==='fit'){v.fit();return true;}
@@ -266,14 +303,14 @@ export class Builder{
     const old=this.draft.base.walls.find(b=>b.id===a.id),existing=this.draft.data.walls.find(b=>b.id===a.id);
     const fee=o=>o?Math.max(0,wallPrice(o)-(old?wallPrice(old):0)):0;
     this.pendingPrice=this.q.cost+fee(a)-fee(existing);
-    this.issue=wallValid(h,a,shellPlan(h),this.g.people('town'));
+    this.issue=wallValid(h,a,shellPlan(h),houseOccupants(this.g));
     this.stage.updateGhost();this.controls(true);
   }
   applySegment(){
     const a=this.pending;if(!a)return false;
     this.pick(a);if(this.issue){this.g.sound.play('thud',.64,.6);return false;}
     const h=this.draft.home;this.nextWall(h,a);
-    const problem=quote(this.draft.base,design(h),this.g.people('town'),this.visitor).error;
+    const problem=quote(this.draft.base,design(h),houseOccupants(this.g),this.visitor).error;
     if(problem){this.issue=problem;this.stage.updateGhost();this.controls(true);return false;}
     this.cancelPick();this.applyEdit(h=>this.nextWall(h,a));return true;
   }
@@ -358,14 +395,16 @@ export class Builder{
         else this.areaId=0;
       }
     }
-    if(this.pending){
-      if(!this.issue){
-        const h=this.draft.home;this.nextWall(h,this.pending);
-        this.issue=quote(this.draft.base,design(h),this.g.people('town'),this.visitor).error;
-      }
-      this.g.sound.play(this.issue?'thud':'button',.424,1.14);
-    }
+    if(this.pending)this.checkPick(true);
     v.dirty=true;this.controls(true);return true;
+  }
+  checkPick(audible){
+    if(!this.issue){
+      const h=this.draft.home;this.nextWall(h,this.pending);
+      this.issue=quote(this.draft.base,design(h),houseOccupants(this.g),this.visitor).error;
+      if(this.issue){this.stage.updateGhost();this.controls(true);}
+    }
+    if(audible)this.g.sound.play(this.issue?'thud':'button',.424,1.14);
   }
   exit(){
     if(this.offer||!this.draft.changed&&!this.pending)return this.g.endActivity();
@@ -389,9 +428,12 @@ export class Builder{
     const q=this.q=this.totals();
     if(!q.pay.length&&!q.error)return g.tell('Start with a wall, a finish or a room');
     const p=g.open(this.visitor?'Suggest this plan?':'Review the work',{label:this.visitor?'Owner pays':money(g.s.cash)});
+    const canBuild=()=>this.visitor||!g.store.blocked&&!g.store.replacing&&g.store.checkCurrent();
+    const current=canBuild(),outdated='Open Backup to load the latest save';
     if(this.offer)p.body.append(bodyText('Proposed by '+this.offer.by));
     for(const o of q.pay)p.body.append(line(o.name,'',null,money(o.cost)));
     if(q.error)p.body.append(line('Check the plan',q.error,null,'Blocked','bad'));
+    else if(!current)p.body.append(line('Household changed',outdated,null,'Paused','bad'));
     else if(!this.visitor&&g.s.cash<q.cost)p.body.append(line('Not enough cash','This draft stays open',null,money(q.cost-g.s.cash)+' short','bad'));
     if(!q.error)p.body.append(line('Total',this.visitor?'The homeowner reviews and pays':'Applied to the house immediately',null,money(q.cost),'selected'));
     const confirm=()=>{
@@ -403,15 +445,16 @@ export class Builder{
         });
         return;
       }
+      if(!canBuild())return this.notice(outdated);
       if(net.guest||this.offer&&!net.decisions.includes(this.offer))return this.notice('That plan is no longer available');
       if(revision(g.s.home)!==this.draft.start||this.offer&&this.offer.rev!==JSON.stringify(g.s.home))return this.notice('The house changed. Reopen the architect.');
       const check=this.totals();
       if(check.error||q.cost!==check.cost)return this.notice(check.error||'Check the new price');
       if(this.itemOffer){
-        const why=transition(g.s.home,this.offer.plan,g.people('town'));if(why)return this.notice(why);
+        const why=transition(g.s.home,this.offer.plan,houseOccupants(g));if(why)return this.notice(why);
         g.s.home.items=clone(this.offer.plan.items);
       }else{
-        const receipt=settlePlan(g.s,this.draft.start,this.draft.data,g.people('town'),!!this.offer);
+        const receipt=settlePlan(g.s,this.draft.start,this.draft.data,houseOccupants(g),!!this.offer);
         if(receipt.error)return this.notice(receipt.error);
       }
       this.reply(true);g.close();g.endActivity();
@@ -421,7 +464,7 @@ export class Builder{
     if(this.offer)p.footer.append(button('Dismiss',()=>{g.close();this.dismiss();},'danger'));
     if(!q.error){
       const primary=button(this.visitor?'Send plan':q.cost?'Build '+money(q.cost):'Apply',confirm,'primary','check');
-      primary.disabled=!this.visitor&&g.s.cash<q.cost;p.footer.append(primary);
+      primary.disabled=!current||!this.visitor&&g.s.cash<q.cost;p.footer.append(primary);
     }
   }
   finish(){

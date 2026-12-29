@@ -1,8 +1,10 @@
 import * as T from 'three';
-import {clamp,damp,dist,mix,offset,wrap,esc} from './math.js';
+import {clamp,damp,dist,mix,offset,wrap} from './math.js';
 import {line,action,icon} from './interface.js';
 import {models,seatPos,parked,stopInput} from './driving.js';
 import {ridePose} from './car-art.js';
+import {mirrorSlot,placeMirror} from './rear-view.js';
+import {seatPoint,shellPoint,ramp} from './car-fit.js';
 
 export class Ride{
   constructor(fleet,c,index){
@@ -82,7 +84,7 @@ export class Ride{
     if(this.step)return true;
     if(k==='use'){
       if(this.driver&&this.race.racer(c))this.race.show(this);
-      else g.net.request('wheelOff',{},result=>{this.outside=result;g.sound.play('door',.742,1.03);});
+      else g.net.request('wheelOff',{},result=>{this.outside=result;if(result.cross)g.tell('Using the clear door',1.26);g.sound.play('door',.742,1.03);});
     }
     if(this.driver){
       if(k==='extra'){
@@ -105,15 +107,17 @@ export class Ride{
     p.body.append(line('Recover vehicle',this.race.racer(this.c)?'Last valid gate · +2 s':'Find a clear stretch of road',()=>this.recover()));
     if(this.driver)p.body.append(line('Coastal races','Results, rematch or withdrawal',()=>this.race.show(this)));
   }
-  pose(){return ridePose(this.c,this.index,this.step,this.first||this.closeView,this.orbit);}
+  pose(){return ridePose(this.c,this.index,this.step,!this.step&&(this.first||this.closeView),this.orbit);}
   camera(dt){
     const g=this.g,c=this.c,m=this.model,finch=c.type==='finch',ratio=clamp(Math.abs(c.v)*3.6/m.top);
     this.follow=wrap(this.follow+wrap(c.yaw-this.follow)*(1-Math.exp(-dt*10.761)));
-    const yaw=wrap(this.follow+this.orbit);
+    const step=this.step,board=step?1-ramp(.396,1,step.t):0;
+    const side=step?.side||0;
+    const yaw=wrap(this.follow+this.orbit-side*board*.987);
     const tilt=c.pitch+c.delta*.00371,roll=c.roll+c.lean;
-    const pivot=offset(c,c.yaw,0,-.289,finch?1.46:1.319);
+    const pivot=offset(c,c.yaw,side*board*(m.width*.5+.289),-.289,(finch?1.46:1.319)-board*.293);
     const garage=clamp((13.43-c.z)*.89)*clamp((5.3-Math.abs(c.x-10.9))*.851)*clamp((c.z+7.74)*.7);
-    const length=finch?4.524:6.256-1.442*garage;
+    const length=mix(finch?4.524:6.256-1.442*garage,finch?2.876:3.362,board);
     const angle=clamp(.361-.177*garage-this.pitch-c.pitch*.839,.064,1.136);
     const ideal=offset(pivot,yaw,0,-Math.cos(angle)*length,Math.sin(angle)*length);
     const along=g.world.sight(pivot,ideal,.134,c.id);
@@ -122,17 +126,23 @@ export class Ride{
     else this.camDistance=damp(this.camDistance,target,8.546,dt);
     this.closeView=!this.step&&this.camDistance<(this.closeView?m.length*.765:m.length*.51);
     if((this.first||this.closeView)&&!this.step){
-      const head=seatPos(c,this.index);
-      const pos=offset(head,c.yaw,-Math.sin(roll)*1.223,.014-Math.sin(tilt)*1.198,Math.cos(roll)*1.203-.006);
+      const head=seatPoint(m,this.index);
+      head.y+=1.197;head.z-=.014;
+      const pos=shellPoint(c,head);
       return {pos,yaw:wrap(c.yaw+this.orbit),pitch:clamp(this.pitch-(finch?.261:.228)+tilt,-1,1),roll:roll*(finch?.42:.69),fov:78+2.35*ratio,smooth:216};
     }
     const position=offset(pivot,yaw,0,-Math.cos(angle)*this.camDistance,Math.sin(angle)*this.camDistance);
-    return {pos:position,yaw,pitch:clamp(.101-angle,-1.11,.26),roll:roll*.16*g.opt.shake,fov:64.3+ratio*5.8,smooth:this.step?11:41};
+    return {pos:position,yaw,pitch:clamp(.101-angle-board*.12,-1.11,.26),roll:roll*.16*g.opt.shake,fov:64.3+ratio*5.8,smooth:step?18:41};
   }
   render(dt){
     const g=this.g,c=this.c;
     const mirror=this.first&&!g.opt.power&&g.opt.render!=='low'&&c.type!=='finch'&&!this.step&&Math.abs(this.orbit)<.73&&Math.abs(this.pitch)<.386;
-    if(!mirror){if(this.mirror)this.mirror.visible=false;return;}
+    const {plan,placed}=g.ui.surface;
+    if(mirror&&(this.lastPlan!==plan||this.lastTimed!==this.timed)){
+      this.lastPlan=plan;this.lastTimed=this.timed;
+      this.slot=mirrorSlot(plan,placed,this.timed);
+    }
+    if(!mirror||!this.slot){if(this.mirror)this.mirror.visible=false;return;}
     if(!this.mirror){
       this.target=new T.WebGLRenderTarget(192,56);
       this.target.texture.repeat.x=-1;this.target.texture.offset.x=1;
@@ -151,17 +161,15 @@ export class Ride{
       screen.visible=false;r.shadowMap.needsUpdate=false;
       r.setRenderTarget(this.target);r.clear();r.render(g.world.scene,rear);r.setRenderTarget(old);r.shadowMap.needsUpdate=shadow;
     }
-    screen.visible=true;screen.quaternion.copy(cam.quaternion);
-    const half=Math.tan(cam.fov*Math.PI/360)*.51;
-    screen.scale.set(half*.722,half*.21,1);
-    screen.position.set(this.race.racer(c)?-.646*half:0,half*.807,-.51).applyQuaternion(cam.quaternion).add(cam.position);
+    screen.visible=true;
+    placeMirror(screen,cam,this.slot,plan.width,plan.height);
   }
   hud(){
     const g=this.g,c=this.c,m=this.model,racing=this.race.racer(c),lobby=racing&&this.race.run?.state==='grid';
     const speed=Math.round(Math.abs(c.v)*3.6),gear=this.reverse||c.gear<0?'R':c.type==='finch'?'D':c.gear;
     const stopped=parked(c),step=this.step,open=this.fleet.world?.garage.open;
     const info='<div class="pill drive-speed">'+icon('steer')+'<b>'+speed+'</b> km/h <strong>'+gear+'</strong></div>';
-    const seat=step?step.out?'Stepping out':'Getting in':this.driver?'':'Passenger';
+    const seat=step?step.t>1?'Changing sides':step.out?'Stepping out':'Getting in':this.driver?'':'Passenger';
     const items=[];
     if(this.driver&&!step){
       items.push(action('main',this.reverse?'Reverse':'Gas',this.reverse?'down':'up','major',true),action('second','Brake','brake'),action('alt','Slide','slide'));
@@ -170,9 +178,10 @@ export class Ride{
       else if(stopped)items.push(action('toggle','Race','flag'));
       if(!g.net.guest&&dist(c,{x:10.9,z:6})<7.23)items.push(action('book',open?'Shut':'Door','home'));
     }else if(!step&&!c.driver)items.push(action('drop','Recover','rotate'));
-    const guide=this.driver&&!step&&g.elapsed-this.started<6.983?'Left thumb steers · Pull back to brake':'';
+    const guide=this.driver&&!step&&g.elapsed-this.started<6.983?'Stick steers · Pull back to brake':'';
+    const race=this.race.hud(c);this.timed=!!race.center;
     return {mode:'ride',info,balance:false,items,reticle:false,icon:this.driver&&racing?'flag':'use',title:step?'':this.driver&&racing?lobby?'Grid':'Race':stopped?'Step out':'',
-      hint:seat||guide||'',...this.race.hud(c)};
+      hint:seat||guide||'',...race};
   }
   finish(){
     const g=this.g;

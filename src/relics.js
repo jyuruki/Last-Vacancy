@@ -144,7 +144,7 @@ export class SurvivalRelics {
     const first=nearby[0];
     const at=enemy=>enemy.position.clone().add(new Vector3(0,.9,0));
     switch (id) {
-      case 'MothLantern': director.convert(first,7); break;
+      case 'MothLantern': director.convert(first,7,{attacker:game.id,weaponId:'MothLantern'}); break;
       case 'ClockworkComet': for (const enemy of nearby.slice(0,4)) director.rewind(enemy,2.6); break;
       case 'StormReliquary': {
         let previous=here;
@@ -165,7 +165,7 @@ export class SurvivalRelics {
       case 'PaperDragon':
         for (const enemy of nearby.slice(0,2)) {
           if (enemy.burnUntil<=now || enemy.burnDamage<=12) {
-            enemy.burnContext={weaponId:'PaperDragon'}; enemy.burnDamage=12; enemy.burnTier=1; enemy.burnUntil=now+2.1;
+            enemy.burnContext={weaponId:'PaperDragon',attacker:game.id}; enemy.burnDamage=12; enemy.burnTier=1; enemy.burnUntil=now+2.1;
           }
           this.burst(at(enemy),0xff794c,.55);
         }

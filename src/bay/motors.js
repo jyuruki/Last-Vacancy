@@ -1,4 +1,5 @@
-import {clamp,dist,damp,bearing,mix,offset,wrap,range} from './math.js';
+import {porch} from './porch.js';
+import {clamp,dist,damp,offset,wrap,range} from './math.js';
 import {models,loaners,car,garageBay,canPark,handlePos,seatPos,park,parked,surface,stepCar,stopInput,cleanInput} from './driving.js';
 import {roadAt,X,Z} from './geography.js';
 import {fail,success,inRange} from './net.js';
@@ -7,6 +8,8 @@ import {RaceDirector,raceArch} from './race-director.js';
 import {showroom,shopCars} from './motor-rooms.js';
 import {traffic,driveTraffic} from './road-life.js';
 import {Ride} from './ride.js';
+import {DriverLog,receiveDrive,hostPedals} from './drive-sync.js';
+import {boardingRoom,doorBodies} from './door-space.js';
 
 export function installMotors(g){
   g.fleet=new Fleet(g);
@@ -17,10 +20,10 @@ const round=x=>Math.round(1000*x)/1000;
 const stepFor=(c,id)=>Object.values(c.steps||{}).find(t=>t.id===id);
 const keyOf=c=>c.type+'-'+c.paint+'-'+c.rim;
 const sideOf=(c,p)=>(p.x-c.x)*Math.cos(c.yaw)+(p.z-c.z)*Math.sin(c.yaw);
-const wheelOps=['wheelOff','race','horn','carReset','gateRemote'];
+const wheelOps=['wheelOff','wheelDecline','race','horn','carReset','gateRemote'];
 const rideKey=(c,index)=>'vehicle:'+c.id+':'+index;
 const isBoarding=c=>Object.keys(c.steps||{}).length>0;
-const poseKeys=['x','y','z','yaw','v','slip','steer','turn','gear','delta','lean','rev','lift','braking','spin','shift','slide','serial','roll','pitch','bump'];
+const poseKeys=['x','y','z','yaw','v','slip','steer','turn','gear','delta','lean','rev','lift','braking','spin','shift','slide','serial','roll','pitch','bump','ack','repeat'];
 function pack(c){
   // Avoid sending geometry, input, inventory, lap tape or even idle animation
   // state for unmanned cars. Traffic and stationary keys use short records.
@@ -36,13 +39,15 @@ function unpack(arr){
 export class Fleet{
   constructor(g){
     this.g=g;this.traffic=traffic();this.race=new RaceDirector(this);
-    this.input=new Map();this.visual=new Map();this.targets=new Map();this.clock=0;
+    this.input=new Map();this.driverLog=new DriverLog();this.visual=new Map();this.targets=new Map();this.clock=0;
+    this.reserve=new Map();this.ticket=0;this.pending=null;
     this.cooldown=new Map();this.reset();
     const net=g.net;
     net.channel('drive',{
-      setup:()=>this.write(),write:()=>this.write(),read:o=>this.read(o),load:o=>this.read(o,true),
+      setup:()=>this.write(),write:()=>this.write(),read:o=>this.read(o),load:(o,initial)=>this.read(o,initial),
       leave:id=>{if(!net.guest)this.release(id);},
-      closed:wasGuest=>{if(wasGuest){this.race.clear();this.race.run=null;this.reset();}},
+      sleep:()=>{this.pending=null;this.driverLog.reset();},
+      closed:wasGuest=>{this.pending=null;this.reserve.clear();if(wasGuest){this.race.clear();this.race.read(null);this.reset();}},
       pose:(p,rig)=>{
         const c=this.occupied(p.id);
         if(!c||p.space!=='town')return;
@@ -51,10 +56,11 @@ export class Fleet{
         rig.root.visible=dist(g.p,c)<57;
         return ridePose(c,c.rider===p.id?1:0,step,false,wrap(p.yaw-c.yaw));
       },
-      intent:()=>g.activity?.id==='ride'&&g.activity.driver?g.activity.intent:undefined,
+      intent:()=>g.activity?.id==='ride'&&g.activity.driver?this.driverLog.packet():undefined,
       anchor:(a,next,intent)=>{
         const c=this.occupied(a.id);
         if(!c)return false;
+        if(next.held==='ride')this.reserve.delete(a.id);
         if(c.driver===a.id)this.control(c,a.id,intent);
         this.fixSeat(c,next,a.id);return true;
       },
@@ -62,10 +68,17 @@ export class Fleet{
     });
     net.handle('wheelOn',(actor,o)=>this.mount(actor,o));
     net.handle('wheelOff',(actor,o)=>this.dismount(actor,o));
+    net.handle('wheelDecline',(actor,o)=>{
+      const r=this.reserve.get(actor.id);
+      if(!r||r.ticket!==o.ticket||r.car!==o.car)return fail('');
+      this.release(actor.id);
+      return success();
+    });
     net.handle('carReset',actor=>this.recover(actor));
     net.handle('gateRemote',actor=>{
       const c=this.occupied(actor.id);
-      if(!c||c.driver!==g.s.id||dist(c,{x:10.9,z:6})>9.56)return fail('Too far from the garage');
+      if(actor.id!==g.s.id)return fail('The owner controls the garage');
+      if(!c||c.driver!==actor.id||dist(c,{x:10.9,z:6})>9.56)return fail('Too far from the garage');
       this.world.objects.get('garageGate')?.use();return success();
     });
     net.handle('horn',actor=>{
@@ -87,7 +100,7 @@ export class Fleet{
     const s=this.g.s.garage,k=s.keys[s.active];
     if(k&&models[s.active])this.cars.push(car('personal',s.active,garageBay,k.paint,k.rim));
     this.cars.push(...this.traffic.map(l=>l.c));
-    this.g.vehicles=this.cars;this.targets.clear();this.input.clear();
+    this.g.vehicles=this.cars;this.targets.clear();this.input.clear();this.driverLog.reset();
   }
   byId(id){return this.cars.find(c=>c.id===id);}
   occupied(id){return id&&this.cars.find(c=>c.driver===id||c.rider===id);}
@@ -142,8 +155,9 @@ export class Fleet{
       const q=unpack(packet);let c=this.byId(q.id);
       if(!c||q.type!==c.type||initial)c=car(q.id,q.type,q,q.paint,q.rim);
       const local=!!q.driver&&q.driver===g.s.id;
-      if(initial||dist(c,q)>3.65||q.driver!==c.driver||q.serial!=null&&q.serial!==c.serial){
+      if(initial||!local&&dist(c,q)>3.65||q.driver!==c.driver||q.serial!=null&&q.serial!==c.serial){
         Object.assign(c,q);surface(c);this.targets.delete(c.id);
+        if(local){this.driverLog.reset(c);this.input.delete(c.id);}
         if(local||q.rider===g.s.id)g.camReset=true;
       }else if(!q.driver&&!q.rider&&!q.traffic&&Math.abs(q.v)<.021){
         Object.assign(c,q,{lean:0,lift:0,delta:0,braking:false});surface(c);this.targets.delete(c.id);
@@ -162,31 +176,47 @@ export class Fleet{
   }
   reconcile(c,dt,env){
     const g=this.g,h=this.targets.get(c.id),local=c.driver===g.s.id;
-    if(local)stepCar(c,this.pedals(c),dt,env);
-    if(!h)return;
-    h.age+=dt;
-    const {q}=h,t=clamp(h.age,0,.104),ahead=q.v*t;
-    const aim=offset(q,q.yaw,q.slip*t,ahead);
-    const error=dist(aim,c);
-    const strength=local?(error>1.28?9.66:3.99):21;
-    c.x=damp(c.x,aim.x,strength,dt);c.z=damp(c.z,aim.z,strength,dt);
-    c.yaw=wrap(c.yaw+wrap(q.yaw+q.turn*t-c.yaw)*clamp(strength*dt));
-    c.v=damp(c.v,q.v,local?4.46:18,dt);
-    if(!local){
-      for(const k of ['steer','turn','lean','delta','rev','slip','lift'])if(q[k]!=null)c[k]=damp(c[k],q[k],17.76,dt);
-      c.gear=q.gear;c.braking=q.braking;c.slide=q.slide;c.shift=q.shift;
-      c.spin=(c.spin+c.v*dt/models[c.type].wheel)%6.283;
+    if(h){
+      h.age+=dt;
+      // Fill the visual intervals between host samples without completing
+      // an exit or granting control before the host.
+      if(h.age<.081)for(const step of Object.values(c.steps||{})){
+        step.t=clamp(step.t+(step.out?-1:1)*dt/(c.type==='finch'?.794:1.073),0,step.cross?1.38:1);
+      }
     }
+    if(local){
+      if(h&&!h.aligned){
+        if(this.driverLog.align(c,h.q,env))g.camReset=true;
+        h.aligned=true;
+      }
+      const held=isBoarding(c)||this.race.locked(c);
+      const intent=g.activity?.id==='ride'&&g.activity.c===c&&!g.panel?g.activity.intent:stopInput;
+      const input=this.driverLog.add(c,intent,held);
+      if(!held)stepCar(c,g.net.waiting||h?.age>.49?stopInput:input,dt,env);
+      else c.v=c.slip=0;
+      return;
+    }
+    if(!h)return;
+    const {q}=h,t=clamp(h.age,0,.104),ahead=q.v*t;
+    const aim=offset(q,q.yaw,(q.slip||0)*t,ahead);
+    c.x=damp(c.x,aim.x,21,dt);c.z=damp(c.z,aim.z,21,dt);
+    c.yaw=wrap(c.yaw+wrap(q.yaw+q.turn*t-c.yaw)*clamp(21*dt));
+    c.v=damp(c.v,q.v,18,dt);
+    for(const k of ['steer','turn','lean','delta','rev','slip','lift'])if(q[k]!=null)c[k]=damp(c[k],q[k],17.76,dt);
+    c.gear=q.gear;c.braking=q.braking;c.slide=q.slide;c.shift=q.shift;
+    c.spin=(c.spin+c.v*dt/models[c.type].wheel)%6.283;
     surface(c);
   }
   control(c,id,data){
     if(c.driver!==id)return;
-    this.input.set(c.id,{time:this.g.elapsed,driver:id,value:cleanInput(data)});
+    const next=receiveDrive(c,this.input.get(c.id),data,this.g.elapsed);
+    if(next)this.input.set(c.id,next);
   }
   pedals(c){
-    const saved=this.input.get(c.id);
-    if(!c.driver||isBoarding(c)||this.race.locked(c)||!saved||saved.driver!==c.driver||this.g.elapsed-saved.time>.366)return stopInput;
-    return saved.value;
+    const g=this.g;
+    if(!c.driver)return stopInput;
+    if(c.driver===g.s.id)return g.activity?.id==='ride'&&g.activity.c===c&&!g.panel?cleanInput(g.activity.intent):stopInput;
+    return hostPedals(c,this.input.get(c.id),g.elapsed);
   }
   fixSeat(c,a,who){
     const p=seatPos(c,c.driver===who?0:1);
@@ -201,40 +231,72 @@ export class Fleet{
       else if(id===g.s.id&&g.activity?.id==='ride')g.activity.anchor(true);
     }
   }
-  canApproach(c,p,side,index){
+  otherPeople(c,id){
+    const people=this.environment().people.filter(p=>p.id!==id&&p.id!==c.driver&&p.id!==c.rider);
+    for(const w of this.world.walkers||[])if(w.active&&dist(w,c)<4)people.push(w);
+    return people;
+  }
+  canApproach(c,p,side){
     const h=handlePos(c,side);
     if(!inRange(p,'town',h,2.734)||Math.abs(p.y-c.y)>.788||sideOf(c,p)*side<models[c.type].width*.281)return false;
     if(this.world.sight({...p,y:p.y+1.415},h,.051,c.id)<.953)return false;
-    const stand=offset(c,c.yaw,side*(models[c.type].width/2+.412),models[c.type].ahead-.221);
-    return this.world.safe(stand,.278,1.663,c.id);
+    return boardingRoom(this.world,c,models[c.type],side,this.otherPeople(c,p.id));
   }
   mount(actor,o){
     const g=this.g,c=this.byId(o.car),s=o.side===1?1:-1,index=c&&c.type!=='finch'&&s===1?1:0;
     if(!c||c.traffic||this.occupied(actor.id)||actor.seat||actor.down||actor.held||!parked(c))return fail('Wait for the vehicle to stop');
-    if(!this.canApproach(c,actor,s,index))return fail('Stand by the handle with room to open the door');
+    if(!this.canApproach(c,actor,s))return fail('Stand by the handle with room to open the door');
     if(!index&&c.id==='personal'&&actor.id!==g.s.id)return fail('The owner has this key');
     if(c[index?'rider':'driver']||Object.values(c.steps||{}).some(v=>v.side===s))return fail('This seat is in use');
     if(this.race.racer(c))return fail('Wait for the race to finish');
     if(!g.net.ownership.take(rideKey(c,index),actor.id))return fail('Seat already taken');
     const pos={x:actor.x,y:actor.y,z:actor.z};
+    if(!index){c.serial++;c.ack=-1;c.repeat=0;this.input.delete(c.id);}
     c[index?'rider':'driver']=actor.id;c.v=c.slip=0;
     (c.steps??={})[s]={id:actor.id,index,t:0,side:s,pos};
+    if(actor.id!==g.s.id)this.reserve.set(actor.id,{ticket:o.ticket,car:c.id,until:g.elapsed+4.74});
     this.anchorSeats(c);
     return success(pack(c));
   }
   board(c,s){
     const g=this.g;
     if(g.activity||g.seated)return g.tell('Free your hands first');
-    g.net.request('wheelOn',{car:c.id,side:s},packet=>{
+    if(this.pending||g.net.sleeping)return;
+    if(g.net.guest&&(!g.net.shared||g.net.waiting))return g.tell('Waiting for the host');
+    const boarding=this.pending={car:c.id,side:s,ticket:++this.ticket};
+    const where=g.world;
+    g.net.request('wheelOn',boarding,packet=>{
+      if(this.pending!==boarding)return;
+      this.pending=null;
       const state=unpack(packet),now=this.byId(c.id);
-      if(!now||g.world.id!=='town')return;
+      if(!now||g.world!==where||g.world.id!=='town'||g.activity||g.panel||g.seated||
+        g.net.sleeping||g.net.guest&&dist(g.p,handlePos(state,s))>3.07){
+        g.net.request('wheelDecline',boarding);
+        return;
+      }
       Object.assign(now,state);
+      this.targets.delete(now.id);this.driverLog.reset(now);
       g.begin(new Ride(this,now,now.driver===g.s.id?0:1));
+      g.net.announce();
+    },reason=>{
+      if(this.pending!==boarding)return;
+      this.pending=null;
+      if(reason)g.tell(reason,1.64,'warn');
     });
   }
   exitPosition(c,side){
-    const w=this.world,m=models[c.type],others=this.environment().people.filter(p=>p.id!==c.driver&&p.id!==c.rider);
-    for(const s of [side,-side])for(const reach of [.704,1.12,1.59])for(const f of [-.344,0,-.846,.662]){
+    const w=this.world,m=models[c.type],others=this.otherPeople(c);
+    for(const s of [side,-side]){
+      if(c.steps?.[s]||s!==side&&m.seats===2&&c[s<0?'driver':'rider'])continue;
+      if(!boardingRoom(w,c,m,s,others))continue;
+      const landing=this.findLanding(c,m,s,others);
+      if(landing)return {...landing,cross:m.seats===2&&s!==side};
+    }
+    return null;
+  }
+  findLanding(c,m,s,others){
+    const w=this.world;
+    for(const reach of [.704,1.12,1.59])for(const f of [-.344,0,-.846,.662]){
       const pos=offset(c,c.yaw,s*(m.width/2+reach),m.ahead+f);
       const floor=w.ground(pos.x,pos.z,c.y);
       if(Math.abs(floor-c.y)>.581)continue;
@@ -255,7 +317,7 @@ export class Fleet{
     const dest=this.exitPosition(c,index?1:-1);
     if(!dest||c.steps?.[dest.side])return fail('No clear door · move or recover');
     c.v=c.slip=0;
-    (c.steps??={})[dest.side]={...dest,id:actor.id,index,t:1,out:true};
+    (c.steps??={})[dest.side]={...dest,id:actor.id,index,t:dest.cross?1.38:1,out:true};
     return success(dest);
   }
   leaveLocal(result){
@@ -268,6 +330,7 @@ export class Fleet{
     Object.assign(g.p,{air:false,walk:0,vx:0,vz:0,vy:0});g.camReset=true;
   }
   release(id,where){
+    this.reserve.delete(id);
     const g=this.g,c=this.occupied(id);if(!c)return;
     const index=c.driver===id?0:1;
     g.net.ownership.release(rideKey(c,index),id);
@@ -277,7 +340,7 @@ export class Fleet{
     const actor=g.net.actors.get(id);
     if(actor){
       const dest=where||this.exitPosition(c,index?1:-1);
-      Object.assign(actor,dest?.pos||{x:0,y:.04,z:7.81},{held:'',seat:'',walk:0});
+      Object.assign(actor,dest?.pos||porch(),{held:'',seat:'',walk:0});
     }
     if(id===g.s.id&&where)this.leaveLocal(where);
     this.cooldown.delete(id);
@@ -304,8 +367,8 @@ export class Fleet{
   tick(dt){
     const g=this.g;
     if(!this.world)return;
+    if(this.reserve.size)for(const [id,seat] of this.reserve)if(g.elapsed>seat.until)this.release(id);
     const driving=g.activity?.id==='ride',ours=driving?g.activity:null;
-    if(ours?.driver)this.control(ours.c,g.s.id,g.panel?stopInput:ours.intent);
     if(g.world.id!=='town'&&!g.net.people('town').length&&!this.cars.some(c=>c.driver||c.rider))return;
     const env=this.environment();
     if(g.net.guest){
@@ -314,18 +377,20 @@ export class Fleet{
       this.race.before();
       this.clock+=dt;
       if(this.clock>=1/29){
-        for(const t of this.traffic)driveTraffic(t,this.clock,env,g.clock(),this.race.run?.course==='circuit'&&this.race.run?.state==='go');
+        const street={...env,walkers:this.world.walkers?.filter(o=>o.active)||[]};
+        for(const t of this.traffic)driveTraffic(t,this.clock,street,g.clock(),this.race.run?.course==='circuit'&&this.race.run?.state==='go');
         this.clock=0;
       }
       for(const c of this.cars){
         if(c.traffic)continue;
         for(const [side,step] of Object.entries(c.steps||{})){
-          step.t=clamp(step.t+(step.out?-1:1)*dt/(c.type==='finch'?.794:1.073));
+          step.t=clamp(step.t+(step.out?-1:1)*dt/(c.type==='finch'?.794:1.073),0,step.cross?1.38:1);
           if(step.out&&step.t<=0)this.release(step.id,step);
           else if(!step.out&&step.t>=1)delete c.steps[side];
         }
         if(c.driver||!parked(c)){
-          if(!this.race.locked(c)&&!isBoarding(c))stepCar(c,this.pedals(c),dt,env);
+          const input=this.pedals(c);
+          if(!this.race.locked(c)&&!isBoarding(c))stepCar(c,input,dt,env);
           else c.v=c.slip=0;
           if(c.rider||c.driver)for(const id of [c.rider,c.driver]){
             const a=g.net.actors.get(id);if(a)this.fixSeat(c,a,id);
@@ -357,8 +422,8 @@ export class Fleet{
 class RoadView{
   constructor(fleet,c){
     this.fleet=fleet;this.c=c;this.w=fleet.world;this.key=keyOf(c);
-    const w=this.w,g=fleet.g,m=models[c.type];
-    this.body=[];this.hot=[];this.far=carArt(w.dynamic,c,false);
+    const w=this.w,m=models[c.type];
+    this.body=[];this.panels=[];this.hot=[];this.far=carArt(w.dynamic,c,false);
     const n=c.type==='finch'?4:5;
     for(let i=0;i<n;i++)this.body.push(w.solid(c.x,.55,c.z,1,1,1,{owner:c.id,dynamic:true,vehicle:true}));
     if(!c.traffic)for(const s of [-1,1]){
@@ -374,7 +439,8 @@ class RoadView{
   }
   sync(){
     const c=this.c,m=models[c.type],w=this.w;
-    this.active=!!c.driver||!parked(c);
+    this.active=!!c.driver||!!c.rider||!parked(c)||isBoarding(c);
+    if(!c.traffic)doorBodies(w,c,m,this.panels);
     const n=this.body.length,s=Math.abs(Math.sin(c.yaw)),d=Math.abs(Math.cos(c.yaw)),sec=m.length/n;
     for(const [i,b] of this.body.entries()){
       const p=offset(c,c.yaw,0,-m.length*.5+(i+.5)*sec);
@@ -400,7 +466,7 @@ class RoadView{
     if(this.near)this.near.root.visible=high;
   }
   remove(){
-    for(const b of this.body)b.removed=true;
+    for(const b of [...this.body,...this.panels])b.removed=true;
     for(const h of this.hot)this.w.remove(h.id);
     this.w.moving=this.w.moving.filter(b=>!b.removed);this.w.hot.sweep();
     this.far.free();this.near?.free();

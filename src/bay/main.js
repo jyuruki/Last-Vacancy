@@ -2,7 +2,9 @@ import {installStorage} from './offline.js';
 import {Household} from './save.js';
 import {Bay} from './runtime.js';
 import {installMap} from './map.js';
+import {installLatches} from './latch.js';
 import {installParty} from './net.js';
+import {installNeighbors} from './neighbors.js';
 import {installIdentity} from './studio.js';
 import {installShops} from './shops.js';
 import {installArsenal} from './arsenal.js';
@@ -22,7 +24,13 @@ export async function startBay(){
   const slot=lab&&query.has('lab')?'.test-'+(query.get('lab')||'1').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,35):'';
   const store=await new Household(slot).open();
   const g=new Bay(store,!!slot);
-  installMenus(g);installStorage(g);installMap(g);installParty(g);installIdentity(g);installShops(g);installArsenal(g);installMotel(g);
+  // A walking test can read its disposable profile on loopback, while
+  // the normal room movement limits still apply to every guest.
+  g.allowTestWarps=g.lab&&!query.has('walk');
+  installMenus(g);
+  if(store.blocked)return g.start();
+  installStorage(g);installMap(g);installParty(g);installLatches(g);
+  installNeighbors(g);installIdentity(g);installShops(g);installArsenal(g);installMotel(g);
   installBell(g);installPizza(g);installCourt(g);installMotors(g);installFishing(g);installArchitect(g);installArcade(g);
   await g.start();
 }

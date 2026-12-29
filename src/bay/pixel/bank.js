@@ -71,8 +71,10 @@ function step(r,u){
   if(pressed(u,'main')){r.loading=true;r.power=0;r.sign=1;cue(r,'charge',.28,1.15);}
   if(cancelled(u,'main')){r.loading=false;r.power=0;}
   if(Math.abs(u.y)>.14)r.angle=clamp(r.angle-u.y*.009,.802,1.163);
-  for(const [phase,,,y] of u.points)if(phase===1||phase===2){
-    stepToward(r,'angle',clamp(1.18-(y-98)*.0011,.802,1.163),.324);
+  for(const [phase,id,,y] of u.points)if(phase===1||phase===2){
+    const angle=clamp(1.18-(y-98)*.0011,.802,1.163);
+    if(id===9||released(u,'main'))r.angle=angle;
+    else stepToward(r,'angle',angle,.324);
   }
   if(r.loading&&released(u,'main')){fire(r);return;}
   if(r.loading&&held(u,'main')){
@@ -144,6 +146,7 @@ function draw(c,r){
 export const bank={
   id:'bank',number:2,name:'Bank Shot',colors:['#ffac57',mint,'#772c50'],control:'stickAim',
   options:[difficulty('Breezy','Breakers')],blurb:'Seven balls. One restless hoop.',
-  tips:['Hold Shoot to charge. Release as the basket moves towards your landing point. The white spark remembers your last power.','Use the stick up and down to change the arc. Try a bank off the glass or score a clean swish for extra points.'],
+  tips:['Hold Shoot to charge. Release as the basket moves towards your landing point. The white spark remembers your last power.','Drag Shoot up or down to change the arc. The stick works too. Bank off the glass or earn extra for a clean swish.'],
+  dragAim:r=>({x:480,y:98+(1.18-r.angle)/.0011}),
   keys:()=>[['main','Shoot','aim']],init,step,draw
 };

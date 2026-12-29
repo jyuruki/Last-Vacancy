@@ -1,17 +1,53 @@
 import {clamp,wrap,offset,dist,bearing,damp,esc,mix} from './math.js';
-import {action,line,title,button,bodyText,grid,icon} from './interface.js';
-import {rods,SEA,waters,habitat} from './fish-data.js';
-import {atPier,aboard,wharf} from './boating.js';
-import {aimLine,powerAt,targetWater,rodState} from './angling.js';
+import {action,line,button,bodyText,icon} from './interface.js';
+import {feeding} from './feeding.js';
+import {rods,SEA,waters,habitat,presentations} from './fish-data.js';
+import {changeHelm} from './helm-sync.js';
+import {deckFrame,onDeck,deckLevel,handrails} from './boat-fit.js';
+import {atPier,aboard} from './boating.js';
+import {aimLine,powerAt,targetWater} from './angling.js';
+import {CastGesture} from './cast-gesture.js';
 const firing=s=>s.phase==='draw'||s.phase==='ready';
 const playing=s=>s.phase==='fight'||s.phase==='reach';
 const afloat=s=>['soak','nibble','bite'].includes(s.phase);
+
+// The catch belongs to the angler. Only the short physical lift occupies
+// a helper, even if the angler leaves the decision panel open.
+export class NetAssist{
+  constructor(system,s){
+    this.id='netting';this.system=system;this.g=system.g;this.s=s;
+    this.lockMove=this.noPortal=this.blockUse=this.blockFocus=this.noRescue=this.noOrbit=true;
+  }
+  start(){
+    const p=this.s.netter;
+    Object.assign(this.g.p,{x:p.x,y:p.y,z:p.z,yaw:p.yaw,vx:0,vz:0,vy:0,walk:0,air:false,reach:0});
+  }
+  pose(){return this.system.pose(this.g.s.id,!this.g.third,this.s.netter?.yaw??this.g.p.yaw);}
+  act(k){return k!=='menu'&&k!=='pause';}
+  look(){return true;}
+  tick(){
+    if(this.system.helping(this.g.s.id)!==this.s)this.g.endActivity();
+  }
+  camera(){if(!this.g.third&&this.s.netter)return netView(this.s);}
+  hud(){return {mode:'fish',items:[],balance:false,reticle:false};}
+}
+function netView(s,anchor=s.netter){
+  const p=s.netter,q=s.lure,angle=bearing(p,q),length=s.fish?.length||20;
+  const t=clamp((s.t-.174)/.554),blend=t*t*(3-2*t);
+  // Step in over the basket as it clears the water. Short fish get a
+  // narrower field of view, retaining their scale relative to the mesh.
+  const eye=offset(anchor,bearing(anchor,q),0,.109,anchor.boat?1.247:1.582);
+  const end=offset(q,angle,-.125,-.552,.611);
+  const pos={x:mix(eye.x,end.x,blend),y:mix(eye.y,end.y,blend),z:mix(eye.z,end.z,blend)};
+  return {pos,yaw:bearing(pos,q),pitch:Math.atan2(q.y+.051*(1-blend)-pos.y,Math.max(.147,dist(pos,q))),
+    fov:mix(59,clamp(17.1+length*.407,22,53),blend),smooth:51};
+}
 
 export class Angler{
   constructor(system){
     this.g=system.g;this.system=system;this.id='angler';
     this.lockMove=this.noOrbit=this.noPortal=this.blockUse=this.blockFocus=this.noRescue=true;
-    this.input={};this.aimYaw=0;this.pitch=0;this.yaw=0;this.lastHum=0;this.lastBump=0;this.lastMeter=0;
+    this.gesture=new CastGesture();this.input={};this.aimYaw=0;this.pitch=0;this.yaw=0;this.lastHum=0;this.lastBump=0;this.lastMeter=0;
     this.onBoat=system.localSeat>=0;this.actualSeat=system.localSeat;
     this.unwind=0;this.lastLook=0;this.lastPhase='';this.lastSignal='';this.setAt=this.g.elapsed;
   }
@@ -27,15 +63,15 @@ export class Angler{
   prepare(){
     const s=this.s,b=this.boat;
     this.yaw=s?.yaw??b.yaw;this.aimYaw=this.yaw;this.pitch=0;this.orbit=0;this.target=null;
-    this.follow=this.yaw;this.flick=0;this.lastLook=0;this.drawing=false;this.lastPhase='';this.lastSignal='';
+    this.follow=this.yaw;this.gesture.clear();this.flick=0;this.lastLook=0;this.drawing=false;this.lastPhase='';this.lastSignal='';
     this.input={x:0,y:0,yaw:this.yaw,reel:false};this.setAt=this.g.elapsed;
     this.actualSeat=this.system.localSeat;this.g.input.reset();
     if(s){this.first=true;this.g.third=false;this.g.cameraMode=0;}
   }
   sync(){
-    const p=this.g.p,s=this.s,b=this.boat,spot=this.system.location(this.g.s.id);
+    const p=this.g.p,s=this.s,spot=this.system.location(this.g.s.id);
     if(!spot)return;
-    Object.assign(p,{x:spot.x,y:spot.y,z:spot.z,yaw:wrap(s?s.yaw:b.yaw+this.orbit),pitch:s?-.233:0,walk:0,vx:0,vz:0,vy:0,wave:0,
+    Object.assign(p,{x:spot.x,y:spot.y,z:spot.z,yaw:wrap(s?s.yaw:spot.yaw+this.orbit),pitch:s?-.233:0,walk:0,vx:0,vz:0,vy:0,wave:0,
       reach:0,duck:0,seat:null,air:false,eye:this.onBoat?1.228:1.592});
     if(s&&!firing(s))this.yaw=s.yaw;
   }
@@ -48,7 +84,6 @@ export class Angler{
         this.yaw=wrap(at+clamp(wrap(this.yaw+u.dx+u.x*dt*1.285-at),-limit,limit));
         this.pitch=clamp(this.pitch+u.dy*.543,-.32,.29);
         aimLine(s,this.yaw);
-        if(this.drawing)this.flick=Math.max(this.flick*.884,clamp(Math.abs(u.dy)*6.539));
       }else{
         this.orbit=clamp(this.orbit+u.dx,-.867,.867);
         this.pitch=clamp(this.pitch+u.dy,-.42,.435);
@@ -63,9 +98,23 @@ export class Angler{
     }
     return true;
   }
+  aimMove(p,at){
+    if(this.drawing&&p.action==='main')this.gesture.record(p.y0,p.at,p.y,at,Math.min(innerWidth,innerHeight));
+  }
+  commitAim(){
+    const pending=this.g.input.takeLook();
+    if(pending.dx||pending.dy)this.look({...pending,x:0},0);
+  }
   command(act,more={},fn){
     const s=this.s;if(!s)return;
-    this.g.net.request('cast',{act,id:s.id,yaw:this.yaw,...more},fn);
+    const g=this.g,net=g.net;
+    const data={act,id:s.id,nonce:s.nonce,yaw:this.yaw,...more};
+    if(act==='lift'&&s.phase==='bite')data.bite=s.serial;
+    if(!net.guest||net.waiting||net.sleeping||!net.shared)return net.request('cast',data,fn);
+    const done=act==='cast'&&this.system.castBlocked(s)?null:this.system.preview.start(s,act,data,this.boat);
+    net.request('cast',data,reply=>{done?.();fn?.(reply);},reason=>{
+      done?.();if(reason)g.tell(reason,1.64,'warn');
+    });
   }
   gear(){
     const g=this.g;
@@ -118,12 +167,15 @@ export class Angler{
       if(k==='main'&&this.drawing){
         this.drawing=false;
         if(phase==='up'){
-          this.command('cast',{seconds:held,flick:this.flick});this.pitch=0;this.orbit=0;
+          this.commitAim();
+          this.command('cast',{seconds:held,flick:this.gesture.power(at)});this.pitch=0;this.orbit=0;
         }else this.command('cancel');
+        this.gesture.clear();this.flick=0;
       }
       if(k==='main')this.input.reel=false;
       return true;
     }
+    if(this.system.helping(g.s.id)||this.system.access.pending)return k!=='menu'&&k!=='pause';
     if(k==='view'){
       this.first=!this.first;g.third=!this.first;g.cameraMode=this.first?0:1;this.pitch=this.orbit=0;return true;
     }
@@ -138,10 +190,12 @@ export class Angler{
       }
       if(k==='use'){this.stow();return true;}
       if(k==='main'){
-        if(s.phase==='ready'){
-          this.drawing=true;this.flick=0;this.command('draw');
+        if(s.phase==='ready'||s.phase==='swim'){
+          this.commitAim();this.drawing=true;this.gesture.clear();this.flick=0;this.command('draw');
         }else if(s.phase==='bite')this.command('lift');
-        else if(s.phase==='reach')this.system.scoop(s);
+        // A queued touch from the last Reel frame must never become a
+        // scoop. The visible net button has its own action.
+        else if(s.phase==='reach'&&g.input.keys.has('KeyF'))this.system.scoop(s);
       }
       if((k==='net'||k==='jump')&&s.phase==='reach')this.system.scoop(s);
       if(k==='alt'&&afloat(s))this.command('lift');
@@ -166,14 +220,26 @@ export class Angler{
   suspend(){
     this.drawing=false;this.input={x:0,y:0,reel:false,yaw:this.yaw};
     if(this.s?.phase==='draw'&&!this.g.net.guest)this.command('cancel');
-    if(this.pilot&&!this.g.net.guest){this.boat.anchor=true;this.boat.v=0;}
+    if(this.pilot&&!this.g.net.guest){changeHelm(this.boat,this.boat.pilot,true);this.boat.v=0;this.boat.turn=0;}
+  }
+  preview(s){
+    this.obstructed=this.system.castBlocked(s);
+    if(this.obstructed)return null;
+    const b=this.boat,p=s.spot,power=s.phase==='draw'?Math.max(powerAt(s.t),this.flick):.538;
+    const q=this.linePreview;
+    if(q&&s.id===q.id&&s.rod===q.rod&&s.yaw===q.yaw&&power===q.power&&
+      p.x===q.x&&p.z===q.z&&b.x===q.bx&&b.z===q.bz&&b.yaw===q.by)return q.target;
+    const target=targetWater(s,power,b);
+    this.linePreview={id:s.id,rod:s.rod,yaw:s.yaw,power,x:p.x,z:p.z,bx:b.x,bz:b.z,by:b.yaw,target};
+    return target;
   }
   tick(dt,u){
     const g=this.g,b=this.boat,s=this.s,h=u.held;
     this.input={x:u.x,y:u.y,yaw:this.yaw,reel:false};
     if(s){
+      if(this.drawing)this.flick=this.gesture.power(performance.now());
       this.input.reel=h.has('main')&&(s.phase==='fight'||s.phase==='soak'||s.phase==='nibble');
-      this.target=firing(s)?targetWater(s,s.phase==='draw'?Math.max(powerAt(s.t),this.flick):.538,b):null;
+      this.target=firing(s)?this.preview(s):null;
       if(s.phase==='ready'&&this.lastPhase&&this.lastPhase!=='ready'){
         this.yaw=s.yaw;this.pitch=0;this.orbit=0;
       }
@@ -206,12 +272,17 @@ export class Angler{
     const cue=cues[s.cue];if(cue){g.sound.play(...cue.slice(0,3));if(cue[3])g.sound.vibrate(cue[3]);}
   }
   camera(dt){
-    const g=this.g,b=this.boat,s=this.s,p=g.p;
+    const g=this.g,b=this.boat,s=this.s;
     if(!s){
+      const help=this.system.helping(g.s.id);
+      if(help&&this.first)return netView(help);
       const n=this.system.localSeat,angle=this.pilot?b.yaw:aboard(b,Math.max(0,n)).yaw;
       if(this.first){
         const yaw=wrap(angle+this.orbit);
-        return {pos:offset(p,yaw,0,.157,1.318+.024*Math.sin(g.elapsed*1.849)),yaw,pitch:this.pitch-.311,roll:b.roll*.4,fov:77,smooth:31};
+        const frame=deckFrame(b,g.elapsed),[x,z]=handrails[Math.max(0,n)],turn=yaw-b.yaw;
+        const pos=onDeck(frame,x+.087*Math.sin(turn),deckLevel+1.261,-z-.087*Math.cos(turn));
+        const tilt=frame.pitch*Math.cos(turn)+frame.roll*Math.sin(turn);
+        return {pos,yaw,pitch:this.pitch-.307+tilt*.58,roll:(frame.roll*Math.cos(turn)-frame.pitch*Math.sin(turn))*.536,fov:77,smooth:415};
       }
       this.follow=wrap(this.follow+wrap(b.yaw-this.follow)*(1-Math.exp(-dt*6.28)));
       const yaw=wrap(this.follow+this.orbit),tilt=clamp(.401-this.pitch,.159,1.181);
@@ -219,9 +290,17 @@ export class Angler{
       const w=g.world.sight(focus,to,.148);
       return {pos:{x:mix(focus.x,to.x,w),y:mix(focus.y,to.y,w),z:mix(focus.z,to.z,w)},yaw,pitch:-tilt+.053,fov:66.3,smooth:18};
     }
-    const flight=s.phase==='air',work=playing(s),close=s.phase==='land';
+    const flight=s.phase==='air',work=playing(s),close=s.phase==='land',swim=s.phase==='swim';
+    if(swim&&this.first){
+      const at=s.lure,a=s.spot;
+      const pos=offset(a,s.yaw,.327,.497,a.boat?1.23:1.477);
+      const fall=clamp((s.t-1.24)*2);
+      const pitch=Math.atan2(at.y-pos.y,Math.max(.4,dist(at,pos)));
+      return {pos,yaw:bearing(pos,at),pitch:mix(pitch+.018,-.311,fall),fov:mix(49,68,fall),smooth:32};
+    }
+    if(this.first&&close&&s.netter)return netView(s,s.spot);
     const anchor=s.spot,distTo=dist(anchor,s.lure),loose=afloat(s);
-    const look=flight?s.destination:loose||work||close?s.lure:this.target;
+    const look=flight?s.destination:loose||work||close||swim?s.lure:this.target;
     const desired=look?bearing(anchor,look):this.yaw;
     this.follow=wrap(this.follow+wrap(desired-this.follow)*(1-Math.exp(-dt*(work?5.887:15.415))));
     const yaw=wrap(this.follow+this.orbit);
@@ -240,31 +319,38 @@ export class Angler{
     const model={mode:'fish',items:[],balance:false,reticle:false};
     const items=model.items;
     if(!s){
+      model.pad='helm';
+      if(this.system.helping(g.s.id))return model;
+      const settling=b.anchor&&Math.abs(b.v)>.494;
       model.info='<div class="pill drive-speed">'+icon('wave')+'<b>'+(Math.abs(b.v)*1.944).toFixed(1)+'</b> kn <strong>'+(b.anchor?'⚓':'')+'</strong></div>';
       if(this.pilot){
         items.push(action('main','Ahead','up','major',true),action('second','Back','down'),action('alt',b.anchor?'Weigh':'Anchor','anchor',b.anchor?'major':''));
-        if(b.anchor)items.push(action('extra','Fish','fish'));
+        if(b.anchor&&!settling)items.push(action('extra','Fish','fish'));
         if(!atPier(b))items.push(action('toggle','Return','home'));
       }else{
-        if(b.anchor)items.push(action('main','Fish','fish','major'));
+        if(b.anchor&&!settling)items.push(action('main','Fish','fish','major'));
         if(!b.pilot)items.push(action('alt','Helm','steer'));
         if(this.system.assistable())items.push(action('net','Net fish','fish','major'));
       }
       items.push(action('tool','Seats','party'));
       model.title=atPier(b)?'Step ashore':'';
-      model.hint=this.pilot&&b.anchor?'Weigh anchor to move':this.pilot&&g.elapsed-this.setAt<6?'Steer with the stick · Anchor to fish':!this.pilot&&!b.anchor?'Passenger · Puffin':'';
+      model.hint=settling?'Anchor down · Slowing':this.pilot&&b.anchor?'Weigh anchor to move':this.pilot&&g.elapsed-this.setAt<6?'Steer with the stick · Anchor to fish':!this.pilot&&!b.anchor?'Passenger · Puffin':'';
       return model;
     }
     const area=this.target?habitat(this.target):s.zone??habitat(s.spot);
     const aim=firing(s),wet=afloat(s),fight=playing(s),ready=s.phase==='reach';
     let info='<div class="pill water-label">'+icon('fish')+'<b>'+waters[area].name+'</b></div>';
     let hint='';
-    if(aim){
+    const school=(aim?this.target:wet?s.lure:null);
+    const sign=school&&feeding(school);
+    if(s.phase==='swim'){
+      items.push(action('main','Cast','fishing','major',true));
+    }else if(aim){
       items.push(action('main',s.phase==='draw'?'Release':'Cast','fishing','major',true),action('tool','Tackle','bag'),action('book','Journal','book'));
       const d=this.target?dist(s.spot,this.target):0;
       info+='<div class="time"><b>'+rods[s.rod].name+'</b><span>'+Math.round(d)+' m</span></div>';
       if(s.phase==='draw')model.center='<div class="cast-gauge"><i style="width:'+Math.max(powerAt(s.t),this.flick)*100+'%"></i></div>';
-      hint=!d?'Aim over clear water':s.phase==='draw'?'Lift thumb to cast':'Aim · Hold Cast to draw back';
+      hint=sign&&s.phase==='draw'?sign.note+' · '+presentations[sign.f.presentation]:this.obstructed?'Leave room for a cast':!d?'Aim over clear water':s.phase==='draw'?'Release or flick up to cast':'Aim · Hold Cast to draw back';
     }else if(s.phase==='air'){hint='';}
     else if(wet){
       const bite=s.phase==='bite';
@@ -272,14 +358,13 @@ export class Angler{
       if(!bite)items.push(action('second','Twitch','wave'),action('alt','Lift','up'),action('tool','Wind in','back'));
       if(bite)model.center='<span class="pill bite-signal">Lift now</span>';
       else if(s.phase==='nibble')model.center='<span class="pill">Nibble</span>';
-      else hint=s.twitches?'Pause and watch the float':'Twitch, reel slowly or wait';
+      else hint=s.twitches?'Pause and watch the float':sign?sign.note+' · '+presentations[sign.f.presentation]:'Twitch, reel slowly or wait';
       info+='<div class="time">'+Math.round(dist(s.spot,s.lure))+' m</div>';
     }else if(fight){
-      items.push(action('main',ready?'Net':'Reel',ready?'fish':'rotate','major'));
-      if(ready)items.push(action('net','Scoop','net'));
+      items.push(ready?action('net','Scoop','net','major'):action('main','Reel','rotate','major'));
       const t=clamp(s.tension/1.12),m=s.mode;
-      const warning=s.slack>.089?'Reel in slack':s.strain>.07||s.tension>.937?'Ease off':m==='jump'?'Lower tip':m==='dive'?'Lift the rod':m==='run'?'Let it run':m==='rush'?'Reel now':Math.abs(s.turn)>.41?s.turn>0?'← Pull left':'Pull right →':'Wind in';
-      model.center=ready?'<span class="pill bite-signal">Within reach · Net</span>':'<div class="tackle-state '+(s.strain>.07||s.tension>.937?'taut':s.slack>.079?'loose':'')+'"><strong>'+warning+'</strong><div><i style="width:'+(100*t)+'%"></i></div></div>';
+      const warning=s.slack>.089?'Reel in slack':s.strain>.07||s.tension>.937?'Ease off':s.contact&&s.lift<.35?'Lift over '+s.contact.toLowerCase():m==='jump'?'Lower tip':m==='dive'?'Lift the rod':m==='run'?'Let it run':m==='rush'?'Reel now':Math.abs(s.turn)>.41?s.turn>0?'← Pull left':'Pull right →':'Wind in';
+      model.center=ready?'<span class="pill bite-signal">Within reach</span>':'<div class="tackle-state '+(s.strain>.07||s.tension>.937?'taut':s.slack>.079?'loose':'')+'"><strong>'+warning+'</strong><div><i style="width:'+(100*t)+'%"></i></div></div>';
       info+='<div class="time"><b>'+dist(s.spot,s.lure).toFixed(1)+' m</b><span>'+(s.energy>.59?'Strong':s.energy>.24?'Fading':'Tired')+'</span></div>';
     }else if(s.phase==='miss')hint=esc(s.reason);
     else if(s.phase==='land'){

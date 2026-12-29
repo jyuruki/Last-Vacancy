@@ -5,7 +5,7 @@ import {blank,pack,unpack} from '../src/bay/save.js';
 import {play} from './support/pixel-run.mjs';
 import {start,advance,silent,encode,decode,replay,pushTape} from '../src/bay/pixel/core.js';
 import {lineup,redeem,bankResult,high} from '../src/bay/pixel/lineup.js';
-import {claw} from '../src/bay/pixel/claw.js';
+import {claw,bearAt,pickBear} from '../src/bay/pixel/claw.js';
 import {bank} from '../src/bay/pixel/bank.js';
 import {drop,binAt,railX} from '../src/bay/pixel/drop.js';
 import {lock} from '../src/bay/pixel/lock.js';
@@ -14,8 +14,21 @@ const grab=r=>{
   if(r.phase!=='aim')return {held:1};
   const o=r.plush.find(o=>!o.gone&&o.kind===4)||r.plush.find(o=>!o.gone);
   if(r.to>122)return {hit:1,held:1};
-  if(!r.to)return {points:[[1,0,486+(o.x-486)*(.906+.00081*o.z),274+o.z*.71]]};
+  if(!r.to){const p=bearAt(o.x,o.z);return {points:[[1,0,p.x,p.y]]};}
 };
+test('all three prize rows map back to their own bear through the playfield projection',()=>{
+  for(let seed=0;seed<50;seed++){
+    const r=start(claw,seed);
+    for(const bear of r.plush){
+      const at=bearAt(bear.x,bear.z),direct=pickBear(at.x,at.y);
+      assert.ok(claw.directPoint(at));
+      assert.ok(Math.hypot(direct.x-bear.x,direct.z-bear.z)<1e-9);
+      const tap=decode(encode({points:[[1,0,at.x,at.y]]}));
+      advance(claw,r,tap);
+      assert.ok(Math.hypot(r.target.x-bear.x,r.target.z-bear.z)<1.1);
+    }
+  }
+});
 test('Two-axis trolley, pendulum, grip, gold bonus and chute agree on player and host',()=>{
   for(const mode of [0,1]){
     const {state:r,outcome:q}=play(claw,grab,{opt:[mode]});

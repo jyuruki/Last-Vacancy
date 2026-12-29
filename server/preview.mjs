@@ -3,6 +3,7 @@ import {stat,readFile} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import path from 'node:path';
 import {networkInterfaces} from 'node:os';
+import {versioned} from './offline.mjs';
 import {attachRooms} from './rooms.mjs';
 
 const base=path.resolve(import.meta.dirname,'../dist');
@@ -17,7 +18,7 @@ const server=createServer(async(req,res)=>{
     if(!file.startsWith(base+path.sep)||file.includes('\0'))throw Error();
     const info=await stat(file);if(!info.isFile())throw Error();
     const headers={'Content-Type':types[path.extname(file)]||'application/octet-stream','Content-Length':info.size,
-      'Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff','Cache-Control':'no-cache','Referrer-Policy':'same-origin'};
+      'Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff','Cache-Control':versioned(name.slice(1))?'public, max-age=31536000, immutable':'no-cache','Referrer-Policy':'same-origin'};
     const m=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range||'');
     const n=info.size;
     let streamOptions;

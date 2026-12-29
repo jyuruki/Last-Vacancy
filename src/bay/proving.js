@@ -1,3 +1,6 @@
+import {trialMenu,trialTargets,trialNames,trialManifest} from './weapon-trials.js';
+import {WEAPON_BY_ID} from '../data.js';
+import {handling} from './weapon-notes.js';
 import {Trip} from './trip.js';
 import {ProvingHall} from '../proving-hall.js';
 import {reserveCast} from './field-ready.js';
@@ -7,6 +10,8 @@ import {box,label,lit,ring,cyl} from './kit.js';
 import {action,bar,bodyText,line,button} from './interface.js';
 
 const noop=()=>{};
+const count=(n,label)=>n+' '+label+(n===1?'':'s');
+const record=(r,crit)=>[count(r.local.sequence,'shot'),count(r.hits,'hit'),count(r.crit,crit)].join(' · ');
 function chamber(g,settings,back){
   const w=new Space(g,'practice');
   w.private=true;
@@ -17,7 +22,8 @@ function chamber(g,settings,back){
   w.safe=({x,y,z})=>hall.canMove(x,z,y,.31,1.76);
   w.ground=()=>0;
   w.spawn={x:hall.spawn.x,y:0,z:hall.spawn.z,yaw:0,pitch:.01};
-  w.startDrill=()=>g.begin(new Drill(g,w,settings,back));
+  const Session=settings.trial?WeaponTrial:Drill;
+  w.startDrill=()=>g.begin(new Session(g,w,settings,back));
   for(const dir of [1,-1]){
     const z=dir*11.266,rot=dir>0?Math.PI:0;
     box(w.fixed,0,4.894,z,7.7,1.446,.114,'#162630');
@@ -61,7 +67,7 @@ export async function prove(g,menu,settings){
   try{await cast.ready;}catch(error){cast.release();throw error;}
   if(g.panel!==menu||g.world!==old){cast.release();return;}
   const {x,y,z,yaw,pitch}=g.p;
-  const back={space:old.id,pos:{x,y,z,yaw,pitch}};
+  const back={space:old.id,pos:{x,y,z,yaw,pitch},view:g.cameraMode,orbit:g.orbit};
   let w;
   try{w=chamber(g,settings,back);}catch(error){cast.release();throw error;}
   w.cleanup.push(cast.release);
@@ -84,10 +90,13 @@ export class Drill extends Trip{
   start(){
     super.start();
     this.started=true;
-    const t=this.mine,m=this.local,d=this.director;
+    const t=this.mine,m=this.local;
     for(const k of t.guns){k.free=k.capacity*99;k.paid=0;k.mag=k.capacity;}
     t.stock={aid:2,grenade:3,vest:1,[t.power]:2};m.armor=65;
-    const {index,hard,move,repeat}=this.settings;
+    this.setChallenge();this.g.input.reset();
+  }
+  setChallenge(){
+    const {index,hard,move,repeat}=this.settings,d=this.director;
     const e=this.enemy=d.spawn('boss',this.world.bossSpawn,{wave:18,practice:true,species:index+1,enraged:!!hard});
     this.initial=e.health;
     e.castCount=move;
@@ -96,7 +105,6 @@ export class Drill extends Trip{
     e.wakeUntil=e.nextBossAction-.002;e.spawnDepth=0;
     if(repeat)d.crewDuel.repeat=move;
     this.wave=18;
-    this.g.input.reset();
   }
   signal(event){this.event(event);}
   netPose(){return 'practice';}
@@ -145,6 +153,7 @@ export class Drill extends Trip{
     if(g.world!==this.w||this.leaving)return;
     this.leaving=true;
     await g.go(this.back.space,this.back.pos);
+    g.cameraMode=this.back.view;g.third=this.back.view!==0;g.orbit=this.back.orbit;g.camReset=true;
     if(options)g.pickDuel();
   }
   summary(){
@@ -152,7 +161,7 @@ export class Drill extends Trip{
     const p=g.open(won?'Drill complete':'Knocked down',{pause:true,label:'Proving Hall',back:()=>this.exit()});
     const health=Math.max(0,this.enemy.health);
     p.body.append(line(this.enemy.name,(this.settings.hard?'Enraged · ':'')+this.result.time.toFixed(1)+' seconds',null,won?'Defeated':Math.ceil(health)+' HP left'),
-      line('Combat',this.local.sequence+' shots · '+this.hits+' hits · '+this.crit+' weak points',null,this.broken+' interrupt'+(this.broken===1?'':'s')),
+      line('Combat',record(this,'weak point'),null,this.broken+' interrupt'+(this.broken===1?'':'s')),
       line('Damage',Math.round(this.incoming)+' taken',null,Math.round(this.initial-health)+' dealt'),
       bodyText('Practice only. No stock used or trophies awarded.'));
     p.footer.append(button('Leave',()=>this.exit()),button('Change boss',()=>this.exit(true)),button('Retry',()=>this.replay(),'primary'));
@@ -177,16 +186,79 @@ export class Drill extends Trip{
     if(this.result)return true;
     return super.act(k,phase,at,held);
   }
+  heading(){return 'Drill · '+this.time.toFixed(1)+' s';}
   hud(){
     const h=super.hud();
     h.top=[action('menu','Drill','menu')];
-    h.title='';h.hint='Practice · '+this.broken+' interrupt'+(this.broken===1?'':'s');
+    h.title='';if(!this.priming&&!this.extra)h.hint='Practice · '+this.broken+' interrupt'+(this.broken===1?'':'s');
     h.items=h.items.filter(k=>k.key!=='list');
     const m=this.local,gun=this.mine.guns[this.mine.slot];
     h.info='<div class="vitals">'+bar(Math.ceil(m.health)+' HP',m.health/m.maxHealth,'health')+
       '<span>Vest '+Math.ceil(m.armor)+' · '+this.crit+' weak hits</span></div>';
-    if(!m.knife)h.stats=this.kit.counter(gun,true);
-    h.center=h.center.replace(/Wave [^<]+/,'Drill · '+this.time.toFixed(1)+' s');
+    if(!this.priming&&!m.knife)h.stats=this.kit.counter(gun,true);
+    h.center=h.center.replace(/Wave [^<]+/,this.heading());
+    return h;
+  }
+}
+
+export class WeaponTrial extends Drill{
+  manifest(){return trialManifest(this.g.s,this.settings);}
+  setChallenge(){
+    this.clearedTargets=this.dealt=0;
+    this.targets=trialTargets(this.settings.mode).map(({type,x,z,options},i)=>{
+      const e=this.director.spawn(type,this.world.spawn.clone().set(x,0,z),options);
+      e.spawnDepth=0;e.wakeUntil=this.settings.mode===0?0:1.46+.24*i;
+      return e;
+    });
+    this.mine.guns[0].loan=true;
+    this.g.tell(trialNames[this.settings.mode]+' · Five targets',1.32);
+  }
+  tickServer(dt){
+    if(this.settings.mode===0)for(const e of this.targets)e.stationary=e.convertedUntil<=this.time;
+    super.tickServer(dt);
+  }
+  enemyEvent(e){
+    if(e.type==='enemy-hit')this.dealt+=e.damage;
+    super.enemyEvent(e);
+  }
+  kill(){if(++this.clearedTargets===this.targets.length)this.end(true);}
+  heading(){return this.clearedTargets+' / '+this.targets.length+' · '+this.time.toFixed(1)+'s';}
+  weapons(){
+    const g=this.g;
+    trialMenu(g,{settings:this.settings,back:()=>this.pause(),start:(p,choice)=>{
+      if(g.panel!==p||g.activity!==this)return;
+      Object.assign(this.settings,choice);this.replay();
+    }});
+  }
+  act(k,phase,at,held){
+    if(k==='list'||k==='book'||k==='bag'){
+      if(phase==='down')this.weapons();
+      return true;
+    }
+    return super.act(k,phase,at,held);
+  }
+  report(){
+    const g=this.g,result=this.result,plan=this.settings,gun=WEAPON_BY_ID[plan.trial];
+    const title=result?result.won?'Targets cleared':'Knocked down':'Trial paused';
+    const p=g.open(title,{label:trialNames[plan.mode],pause:true,back:result?()=>this.exit():undefined});
+    p.body.append(
+      line(gun.name,handling[gun.id],null,plan.sight),
+      line('Targets',this.clearedTargets+' of '+this.targets.length+' cleared',null,(result?.time??this.time).toFixed(1)+'s'),
+      line('Combat',record(this,'headshot'),null,Math.round(this.dealt)+' dealt'),
+      line('Damage',plan.power+' · '+(plan.tune?'Tune '+plan.tune:'Stock'),null,Math.round(this.incoming)+' taken'),
+      line('Change weapon','Switch gear or target group and restart',()=>this.weapons(),'Choose'),
+      bodyText('Practice only. No supplies used or progress awarded.')
+    );
+    p.footer.append(button('Leave',()=>this.exit()));
+    if(result)p.footer.append(button('Weapons',()=>this.weapons()),button('Retry',()=>this.replay(),'primary'));
+    else p.footer.append(button('Reset',()=>this.replay()),button('Resume',()=>g.close(),'primary'));
+  }
+  summary(){this.report();}
+  pause(){this.report();}
+  hud(){
+    const h=super.hud();
+    h.top=[action('list','Weapons','bag'),action('menu','Trial','menu')];
+    if(!this.extra&&!this.priming)h.hint=Math.round(this.dealt)+' dealt · '+this.hits+' hit'+(this.hits===1?'':'s');
     return h;
   }
 }

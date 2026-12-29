@@ -1,13 +1,15 @@
-import {clamp,dist,clone,esc} from './math.js';
-import {group,bake,dispose,clearGroup,cyl,box,ring,lit} from './kit.js';
+import {esc} from './math.js';
+import {bake,clearGroup,cyl,box} from './kit.js';
 import {el,line,button,row,grid,icon,tabs,bodyText,title} from './interface.js';
 import {preview} from './studio.js';
 import {Person} from './people.js';
 import {knightLook,knightPose} from './bell-arms.js';
-import {H,slate,block,iron,bronze,honey,pearl,blue,wine,pillar,lancet,banner,brazier,emblem,arch,rosette} from './bell-stone.js';
-import {equipment,category,stats,weapons,wearer,exchange,readLoadout,makeLoadout,blueprint,nameOf,signature,tiers,rating,rarityInk,sigils,socketsFor,
-  freePoints,totalPoints,equip,learn,choices,disciplines,legendaryChoice,forge} from './bell-data.js';
-import {routes,rituals,roomById,roomAt,keyFor,gateOpen,bellOpen,startRoom} from './bell-routes.js';
+import {slate,block,bronze,honey,wine,pillar,banner,brazier,emblem,rosette} from './bell-stone.js';
+import {equipment,category,stats,weapons,wearer,exchange,readLoadout,makeLoadout,blueprint,nameOf,signature,tiers,rating,rarityInk,sigils,
+  freePoints,equip,learn,replaceSkill,choices,disciplines,legendaryChoice,forge} from './bell-data.js';
+import {routes,rituals,roomById,roomAt,keyFor,gateOpen,bellOpen,bossRoom} from './bell-routes.js';
+
+import {destination,markPath,trailOrigin,trail,journeyStep} from './bell-trail.js';
 
 const forbidden=b=>{
   const h=b.me();
@@ -32,7 +34,7 @@ function differences(i,worn){
 }
 function gallery(g,item,opts){
   const design=blueprint[item.design],slot=design.slot;
-  const studio=preview(g,design.name,{...opts,bellBook:true,pause:true,label:chip(item),range:4.437,focus:1.167});
+  const studio=preview(g,design.name,{...opts,className:'side studio bell-display',bellBook:true,pause:true,label:chip(item),range:4.437,focus:1.167});
   clearGroup(studio.room);
   const a=studio.room;
   studio.scene.background.set('#18233b');
@@ -48,7 +50,7 @@ function gallery(g,item,opts){
   const load=readLoadout(makeLoadout(g.s.bell));
   load.items[equipment.indexOf(slot)]=item;
   if(weapons.includes(slot))load.slot=weapons.indexOf(slot);
-  const look=knightLook(load),p=new Person(null,look.body,look.clothes,'bell',look.options);
+  const look=knightLook(load,g.net.members.get(g.s.id)?.crest),p=new Person(null,look.body,look.clothes,'bell',look.options);
   studio.set(p.root);
   let t=0,zoom=false;
   studio.animate=dt=>{
@@ -118,7 +120,7 @@ function inspect(b,item,back,stall=null){
   }else{
     p.footer.append(button('Back',back));
     if(!worn)p.footer.append(button('Equip',()=>{
-      if(equip(h,item.id)){b.updateLoad();g.sound.play('clank');g.tell(nameOf(item)+' equipped');}back();
+      if(equip(h,item.id)){b.updateLoad();g.sound.play('clank');}back();
     },'primary','check'));
   }
 }
@@ -150,17 +152,23 @@ function gear(b,p,slot,sort){
   }
   p.body.append(list);
 }
-function skillPage(b,p,chosen){
+function skillPage(b,p,chosen,trading=false){
   const h=b.bookHero,selected=disciplines.flatMap(d=>d.nodes).find(n=>n[0]===chosen);
   const header=el('div','bell-skill-top');
+  p.body.classList.add('bell-lesson');
   const available=freePoints(h);
   if(selected){
     const [key,name,desc]=selected,known=h.skills.includes(key);
-    header.append(line(name,desc),button(known?'Refund':'Learn',()=>{
+    header.style.setProperty('--tone',disciplines.find(d=>d.nodes.includes(selected)).tone);
+    const full=!known&&!available;
+    const detail=line(name,trading?'Tap a checked skill to replace it with '+name+'.':desc);
+    const choose=button(trading?'Cancel':known?'Refund':full?'Replace…':'Learn',()=>{
+      if(full)return skillPage(b,p,key,!trading);
       if(!learn(h,key))return b.g.tell('Refund a skill to free a point');
       b.g.sound.play(known?'button':'charge');b.updateLoad();openBook(b,'Skills',key);
-    },known?'':'primary',known?'minus':'plus'));
-  }else header.append(bodyText('Choose a skill to inspect. Reassign your points freely.'));
+    },known||trading?'':'primary',trading?'close':known?'minus':full?'rotate':'plus');
+    header.append(detail,choose);
+  }else header.append(line('Build your knight','Mix skills from any discipline. Select one to see its effect.'));
   const tree=el('div','bell-skills');
   for(const d of disciplines){
     const strip=el('div');
@@ -168,46 +176,84 @@ function skillPage(b,p,chosen){
     strip.append(el('strong','',icon(d.icon)+esc(d.name)));
     for(const [id,name] of d.nodes){
       const got=h.skills.includes(id);
-      strip.append(button(name,()=>openBook(b,'Skills',id),(got?'learned ':'')+(chosen===id?'selected':''),got?'check':''));
+      const pick=button(name,()=>{
+        if(!trading)return openBook(b,'Skills',id);
+        if(replaceSkill(h,id,chosen)){b.g.sound.play('charge');b.updateLoad();}
+        openBook(b,'Skills',chosen);
+      },(got?'learned ':'')+(chosen===id?'selected':''),got?'check':'');
+      if(trading)pick.disabled=!got;
+      pick.setAttribute('aria-pressed',String(got));
+      if(chosen===id)pick.setAttribute('aria-current','true');
+      strip.append(pick);
     }
     tree.append(strip);
   }
-  p.body.append(header,tree);
-  if(h.skills.length)p.footer.append(button('Refund all',()=>{h.skills=[];b.updateLoad();openBook(b,'Skills',chosen);}));
+  p.body.replaceChildren(header,tree);
+  if(!trading&&h.skills.length)header.append(button('Refund all',()=>{h.skills=[];b.updateLoad();openBook(b,'Skills',chosen);}));
 }
-function mapPiece(b,r,select,pick){
-  const mini=el('div','bell-chart');
-  const points=r.layout.rooms.map(q=>({x:q.x+49,y:q.z+205,id:q.id}));
-  const sx=q=>q.x*1.615+5,sy=q=>q.y;
-  const origin=roomAt(r,b.g.p)?.id;
+const shortMap=()=>innerHeight<486&&innerWidth>=524;
+function mapPiece(b,r,select,pick,plan){
+  const side=shortMap(),mini=el('div','bell-chart');
+  const points=r.layout.rooms.map(q=>side?
+    {x:r.key==='spire'?40+q.row*56:22+q.row*42,y:24+q.col*42,id:q.id}:
+    {x:(q.x+49)*1.615+5,y:q.z+205,id:q.id});
+  const sx=q=>q.x,sy=q=>q.y;
+  const origin=trailOrigin(r,b.g.p)?.id;
   let lines='';
   for(const l of r.layout.links){
     const p=points.find(a=>a.id===l.a),q=points.find(a=>a.id===l.b);
     const open=gateOpen(r,l.gate);
-    lines+='<path d="M'+sx(p)+' '+sy(p)+' L'+sx(q)+' '+sy(q)+'" stroke="'+(open?'#728c93':'#de935e')+'" stroke-width="2.1" '+(!open?'stroke-dasharray="3 4"':'')+'/>';
+    const i=plan?.path.indexOf(l.a)??-1,j=plan?.path.indexOf(l.b)??-1;
+    const path=i>=0&&j>=0&&Math.abs(i-j)===1;
+    lines+='<path d="M'+sx(p)+' '+sy(p)+' L'+sx(q)+' '+sy(q)+'" stroke="'+(path?'#ffd886':open?'#728c93':'#de935e')+'" stroke-width="'+(path?3.83:2.1)+'" '+(!open?'stroke-dasharray="3 4"':'')+'/>';
   }
   const members=b.inArea('route:'+r.key);
-  let labels='';
+  const rect=side?'<rect x="-21" y="-21" width="42" height="42" fill="transparent"/>':'<rect x="-21" y="-15.7" width="42" height="31.4" fill="transparent"/>';
+  let labels=side?'<g fill="#ffda95"><text x="286" y="9.8" font-size="9.5" font-weight="800">N</text><path d="M296 6h11l-5 -4 M307 6l-5 4" fill="none" stroke="#ffda95" stroke-width="1.5"/></g>':'';
   for(const q of r.layout.rooms){
     const pt=points.find(a=>a.id===q.id);
     const clear=r.cleared.includes(q.id),marked=q.kind==='guardian'||rituals[q.kind]||q.kind==='lock';
     const color=clear?'#8cd5b0':q.kind==='guardian'?'#ff6e62':marked?'#ffcb6f':q.kind==='rest'?'#90cbee':'#87949c';
     const here=b.g.world.id==='route:'+r.key&&q.id===origin;
     const tag=q.id===r.checkpoint?'✦':q.kind==='treasury'?'◇':String(q.number);
-    labels+='<g data-room="'+esc(q.id)+'" transform="translate('+sx(pt)+' '+sy(pt)+')"><circle r="12" fill="'+(q.id===select?color:'#152936')+'" stroke="'+color+'" stroke-width="1.7"/><text x="0" y=".5" text-anchor="middle" dominant-baseline="central" font-size="9.5" font-weight="800" fill="'+(q.id===select?'#172431':color)+'">'+tag+'</text>';
+    labels+='<g data-room="'+esc(q.id)+'" transform="translate('+sx(pt)+' '+sy(pt)+')">'+rect+'<circle r="'+(side?15.5:12)+'" fill="'+(q.id===select?color:'#152936')+'" stroke="'+color+'" stroke-width="1.7"/><text x="0" y=".5" text-anchor="middle" dominant-baseline="central" font-size="'+(side?12.3:9.5)+'" font-weight="800" fill="'+(q.id===select?'#172431':color)+'">'+tag+'</text>';
     if(here||members.some(a=>roomAt(r,a)?.id===q.id))labels+='<circle cx="10" cy="-9" r="3.8" fill="'+(here?'white':'#b7a6ff')+'"/>';
     labels+='</g>';
   }
-  mini.innerHTML='<svg viewBox="0 -3 169 224">'+lines+labels+'</svg>';
+  const viewBox=side?'0 0 310 132':r.key==='spire'?'0 55 169 169':'0 -3 169 224';
+  mini.innerHTML='<svg viewBox="'+viewBox+'">'+lines+labels+'</svg>';
   mini.onclick=e=>{const id=e.target.closest('[data-room]')?.dataset.room;if(id)pick(id);};
   return mini;
 }
 function journeyMap(b,r,chosen){
-  const g=b.g,q=roomById(r,chosen)||roomAt(r,g.p)||roomById(r,r.checkpoint),d=routes[r.key];
-  const p=g.open(d.dungeon,{className:'bell-page',back:()=>b.book('Journey'),bellBook:true,pause:true,label:r.cleared.length+' / '+r.layout.rooms.length});
+  const g=b.g,inside=g.world.id==='route:'+r.key,origin=inside?trailOrigin(r,g.p):roomById(r,r.checkpoint);
+  const q=roomById(r,chosen)||origin,d=routes[r.key],hero=b.bookHero;
+  const p=g.open(d.dungeon,{className:'bell-page bell-path',back:()=>b.book('Journey'),bellBook:true,pause:true,label:r.cleared.length+' / '+r.layout.rooms.length});
   const lay=el('div','bell-map'),detail=el('div','bell-detail');
+  const light=button('Light path',null,'primary');
+  if(inside)p.footer.append(light);
+  let selected,upToDate='',side=shortMap();
   const pick=id=>{
+    if(selected!==id)detail.scrollTop=0;
+    selected=id;
     const room=roomById(r,id);
+    const active=destination(r,hero),fallback=active||bossRoom(r);
+    const goal=(inside&&id===origin.id?fallback:room);
+    const plan=trail(r,origin.id,goal.id),stop=plan&&roomById(r,plan.stop);
+    const enabled=active?.id===goal.id;
+    light.disabled=!plan||goal.id===origin.id&&!enabled;
+    light.textContent=enabled?'Turn off lights':goal===fallback&&id===origin.id?'Guide to guardian':'Light path';
+    light.title=light.textContent;
+    light.onclick=()=>{
+      const live=b.route(r.key);
+      if(!live||live.id!==r.id){g.close();return;}
+      markPath(live,hero,enabled?'':goal.id);
+      g.save();g.close();
+      if(!enabled&&stop){
+        g.sound.play('glass',.47,.874);
+        g.tell(stop===goal?'Follow the lanterns  ·  '+goal.name:'First  ·  '+stop.name,3,'path');
+      }else g.tell('Path lights off',1.34,'path');
+    };
     const solved=r.cleared.includes(id),text=rituals[room.kind]?.[1];
     const status=solved?'Cleared':room.kind==='guardian'?'Guardian':room.kind==='rest'?'Sanctuary':room.kind==='treasury'?'Hidden reliquary':text?'Seal':'Unfinished';
     detail.replaceChildren(title(room.number+' · '+room.name),bodyText(status+(text&&!solved?' · '+text:'')));
@@ -217,10 +263,26 @@ function journeyMap(b,r,chosen){
       const dir=n.x<room.x?'West':n.x>room.x?'East':n.z<room.z?'North':'South';
       near.append(line(dir+' · '+n.name,gateOpen(r,gate)?'':'Sealed',()=>pick(key),String(n.number)));
     }
+    if(inside&&stop){
+      const text=stop.id!==goal.id?'First  ·  '+stop.name:plan.path.length>2?'Via  ·  '+roomById(r,plan.next).name:'';
+      if(text)detail.append(bodyText(text));
+    }
     detail.append(near,bodyText('Gold marks objectives. Red marks the guardian. A star marks your checkpoint.'));
-    lay.replaceChildren(mapPiece(b,r,id,pick),detail);
+    lay.replaceChildren(mapPiece(b,r,id,pick,plan),detail);
   };
   pick(q.id);p.body.append(lay);
+  p.resize=()=>{if(side!==shortMap()){side=shortMap();pick(selected);}};
+  let next=0;
+  p.tick=dt=>{
+    if(!g.net.active||(next-=dt)>0)return;
+    next=.463;
+    const live=b.route(r.key);
+    if(live?.id!==r.id){g.close();return;}
+    const signature=live.cleared.join()+Object.keys(live.solved).filter(k=>live.solved[k].complete).join()+
+      b.inArea('route:'+r.key).map(a=>roomAt(live,a)?.id).join();
+    if(signature===upToDate)return;
+    upToDate=signature;r=live;pick(selected);
+  };
   const group=b.inArea('route:'+r.key);
   if(g.world.id==='bell')p.footer.append(button(group.length?'Join party':'Resume',()=>b.startRoute(r.key,false,true),'primary','right'));
   else if(g.world.id==='route:'+r.key)p.footer.append(button('Back to city',()=>b.returnCity(r.key)));
@@ -232,22 +294,40 @@ function journal(b,p){
   const objective=!c.watch?'Defeat the cathedral watch. Guard just before a strike. Catch a spell with the staff.':!bellOpen(c)?
     'Take either side arch. Follow the street north around the raised bridge, defeat the captain and find the expedition door beyond the market.':
     c.districts.spire?.done?'The bells are silent. Start a new route at a district door or revisit a market.':'The central doors are unsealed. Climb the Last Belfry.';
-  p.body.append(bodyText(objective));
+  p.body.classList.add('bell-journal');
+  const summary=el('div','bell-summary');
+  const g=b.g,here=g.world.id==='bell'?null:b.route(keyFor(g.world.id));
+  const step=here&&journeyStep(here,h,g.p);
+  if(step){
+    summary.append(line(step.name,step.detail));
+    if(step.lit||!step.here)summary.append(button(step.lit?'Lights off':'Light path',()=>{
+      if(b.route(here.key)?.id!==here.id){g.close();return;}
+      markPath(here,h,step.target);g.save();g.close();
+      if(!step.lit)g.sound.play('glass',.47,.874);
+      g.tell(step.lit?'Path lights off':'Follow the lanterns  ·  '+step.name,2.7,'path');
+    },step.lit?'':'primary'));
+  }else summary.append(bodyText(objective));
+  const list=el('div','bell-districts');
   for(const [key,d] of Object.entries(routes)){
     const district=c.districts[key],r=b.route(key),group=b.inArea('route:'+key);
-    let text=d.place+' · '+(district?.done?'Cleared':key==='spire'?bellOpen(c)?'Open':'Two seals':district?.captain?'Captain defeated':'Captain standing');
+    let text=d.place+' · '+(here&&r===here?'Current route':district?.done?'Cleared':key==='spire'?bellOpen(c)?'Open':'Two seals':district?.captain?'Captain defeated':'Captain standing');
     if(district?.done&&key!=='spire')text+=' · '+choices(h,c.cityId,key).keys+' market choices';
-    if(r)text+=' · '+(group.length?group.length+' inside · ':'')+'Checkpoint at '+roomById(r,r.checkpoint)?.name;
-    p.body.append(line(d.dungeon,text,r?()=>journeyMap(b,r,b.g.world.id==='route:'+key?roomAt(r,b.g.p)?.id:r.checkpoint):null,r?r.cleared.length+' / '+r.layout.rooms.length:''));
+    if(r)text+=' · '+(group.length&&here!==r?group.length+' inside · ':'')+'Checkpoint at '+roomById(r,r.checkpoint)?.name;
+    list.append(line(d.dungeon,text,r?()=>journeyMap(b,r,b.g.world.id==='route:'+key?roomAt(r,b.g.p)?.id:r.checkpoint):null,r?r.cleared.length+' / '+r.layout.rooms.length:'',r&&r===here?'selected':''));
   }
-  if(b.g.world.id!=='bell')p.footer.append(button('City',()=>b.returnCity(keyFor(b.g.world.id)),'','home'));
-  p.footer.append(button('Foyer',()=>b.toFoyer()));
+  const exits=row();
+  if(b.g.world.id!=='bell')exits.append(button('City',()=>b.returnCity(keyFor(b.g.world.id)),'','home'));
+  exits.append(button('Foyer',()=>b.toFoyer()));
+  summary.append(exits);
+  p.body.append(summary,list);
 }
 export function openBook(b,tab='Equipment',selected='',sort='Newest'){
   if(forbidden(b))return;
   const g=b.g,h=b.bookHero;
   const label='Lv '+heroLevel(h)+' · '+h.xp+' XP · '+freePoints(h)+' free';
-  const p=g.open('Knight’s book',{className:'bell-page',bellBook:true,pause:true,label,back:selected&&tab==='Equipment'?()=>openBook(b,tab):null});
+  const p=g.open('Knight’s book',{className:'bell-page bell-reader',bellBook:true,pause:true,label,back:selected&&tab==='Equipment'?()=>openBook(b,tab):null});
+  p.frame.setAttribute('aria-label','Knight’s book');
+  p.closeButton.onclick=()=>g.close();
   p.header.after(tabs(['Equipment','Skills','Journey'],tab,(_,t)=>openBook(b,t)));
   if(tab==='Equipment')gear(b,p,selected,sort);
   if(tab==='Skills')skillPage(b,p,selected);

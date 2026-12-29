@@ -49,7 +49,6 @@ export function atmosphere(w,type='city'){
   const first=sparks[0].m;
   const specks=new T.InstancedMesh(first.geometry,first.material,sparks.length);w.dynamic.add(specks);specks.frustumCulled=false;specks.count=0;
   for(const s of sparks)s.m.removeFromParent();
-  w.cleanup.push(()=>specks.dispose());
   let step=0;
   w.update.push((dt,p)=>{
     step+=dt;if(step<.037)return;step=0;

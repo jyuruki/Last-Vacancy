@@ -74,6 +74,11 @@ if (all(greaterThanEqual(fixtureCell, ivec3(0))) && all(lessThan(fixtureCell, fi
       #ifdef LV_LEGACY_DECAY
         falloff = pow(d2, .5 * emission.a);
       #endif
+      #ifdef LV_SOFT_ACTORS
+        // Roll each lamp off toward 2.5 so a nearby bulb cannot wash all the
+        // colour out of a moving resident. Keep its hue and distant falloff.
+        falloff += .4 * window * window * max(emission.r, max(emission.g, emission.b));
+      #endif
       vec3 lightColor = emission.rgb * (window * window / max(falloff, 0.01));
       float invRange = inversesqrt(max(d2, 0.0001));
       #ifdef LV_ROUGH_ROOM
@@ -104,7 +109,8 @@ if (all(greaterThanEqual(fixtureCell, ivec3(0))) && all(lessThan(fixtureCell, fi
 `;
 
 export class FixtureLighting {
-  constructor(sources) {
+  constructor(sources, {softActors=false}={}) {
+    this.softActors = softActors;
     this.sources = sources;
     this.legacyDecay = sources.some(light => light.decay && light.decay !== 2);
     this.materials = new Map();
@@ -187,6 +193,7 @@ export class FixtureLighting {
         if (!material.isMeshStandardMaterial || this.materials.has(material)) continue;
         const compile = material.onBeforeCompile, cacheKey = material.customProgramCacheKey;
         const originalKey = cacheKey.call(material);
+        const soft = this.softActors && node.isSkinnedMesh;
         const release = () => {
           material.removeEventListener('dispose', release);
           material.onBeforeCompile = compile;
@@ -198,11 +205,12 @@ export class FixtureLighting {
         material.onBeforeCompile = (shader, renderer) => {
           compile.call(material, shader, renderer);
           Object.assign(shader.uniforms, this.uniforms);
+          if (soft) shader.fragmentShader = '#define LV_SOFT_ACTORS\n' + shader.fragmentShader;
           if (this.legacyDecay) shader.fragmentShader = '#define LV_LEGACY_DECAY\n' + shader.fragmentShader;
           shader.vertexShader = 'varying vec3 vFixturePosition;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + vertex);
           shader.fragmentShader = fragmentUniforms + shader.fragmentShader.replace('#include <lights_fragment_end>', fragmentLight + '\n#include <lights_fragment_end>');
         };
-        material.customProgramCacheKey = () => originalKey + (this.legacyDecay ? '/legacy-fixtures-2' : '/native-fixtures-2');
+        material.customProgramCacheKey = () => originalKey + (this.legacyDecay ? '/legacy-fixtures-2' : '/native-fixtures-2') + (soft ? '/actor-1' : '');
         material.needsUpdate = true;
       }
     });

@@ -1,9 +1,10 @@
-import {group,box,blob,cyl,ring,shadow,rod,beam,lit,glass,bake,dispose,label,paint,glow,join,v3} from './kit.js';
-import {rng,dist,TAU,clamp,mix,pick,damp,wrap,bearing} from './math.js';
-import {routes,rituals,roomById} from './bell-routes.js';
+import {group,box,blob,cyl,ring,rod,lit,glass,bake,label,glow,join,v3} from './kit.js';
+import {dist,TAU,clamp,damp,wrap} from './math.js';
+import {rituals,roomById} from './bell-routes.js';
 import {grateHot,grateOffsets,heatOK,clockHeat,jetOpen,prismGoal,bars,opLabel} from './bell-rituals.js';
-import {H,slate,block,iron,mortar,rim,pearl,bronze,honey,fire,blue,rose,wine,indigo,tiles,pillar,arch,lancet,rosette,keep,brazier,bell,emblem,banner,stoneWall,gate} from './bell-stone.js';
-import {treasure} from './bell-city.js';
+import {H,slate,block,iron,pearl,bronze,honey,fire,blue,rose,pillar,arch,brazier,bell,emblem} from './bell-stone.js';
+import {treasure} from './bell-chest.js';
+import {clearGrip,gripPull,pullHeight} from './bell-contact.js';
 const spark='#ffe37c',white='#fffce3';
 function wheel(parent){
   const o=group(parent,0,1.171,.199);
@@ -32,15 +33,71 @@ export function pourBowl(parent){
   cyl(a,.075,.073,.103,.157,.014,lit('#ffb52d'),9);
   return bake(a);
 }
+// Handles stay on the reach line while the swinging end of a chime moves
+// away from it. The cord joins the two ends after every update.
+function pullHandle(parent,type){
+  const grip=group(parent);
+  const radius=type==='chime'?.127:type==='rope'?.245:.189;
+  const ink=type==='rope'?lit(spark):honey;
+  ring(grip,0,.072,0,radius,.045,ink,0,0,0,16);
+  cyl(grip,0,.09,0,.052,.328,'#693c2e',9);
+  for(const y of [-.057,.241])cyl(grip,0,y,0,.071,.046,bronze,9);
+  bake(grip);
+  grip.name='Pull handle';
+  grip.position.y=pullHeight(type,0);
+  return grip;
+}
+function makeChime(active,n){
+  const clapper=group(active,0,3.259,0);
+  bell(clapper,0,-1.458,0,.814);
+  // Repeat the gold sequence on the opposite face for walkers coming
+  // back from the belfry. Match the angle of the tapered bronze casting.
+  for(const side of [0,Math.PI])for(let j=0;j<n;j++){
+    const inset=group(clapper,0,0,0,side+(j-(n-1)*.5)*.433);
+    box(inset,0,-.79,.553,.143,.471,.115,lit(spark),0,0,-.219);
+  }
+  bake(clapper);clapper.name='Chime '+n;
+  const grip=pullHandle(active,'chime');
+  const cord=cyl(active,0,0,0,.035,1,bronze,7),top=v3(),base=v3();
+  const light=ring(active,0,.079,0,.997,.038,lit(blue));
+  return (time,bars,pull)=>{
+    light.visible=bars>=n;
+    const tilt=pull*.443+(light.visible?.086*Math.sin(time*4)*(1-pull):0);
+    clapper.rotation.x=tilt;
+    grip.position.y=pullHeight('chime',pull);
+    top.set(0,3.259-1.521*Math.cos(tilt),-1.521*Math.sin(tilt));
+    base.set(0,grip.position.y+.245,0);
+    join(cord,top,base,.035);
+  };
+}
+// The strike shares the host impact time with damage and the red ring.
+// Gravity acts over the last 4.3 m. The winch then lifts the head clear.
+export function forgeHeight(now,impact){
+  if(!impact)return 4.3;
+  const since=now-impact;
+  if(since<0)return 4.3-4.905*Math.max(0,Math.sqrt(4.3/4.905)+since)**2;
+  const rise=clamp((since-.181)/.748);
+  return 4.3*rise**2*(3-2*rise);
+}
 function display(w,r,o,q,d){
   const b=w.g.bell,i=o.index,a=group(w.fixed,o.x,o.y,o.z,o.angle);
-  const active=group(w.dynamic,o.x,o.y,o.z,o.angle),c=d.color,metal=d.metal;
+  const active=group(w.dynamic,o.x,o.y,o.z,o.angle);
   const getR=()=>b.route(r.key)||r;
   const state=()=>b.live(w.id)?.states?.[q.id]||{};
   const sol=()=>getR().solved[q.kind]||{};
   const time=()=>b.live(w.id)?.time||0;
+  const pull=()=>{
+    const h=b.live(w.id)?.heroes?.find(h=>h.channel===o.id&&!h.down);
+    return h?gripPull(h.progress):0;
+  };
   const opened=()=>o.type==='find'?w.g.s.bell.found.includes(r.id+'/'+o.id):getR().cleared.includes(q.id);
-  const hide=()=>!!sol().complete||opened()&&['cache','find','rope','drain','plate'].includes(o.type);
+  const hide=()=>{
+    if(sol().complete||opened()&&['cache','find','rope','drain','plate'].includes(o.type))return true;
+    if(o.type==='hammer')return !!state().dropped;
+    if(o.type==='wheel')return (sol().turns?.[i]||0)>=2;
+    if(o.type==='drain')return !state().water||i!==(state().shining||0);
+    return o.type==='rope'&&state().cool>time();
+  };
   const title=()=>opLabel(o,q,getR(),state(),time(),b.me());
   const use=()=>o.type==='exit'?b.leave():b.use(o.id);
   const solid=(width,depth,height=1.25)=>w.solid(o.x,o.y+height/2,o.z,width,height,depth,{owner:o.id});
@@ -81,6 +138,7 @@ function display(w,r,o,q,d){
       glow(shine,0,0,0,.793,spark);
       solid(.894,.768,1.643);
       const spray=group(active);
+      const refuge=fight?ring(active,0,.17,0,2.523,.044,lit('#96f4f2'),H,0,0,28):null;
       if(!fight){
         arch(a,0,0,-.625,2.113,3.253,0,slate,.341,.637,false);
         cyl(a,0,2.353,-.476,.327,.518,bronze,9,1,H);
@@ -94,8 +152,13 @@ function display(w,r,o,q,d){
       tick.push((dt,t,p,s)=>{
         const n=p.turns?.[i]||0;
         if(!fight){spray.visible=jetOpen(t,i)&&n<2;spray.scale.z=.963+.114*Math.sin(t*25);}
+        if(refuge){
+          refuge.visible=s.water>0&&!opened();
+          refuge.position.y=.105+Math.max(0,(s.water||0)*.259-.08);
+        }
         shine.visible=fight?s.water>0&&i===(s.shining||0):n<2;
         x.rotation.z=damp(x.rotation.z,fight?(s.shining||0)*H:n*2.217,7,dt);
+        o.spin=x.rotation.z;
       });break;
     }
     case 'mirror':{
@@ -154,10 +217,14 @@ function display(w,r,o,q,d){
       tick.push((dt,t,p)=>{metal.visible=heatOK(t)&&!p.complete;light.visible=metal.visible;line.visible=!p.complete;line.scale.x=.071+clockHeat(t)*1.3;});
       solid(1.746,.823);break;
     }
-    case 'pot':
+    case 'pot':{
       cyl(a,0,.528,0,.529,1.027,iron,10,1.31);cyl(a,0,1.043,0,.594,.057,lit(honey),10);
       for(const s of [-1,1])brazier(a,s*.993,0,-.183,fire,1.081);
-      pourBowl(a).position.set(0,1.126,.433);
+      const ladle=pourBowl(active);
+      ladle.position.set(0,1.126,.433);
+      tick.push((dt,t,p)=>{
+        ladle.visible=!b.live(w.id)?.heroes?.some(h=>h.carry===o.room)&&!p.complete;
+      });
       for(let j=0;j<3;j++){
         const x=q.x-o.x,z=q.z-o.z+grateOffsets[j],length=q.w-.967;
         box(a,x,.065,z,length,.116,1.571,iron);
@@ -168,6 +235,7 @@ function display(w,r,o,q,d){
         tick.push((dt,t,p)=>{flames.visible=!p.complete&&grateHot(t,j);flames.scale.y=.853+.253*Math.sin(t*21.1);});
       }
       solid(1.383,1.37);break;
+    }
     case 'mould':{
       box(a,0,.482,0,1.734,.961,1.102,block);
       box(a,0,.968,0,1.377,.08,.683,iron);
@@ -175,47 +243,59 @@ function display(w,r,o,q,d){
       tick.push((dt,t,p)=>{fill.visible=!!p.complete;});solid(1.784,1.203);break;
     }
     case 'hammer':{
-      const chain=group(a);
-      rod(chain,[0,.811,0],[0,5.423,0],.048,bronze);
-      ring(chain,0,1.131,0,.193,.047,honey,0);
-      for(const t of [-1,1])pillar(a,q.x-o.x+t*4.94,0,q.z-o.z,6.112,.491,iron);
+      const grip=pullHandle(active,'hammer');
+      const cable=rod(active,[0,1.294,0],[0,6.067,0],.048,bronze);
+      for(const t of [-1,1]){
+        pillar(a,q.x-o.x+t*4.94,0,q.z-o.z,6.112,.491,iron);
+        w.solid(q.x+t*4.94,q.y+3.056,q.z,1.187,6.112,1.187);
+      }
       box(a,q.x-o.x,6.067,q.z-o.z,10.141,.834,.761,iron);
       const weight=group(active,q.x-o.x,4.272,q.z-o.z);
       box(weight,0,.537,0,2.976,1.073,2.531,iron);
       box(weight,0,.176,0,3.037,.211,2.578,bronze);
       cyl(weight,0,3.468,0,.239,5.55,bronze,8);
       const ring1=ring(active,q.x-o.x,.054,q.z-o.z,4.316,.059,lit(rose));
+      bake(weight);weight.name='Forge hammer';
+      let impact=0;
       tick.push((dt,t,p,s)=>{
-        const target=s.dropped?4.3*clamp((s.dropped-t)*3.634):p.complete?0:4.3;
-        weight.position.y=damp(weight.position.y,target,s.dropped?27:5,dt);ring1.visible=!p.complete;chain.visible=!p.complete;
-      });
-      chain.userData.mobile=true;break;
+        grip.position.y=pullHeight('hammer',pull());
+        cable.scale.y=6.067-(grip.position.y+.235);
+        cable.position.y=6.067-cable.scale.y/2;
+        cable.visible=grip.visible=!p.complete;
+        if(s.dropped)impact=s.dropped;
+        weight.position.y=forgeHeight(t,impact);
+        ring1.visible=!p.complete;
+      });break;
     }
     case 'chime':{
       arch(a,0,0,0,2.491,3.934,0,slate,.358,.474,false);
-      const clapper=group(active,0,3.259,0);
-      bell(clapper,0,-1.458,0,.814);
-      rod(clapper,[0,-1.547,0],[0,-2.471,0],.046,bronze);
-      const n=bars(q)[i];for(let j=0;j<n;j++)box(a,(j-(n-1)*.5)*.276,1.112,.287,.147,.552,.083,lit(spark));
-      const light=ring(active,0,.079,0,.997,.038,lit(blue));
-      tick.push((dt,t,p)=>{light.visible=p.bars>=n;clapper.rotation.x=light.visible?.086*Math.sin(t*4):0;});break;
+      for(const side of [-1,1])w.solid(o.x+side*1.4245,o.y+1.279,o.z,.423,2.558,.541);
+      const swing=makeChime(active,bars(q)[i]);
+      tick.push((dt,t,p)=>swing(t,p.bars,pull()));break;
     }
     case 'plate':{
       cyl(a,0,.023,0,1.793,.063,iron,12);ring(a,0,.086,0,1.76,.088,bronze);
       const litPlate=emblem(active,0,.112,0,1.519,lit(honey),7);bake(litPlate);
-      tick.push((dt,t,p,s)=>{litPlate.visible=!opened()&&!(s.cooldown?.[i]>t);});break;
+      const heat=ring(active,0,.107,0,1.666,.052,lit(fire),H,0,0,14);
+      tick.push((dt,t,p,s)=>{
+        const cooling=(s.cooldown?.[i]||0)-t;
+        litPlate.visible=!opened()&&cooling<=0;
+        heat.visible=!opened()&&cooling>0;
+        if(heat.visible){const r=clamp(cooling/14.775,.035,1);heat.scale.setScalar(1.666*r);}
+      });break;
     }
     case 'rope':{
-      const rope=group(active);
-      rod(rope,[0,1.115,0],[0,11.885,0],.053,bronze);
-      ring(rope,0,1.154,0,.277,.078,lit(spark),0);
+      const rope=pullHandle(active,'rope');
+      const cord=rod(active,[0,1.4,0],[0,11.885,0],.053,bronze);
       const metal=bell(active,q.x-o.x,9.119,q.z-o.z,2.863,bronze);bake(metal);
       const shield=ring(active,q.x-o.x,.114,q.z-o.z,2.853,.109,lit(blue));
       tick.push((dt,t,p,s)=>{
         shield.visible=s.bellUntil>t;
-        const y=shield.visible?2.276:9.454;
+        const y=shield.visible?2.878:9.454;
         metal.position.y=damp(metal.position.y,y,shield.visible?12:3,dt);
-        rope.visible=!opened()&&!(s.cool>t);
+        const tug=pull();rope.position.y=pullHeight('rope',tug);
+        cord.scale.y=11.885-(rope.position.y+.258);cord.position.y=11.885-cord.scale.y/2;
+        cord.visible=rope.visible=!opened()&&(!(s.cool>t)||tug>.076);
       });break;
     }
   }
@@ -226,7 +306,8 @@ function display(w,r,o,q,d){
     tick.push((dt,t,p)=>{jewel.visible=!p.complete&&(o.type!=='wheel'||(p.turns?.[i]||0)<2);jewel.rotation.y=t;jewel.position.y=2.622+.084*Math.sin(t*3.229);});
   }
   if(o.type!=='plate'){
-    const item=w.focus(o.id,o.x,o.y+height,o.z,title,use,{r:o.reach,size:o.type==='exit'?1.14:.833,hidden:hide,through:false,bias:-.14});
+    const item=w.focus(o.id,o.x,o.y+height,o.z,title,use,{r:o.reach,size:o.type==='exit'?1.14:.833,hidden:hide,
+      front:p=>clearGrip(w,p,o,o.focusPos||o),through:true,bias:-.14});
     if(o.type==='soul')tick.push((dt,t,p,s)=>{
       const pt=s.soul||p.soul||o;
       item.x=pt.x;item.z=pt.z;o.focusPos=pt===o?null:pt;

@@ -1,21 +1,34 @@
-import {clamp,dist,range,forward,bearing,wrap,id,TAU,mix,offset,damp} from './math.js';
-import {weapons,battleStats,readLoadout} from './bell-data.js';
-import {cityEncounter,cityFoes,roomAt,roomById,trackEvent,keyFor,rituals,checkpoint,startRoom} from './bell-routes.js';
-import {enemyDef,createEnemy,runEnemy,insideAttack} from './bell-foes.js';
+import {clamp,dist,range,bearing,wrap,offset} from './math.js';
+import {clearGrip} from './bell-contact.js';
+import {aidReach,helper,liftAt,riseTime} from './bell-aid.js';
+import {drinkTime,sipAt} from './bell-flask.js';
+import {battleStats,readLoadout} from './bell-data.js';
+import {cityEncounter,cityFoes,roomAt,roomById,trackEvent,keyFor,rituals,checkpoint} from './bell-routes.js';
+import {createEnemy,runEnemy,battleAt,pursuing} from './bell-foes.js';
+import {advanceArrow,arrowFlight} from './bell-arrows.js';
+import {armorPoint,guardPoint,impactTime} from './bell-impact.js';
+import {bladeRange,planStrike,plantStrike} from './bell-reach.js';
+import {attackTiming} from './bell-blades.js';
+import {leadFoot,evadeCover,evadeTime,evadeRest,evadeStep} from './bell-evade.js';
+import {advanceGuard,counterSpan,perfectGuard,raiseGuard,releaseGuard} from './bell-guard.js';
+import {glassAngle,holdingPane,spellContact} from './bell-spells.js';
 import {operate,completeOperation,updateRituals} from './bell-rituals.js';
 
 const yes=data=>({ok:true,data});
 const no=(reason='')=>({ok:false,reason});
 const charge=h=>h.drawing?clamp(h.drawTime/(h.nock?.392:.998)):0;
+const commandWindow=.228;
 export const readyTime=(s)=>s.has('harrier')?.315:.47;
 export const packetHero=h=>({
   id:h.id,hp:Math.ceil(h.hp),max:h.stats.hp,stamina:h.stamina,cap:h.stats.stamina,slot:h.slot,panes:h.panes,capacity:h.stats.panes,
-  down:h.down,wait:Math.max(0,3-h.downTime),flasks:h.flasks,drawing:h.drawing,draw:charge(h),nock:h.nock,
-  guard:h.guard,parry:h.guard&&h.guardTime<.286,opportunity:h.opportunity,stun:h.stun,
-  action:h.action,progress:h.action?clamp(h.t/h.duration):0,hit:h.hit,swing:h.swing,carry:h.carry,channel:h.subject?.id,
-  safe:h.safe,roll:h.stats.roll,dodgeYaw:h.dodgeYaw,flight:!!h.stats.signature.flight,look:h.look
+  preparing:h.slot===3&&h.pending?.type==='press'&&!h.pending.loose||undefined,
+  down:h.down,wait:Math.max(0,3-h.downTime),rising:h.rising||undefined,flasks:h.flasks,drawing:h.drawing,draw:charge(h),nock:h.nock,
+  wide:h.slot===1&&h.stats.has('brine')||undefined,full:h.slot===1&&h.panes>=h.stats.panes||undefined,
+  guard:h.guard,parry:perfectGuard(h),rearm:!!h.rearm,opportunity:h.opportunity,opening:h.opportunity?h.grace/counterSpan(h.stats):undefined,stun:h.stun,
+  action:h.action,clash:h.clash||undefined,progress:h.action?clamp(h.t/h.duration):0,hit:h.hit,swing:h.swing,carry:h.carry,channel:h.subject?.id,
+  plant:h.plant,lead:h.action==='evade'?h.lead:undefined,cooldown:h.dash||undefined,slip:h.action==='evade'&&h.invincible>0||undefined,
+  safe:h.safe,roll:h.stats.roll,dodgeYaw:h.dodgeYaw,flight:!!h.stats.signature.flight,veil:h.stats.signature.veil||undefined,look:h.look
 });
-const activeSkills=h=>[h.load.xp,...h.load.skills].join('/');
 function refreshStats(h,full=false){
   const old=h.stats;
   h.stats=battleStats(h.load,h.slot);
@@ -32,8 +45,9 @@ function refreshStats(h,full=false){
   }
 }
 function clear(h){
+  h.advance=h.plant=h.answer=h.reply=undefined;h.clash=0;h.rising=0;
   h.action='';h.drawing=h.guard=h.nock=false;h.t=0;h.swing=0;h.chain=0;h.pending=null;
-  h.carry='';h.opportunity='';h.charged=0;h.exhaust=0;h.subject=null;
+  h.carry='';h.opportunity='';h.rearm=0;h.lifted=h.timed=false;h.charged=0;h.exhaust=0;h.subject=null;
 }
 export function newHero(actor,load){
   const h={id:actor.id,p:actor,load,slot:load.slot,guardTime:0,drawTime:0,safe:true,invincible:0,stun:0,hit:0,streak:0,
@@ -45,6 +59,7 @@ function spend(h,cost){
   h.stamina-=cost;h.exhaust=.517;return true;
 }
 export function startAction(h,name,duration,contact=5,subject=null){
+  h.advance=h.plant=h.reply=undefined;h.clash=0;
   h.action=name;h.t=0;h.duration=duration;h.contact=contact;h.subject=subject;
   h.guard=false;h.drawing=false;h.pending=null;h.struck=false;
 }
@@ -57,6 +72,9 @@ export class BellArena{
     this.w=world;this.city=city;this.io=io;this.space=world.id;this.key=keyFor(world.id);
     this.route=world.id==='bell'?null:city.routes[this.key];
     this.time=0;this.serial=0;this.heroes=new Map();this.foes=new Map();this.groups=new Map();
+    // A projectile keeps the attacker's equipped effects at release. The
+    // host alone needs them and this table never enters a view packet.
+    this.releaseStats=new WeakMap();
     this.shots=[];this.hazards=[];this.devices=world.devices;this.states={};this.clock=0;
   }
   fx(kind,at,detail={}){
@@ -74,7 +92,7 @@ export class BellArena{
   }
   get room(){return this.route?.layout.rooms||[];}
   groupAt(p,pad=0){
-    if(!this.route)return cityEncounter(p);
+    if(!this.route)return cityEncounter(p,pad);
     return roomAt(this.route,p,pad)?.id||'';
   }
   cleared(room){return this.route?this.route.cleared.includes(room):!!this.city.cityCleared[room]||room==='watch'&&this.city.watch;}
@@ -124,7 +142,7 @@ export class BellArena{
       this.shots.length=0;this.hazards.length=0;
     }
     this.io.clear(this,g);
-    for(const h of this.heroes.values())if(!h.down&&this.groupAt(h.p,3)===g.key){
+    for(const h of this.heroes.values())if(!h.down&&(this.route?this.groupAt(h.p,3):battleAt(this,h.p))===g.key){
       h.stamina=h.stats.stamina;
       if(['rest','entry','guardian'].includes(g.where.kind)||g.key==='watch'||g.key.endsWith('captain')){
         h.hp=h.stats.hp;h.flasks=h.stats.flasks;h.escaped=false;
@@ -139,7 +157,7 @@ export class BellArena{
   living(){return [...this.heroes.values()].filter(h=>!h.down&&!h.p.away);}
   command(actor,d){
     const h=this.heroes.get(actor.id);
-    if(!h||actor.space!==this.space)return no();
+    if(!h||actor.away||actor.space!==this.space)return no();
     h.p=actor;
     if(h.down){
       if(d.type==='rise'&&h.downTime>=3){
@@ -156,21 +174,36 @@ export class BellArena{
       this.visit(actor,d.load);return yes();
     }
     if(d.type==='break'){h.drawing=h.guard=false;h.pending=null;return yes();}
-    if(d.type==='guardEnd'){h.guard=false;if(h.pending?.type==='guard'&&h.slot!==3)h.pending=null;return yes();}
-    if(d.type==='loose'&&!h.drawing&&h.pending?.type==='press'){if(d.cancel)h.pending=null;else h.pending.loose=true;return yes();}
+    if(d.type==='guardEnd'){releaseGuard(h,d.tap===true);return yes();}
+    if(d.type==='loose'&&h.slot===3&&!h.drawing&&h.pending?.type==='press'){
+      // A held Draw may start as soon as the other thumb taps Nock.
+      // A brief touch outside the normal input window must not queue
+      // a stray arrow several tenths of a second after the lift.
+      if(d.cancel||h.t<=h.duration-commandWindow)h.pending=null;
+      else h.pending.loose={yaw:actor.yaw,pitch:actor.pitch};
+      return yes();
+    }
     if(d.type==='drop'&&h.carry){h.carry='';this.hint(h,'Brass returned to the furnace');return yes();}
     if(h.stun>0)return no();
     if(d.type==='aid'){
       const other=this.heroes.get(d.target);
-      if(h.carry||h.action||!other?.down||dist(actor,other.p)>2.473||!canSee(this.w,actor,other.p))return no('Get closer to your companion');
-      startAction(h,'aid',h.stats.has('mercy')?1.324:2.353,.923,{id:other.id});
+      if(h.carry||h.action||!other?.down||!aidReach(this.w,actor,other.p))return no('Get closer to your companion');
+      if(helper(this.heroes.values(),other.id))return no('A companion is helping them');
+      startAction(h,'aid',h.stats.has('mercy')?1.324:2.353,liftAt,{id:other.id});
       return yes();
     }
     if(d.type==='use'){
       const obj=this.devices?.get(d.id);
       const at=obj?.type==='soul'?this.states[obj.room]?.soul||obj:obj;
-      if(!obj||range(at,h.p)>(obj.reach||3.063)||h.action)return no('Move a little closer');
+      if(h.action)return no('Finish the current move first');
+      if(!obj||range(at,h.p)>(obj.reach||3.063))return no('Move a little closer');
       if(obj.room&&obj.room!==key&&!obj.far)return no('Enter the chamber first');
+      if(!clearGrip(this.w,actor,obj,at))return no('Move around the obstacle');
+      if(!['market','font','find','light','crystal'].includes(obj.type)){
+        for(const other of this.heroes.values()){
+          if(other!==h&&!other.down&&!other.p.away&&other.action&&other.subject?.id===obj.id)return no('A companion is using it');
+        }
+      }
       return operate(this,h,obj);
     }
     if(h.carry)return no('Take the brass to the mould');
@@ -178,10 +211,11 @@ export class BellArena{
       if(h.dash>0||h.action&&h.t/h.duration<.72&&h.action!=='aid')return no();
       if(!spend(h,h.stats.roll))return no('Recover stamina');
       h.dodgeYaw=Number.isFinite(d.yaw)?wrap(d.yaw):wrap(actor.yaw+Math.PI);
-      h.invincible=h.stats.signature.veil?.469:.354;h.dash=.678;h.rollTime=.495;
+      h.lead=leadFoot(h.dodgeYaw,actor.yaw);
+      h.invincible=evadeCover(h.stats.signature.veil);h.dash=evadeRest;h.rollTime=evadeTime;
       h.combo=0;h.chain=0;
-      startAction(h,'evade',.495);this.fx('evade',h.p,{yaw:h.dodgeYaw});
-      return yes({yaw:h.dodgeYaw});
+      startAction(h,'evade',evadeTime);this.fx('evade',h.p,{yaw:h.dodgeYaw});
+      return yes({yaw:h.dodgeYaw,lead:h.lead,flight:!!h.stats.signature.flight,cover:h.invincible,after:h.stamina});
     }
     if(d.type==='loose'){
       if(!h.drawing||h.slot!==3)return no();
@@ -191,28 +225,31 @@ export class BellArena{
       h.nock=false;startAction(h,'shot',.436);this.arrow(h,pull);return yes();
     }
     if(h.action){
-      if(h.t>h.duration-.228&&['press','guard','swap','flask'].includes(d.type)&&!h.pending)h.pending={type:d.type,slot:d.slot};
+      const draw=h.slot===3&&d.type==='press'&&(h.action==='nock'||h.action==='shot');
+      if(!h.pending&&(draw||h.t>h.duration-commandWindow&&['press','guard','swap','flask'].includes(d.type)))
+        h.pending={type:d.type,slot:d.slot};
       return no();
     }
     if(d.type==='swap'){
       if(h.swap>0||!Number.isInteger(d.slot)||d.slot<0||d.slot>3)return no();
       h.guard=false;h.drawing=false;h.swap=.192;h.slot=d.slot;h.swing=h.chain=0;
-      h.opportunity='';h.nock=false;refreshStats(h);
+      h.opportunity='';h.answer=undefined;h.clash=0;h.nock=false;refreshStats(h);
       this.fx('switch',h.p,{slot:d.slot});return yes();
     }
     if(d.type==='flask'){
       if(h.hp>=h.stats.hp)return no('Already at full health');
       if(!h.flasks)return no('Refill at a sanctuary');
-      startAction(h,'flask',1.13,.59);return yes();
+      startAction(h,'flask',drinkTime,sipAt);return yes();
     }
     if(d.type==='guard'){
+      if(h.guard&&h.lifted){h.lifted=false;return yes();}
       if(h.guard||h.drawing)return no();
       if(h.stamina<7)return no('Recover stamina');
       if(h.slot===3){
         if(h.nock)return no();
         startAction(h,'nock',readyTime(h.stats),.836);return yes();
       }
-      h.guard=true;h.guardTime=0;
+      raiseGuard(h);
       this.fx('guard',h.p,{slot:h.slot});return yes();
     }
     if(d.type!=='press')return no();
@@ -225,8 +262,14 @@ export class BellArena{
     if(!spend(h,cost))return no('Recover stamina');
     h.swing=h.chain>0&&!free?(h.swing%(h.slot===0?3:h.slot===2?2:1))+1:1;
     h.opportunity='';
-    const timing=free?counter==='counter'?[.781,.372]:[.564,.293]:h.slot===0?[[.492,.355],[.54,.362],[.719,.417]][h.swing-1]:h.slot===2?h.swing===2?[1.066,.503]:[.871,.462]:[.676,.372];
-    startAction(h,free?counter:'attack',...timing);
+    const action=free?counter:'attack';
+    startAction(h,action,...attackTiming(h.slot,action,h.swing));
+    if(h.slot===2||action==='riposte'){
+      const spec=bladeRange(h);
+      h.advance=planStrike(h,this.targetList(h,spec.range,spec.arc));
+    }
+    if(action==='riposte')h.reply=h.answer;
+    h.answer=undefined;
     this.fx('swing',h.p,{slot:h.slot,yaw:h.p.yaw,swing:h.swing});
     return yes();
   }
@@ -239,7 +282,7 @@ export class BellArena{
   hit(h,e,base,stagger=0,flags={}){
     if(e.hp<=0||h.down)return;
     if(e.shield){this.fx('shielded',e);this.hint(h,'Break the gold choir first');return;}
-    const s=h.stats;
+    const s=flags.stats||h.stats;
     h.streak++;
     const hit=base*(flags.flat?1:s.dmg)*(s.has('first')&&e.hp>=e.max?1.25:1)*(e.fracture>0?1.26:1)*
       (e.stun>0?1.194:1)*(s.runes.echo&&h.streak%3===0?1.18:1);
@@ -254,17 +297,16 @@ export class BellArena{
       this.stagger(e,e.boss?1.521:1.199);
       this.fx('break',e);
     }
-    this.fx('cut',e,{amount:Math.ceil(hit),from:h.id,critical:base>=48});
-    if(!e.hp)this.defeat(e,h);
+    this.fx('cut',e,{point:flags.point,amount:Math.ceil(hit),from:h.id,critical:base>=48});
+    if(!e.hp)this.defeat(e,h,s);
   }
   stagger(e,seconds){
     e.poise=0;e.stun=seconds;e.immune=seconds+(e.boss?6.32:.548);e.attack=null;e.delay=.466;
   }
-  defeat(e,h){
+  defeat(e,h,stats=h?.stats){
     if(e.dead)return;e.dead=true;e.attack=null;e.death=.587;
     if(h){
-      const s=h.stats;
-      h.hp=Math.min(s.hp,h.hp+(s.has('ravenous')?6:0)+(s.runes.sun||0)*4);
+      h.hp=Math.min(h.stats.hp,h.hp+(stats.has('ravenous')?6:0)+(stats.runes.sun||0)*4);
     }
     this.fx('defeat',e,{kindName:e.kind});
     if(e.kind==='choir'){
@@ -280,17 +322,23 @@ export class BellArena{
     if(h.slot===1)return this.lightning(h);
     const count=h.swing||1,p=h.p;
     const base=hard?87:riposte?68*(s.signature.dawn?1.85:1)*(s.has('riposte')?1.36:1):axe?[43,71][count-1]:[23,26,39][count-1];
-    const targets=this.targetList(h,riposte?3.36:axe?2.624:2.04,riposte?.95:axe?1.454:1.132);
+    const spec=bladeRange(h),targets=this.targetList(h,spec.reach,spec.arc);
+    if(riposte&&h.reply){
+      const first=targets.findIndex(e=>e.id===h.reply);
+      if(first>0)targets.unshift(...targets.splice(first,1));
+    }
     const stagger=hard?93:riposte?40:axe?29+13*count:6+count*4;
     for(const e of targets.slice(0,riposte?1:axe?6:3)){
-      this.hit(h,e,base,stagger);
+      this.hit(h,e,base,stagger,{point:armorPoint(h,e)});
       if(hard&&s.signature.sunder)e.fracture=4;
     }
     if(targets.length&&s.has('momentum')&&(axe?count===2:count===3))h.stamina=Math.min(s.stamina,h.stamina+16);
-    if(s.has('reprisal')&&h.charged>0){
-      this.shock(h,26,3.667);h.charged=0;
-    }
-    this.fx('slash',p,{yaw:p.yaw,wide:axe,heavy:hard||riposte,side:count===2?-1:1});
+    if(targets.length)this.reprisal(h);
+    this.fx('slash',p,{yaw:p.yaw,slot:h.slot,swing:count,action:h.action,plant:h.plant,long:h.look?.[0]?.[0]==='sword-1'});
+  }
+  reprisal(h){
+    if(!h.stats.has('reprisal')||h.charged<=0)return;
+    h.charged=0;this.shock(h,26,3.667);
   }
   shock(h,base,r){
     for(const e of this.targetList(h,r,Math.PI))if(e.hp>0)this.hit(h,e,base,24);
@@ -310,17 +358,16 @@ export class BellArena{
       next=[...this.foes.values()].filter(o=>o.hp>0&&!o.dormant&&!struck.has(o)&&dist(e,o)<6.827&&canSee(this.w,e,o)).sort((a,b)=>dist(e,a)-dist(e,b))[0];
       if((!next||i===links-1)&&s.has('frost'))e.slow=4.327;
     }
+    this.reprisal(h);
   }
   arrow(h,pull){
     const s=h.stats,full=pull>=.968;
     const arrows=full&&s.signature.split?[-.126,0,.126]:[0];
     for(const angle of arrows){
-      const p=h.p,yaw=p.yaw+angle,pitch=clamp(p.pitch,-1.29,1.026);
-      const speed=(22+pull*19)*Math.cos(pitch);
-      this.shots.push({id:++this.serial,kind:'arrow',x:p.x,y:p.y+1.365,z:p.z,yaw,
-        vx:Math.sin(yaw)*speed,vy:Math.sin(pitch)*(22+pull*19),vz:-Math.cos(yaw)*speed,
-        life:1.559,owner:h.id,hits:[],pierce:1+(full&&s.signature.pierce?2:0)+(full&&s.has('flock')?1:0),
+      this.shots.push({...arrowFlight(this.w,h.p,pull,angle),id:++this.serial,kind:'arrow',
+        owner:h.id,pierce:1+(full&&s.signature.pierce?2:0)+(full&&s.has('flock')?1:0),
         dmg:(9+pull*pull*47+(full?17:0))*(full&&s.has('flock')?1.15:1)*(angle?.769:1),power:pull});
+      this.releaseStats.set(this.shots.at(-1),{stats:s,defense:h.charged>0?h.defense:null});
     }
     this.fx('bow',h.p,{full});
   }
@@ -334,41 +381,38 @@ export class BellArena{
   project(dt){
     const heroes=this.living();
     for(const m of this.shots){
+      if(m.kind==='arrow'){
+        const h=this.heroes.get(m.owner);
+        if(!h){m.life=0;continue;}
+        const release=this.releaseStats.get(m);
+        const impact=advanceArrow(this.w,m,this.foes,dt,(e,high,point)=>{
+          this.hit(h,e,m.dmg*(high?1.181:1),9+m.power*18,{...release,point});
+          if(release?.defense!=null&&release.defense===h.defense)this.reprisal(h);
+        });
+        if(impact==='surface')this.fx('miss',m);
+        continue;
+      }
       m.life-=dt;
       const parts=Math.ceil(Math.hypot(m.vx,m.vy,m.vz)*dt/.227)||1;
       for(let i=0;i<parts&&m.life>0;i++){
-        const step=dt/parts,pos={x:m.x+step*m.vx,y:m.y+step*m.vy,z:m.z+step*m.vz};
-        if(this.w.sight(m,pos,.031)<.999||pos.y<this.w.ground(pos.x,pos.z,pos.y)){
-          m.life=0;this.fx('miss',m);break;
-        }
-        Object.assign(m,pos);
-        if(m.kind==='arrow'){
-          const h=this.heroes.get(m.owner);if(!h){m.life=0;break;}
-          m.vy-=step*2.191;
-          for(const e of this.foes.values()){
-            if(e.hp<=0||e.dormant||m.hits.includes(e.id)||dist(m,e)>e.r+.136||m.y<e.y-.074||m.y>e.y+e.height+.167)continue;
-            this.hit(h,e,m.dmg*(m.y>e.y+e.height*.736?1.181:1),9+m.power*18);
-            m.hits.push(e.id);if(--m.pierce<=0){m.life=0;break;}
-          }
-        }else{
-          for(const h of heroes){
-            const plane=h.guard&&h.slot===1&&h.panes<h.stats.panes;
-            if(dist(m,h.p)>(plane?1.013:.491)||Math.abs(m.y-h.p.y-1.02)>.933)continue;
-            this.hurt(h,this.foes.get(m.owner)||m,m.dmg,'spell',m);
-            m.life=0;break;
-          }
-        }
+        const contact=spellContact(this.w,m,heroes,dt/parts);
+        if(!contact)continue;
+        if(contact.hero)this.hurt(contact.hero,this.foes.get(m.owner)||m,m.dmg,'spell',m,contact.pane);
+        else this.fx('miss',m);
+        m.life=0;
       }
     }
     if(this.shots.length)this.shots=this.shots.filter(m=>m.life>0);
   }
   restore(h,n,radius=0,amount=0){
-    h.hp=Math.min(h.stats.hp,h.hp+n);this.fx('heal',h.p);
-    if(radius)for(const other of this.living())if(h!==other&&dist(h.p,other.p)<radius){
-      other.hp=Math.min(other.stats.hp,other.hp+amount);this.fx('heal',other.p);
+    const before=Math.ceil(h.hp);
+    h.hp=Math.min(h.stats.hp,h.hp+n);
+    if(h.hp>before)this.fx('heal',h.p,{to:h.id,amount:Math.ceil(h.hp)-before});
+    if(radius)for(const other of this.living())if(h!==other&&range(h.p,other.p)<radius){
+      this.restore(other,amount);
     }
   }
-  hurt(h,e,base,kind='blade',at=e){
+  hurt(h,e,base,kind='blade',at=e,intercept=true){
     if(h.down||h.p.away)return false;
     const s=h.stats,magic=kind==='spell',env=kind==='ground',blade=kind==='blade',boss=!!e?.boss;
     if(h.invincible>0){
@@ -381,23 +425,23 @@ export class BellArena{
     h.safe=false;h.danger=Math.max(1.179,h.danger);
     const facing=toward(h.p,at);
     const guard=h.guard&&!h.action&&!h.stun;
-    const timely=h.guardTime<=(h.slot===2?.31:.278);
-    const brine=s.has('brine');
+    const timely=perfectGuard(h);
     let blocked=false;
-    if(guard&&h.slot===1&&magic&&h.panes<s.panes&&facing<(brine?1.966:1.411)){
+    if(intercept&&magic&&holdingPane(h)&&facing<glassAngle(s.has('brine'))){
       h.panes++;h.stamina=Math.min(s.stamina,h.stamina+(s.runes.cobalt?27:11));
       if(s.has('covenant'))this.restore(h,12,8,11);
-      this.fx('catch',h.p,{to:h.id,panes:h.panes});
-      this.help(e.home,h.id,9);h.charged=2.971;return true;
+      this.fx('catch',h.p,{to:h.id,panes:h.panes,point:at.kind==='spell'?{x:at.x,y:at.y,z:at.z}:undefined});
+      this.help(e.home,h.id,9);h.charged=2.971;h.defense=this.time;return true;
     }
     if(guard&&facing<1.421&&(h.slot===0||h.slot===2)&&(blade||magic&&h.slot===0)){
       if(blade&&timely){
-        h.opportunity=h.slot===2?'counter':'riposte';h.grace=s.has('riposte')?2.023:1.297;
+        h.answer=e.id;h.opportunity=h.slot===2?'counter':'riposte';h.grace=counterSpan(s);
         h.stamina=Math.min(s.stamina,h.stamina+(s.runes.cobalt?33:13));
         if(e.hp>0){this.stagger(e,(s.has('riposte')?2.174:1.593)*(boss?.56:1));this.help(e.home,h.id,10);}
-        h.charged=3.575;h.invincible=.271;
+        h.charged=3.575;h.defense=this.time;h.invincible=.271;
         if(s.signature.bell)this.shock(h,31,3.769);
-        this.fx('parry',h.p,{to:h.id,slot:h.slot});
+        h.clash=impactTime;
+        this.fx('parry',h.p,{to:h.id,slot:h.slot,point:guardPoint(h)});
         return true;
       }
       const price=base*(h.slot===2?.884:.631);
@@ -406,7 +450,8 @@ export class BellArena{
         if(s.runes.cobalt)h.stamina=Math.min(s.stamina,h.stamina+8);
         if(s.runes.thorn&&e.hp>0)this.hit(h,e,s.runes.thorn*7);
         this.help(e.home,h.id,3);
-        this.fx('block',h.p,{to:h.id});
+        h.clash=impactTime;
+        this.fx('block',h.p,{to:h.id,point:guardPoint(h)});
       }else{h.stamina=0;h.stun=.675;h.guard=false;h.exhaust=.68;this.fx('broken',h.p,{to:h.id});}
     }
     if(magic&&s.signature.mirror&&e.hp>0)this.hit(h,e,base*.38);
@@ -416,7 +461,7 @@ export class BellArena{
     h.hp-=dmg;h.invincible=env?.211:.427;h.hit=blocked?.144:.214;
     if(!blocked)this.fx('wound',h.p,{amount:dmg,to:h.id,yaw:bearing(h.p,e)});
     if(!blocked&&['flask','aid','turn','take','strike'].includes(h.action)&&!h.struck){
-      h.action='';h.subject=null;h.stun=.181;
+      h.action='';h.subject=null;h.advance=h.plant=undefined;h.stun=.181;
     }
     if(h.hp<=0){
       if(!h.escaped&&s.has('revenant')){
@@ -429,63 +474,102 @@ export class BellArena{
   }
   tickHero(h,dt){
     if(h.down){h.downTime+=dt;return;}
-    for(const field of ['exhaust','invincible','hit','grace','dash','stun','swap','danger','chain','charged','rollTime'])h[field]=Math.max(0,h[field]-dt);
-    if(!h.grace)h.opportunity='';
+    for(const field of ['exhaust','rising','invincible','hit','clash','grace','dash','stun','swap','danger','chain','charged','rollTime'])h[field]=Math.max(0,h[field]-dt);
+    if(!h.grace){h.opportunity='';h.answer=undefined;}
     if(!h.rollTime)h.rewardedEvade=false;
     if(!h.exhaust&&!h.stun&&!h.drawing){
       const speed=h.stats.recovery*(h.guard&&!h.stats.signature.choir?.365:1);
       h.stamina=Math.min(h.stats.stamina,h.stamina+speed*dt);
     }
-    if(h.guard)h.guardTime+=dt;
+    advanceGuard(h,dt);
     if(h.drawing)h.drawTime=Math.min(2,h.drawTime+dt);
     const key=this.groupAt(h.p,.116);
     if(key)this.pulse(key);
     let safe=!h.danger&&!h.carry;
-    if(safe)for(const e of this.foes.values())if(e.hp>0&&!e.dormant&&(e.home===key&&(!e.teaching||e.alert)||dist(e,h.p)<7.353&&e.alert)){safe=false;break;}
+    if(safe){
+      const area=key||battleAt(this,h.p);
+      for(const e of this.foes.values())if(e.hp>0&&!e.dormant&&(e.home===area&&(!e.teaching||e.alert)||pursuing(h.p,e))){
+        safe=false;break;
+      }
+    }
     h.safe=safe;
     if(!h.action)return;
     const action=h.action,progress=(h.t+=dt)/h.duration;
+    if(action==='aid'&&!h.struck){
+      const other=this.heroes.get(h.subject.id);
+      if(!other?.down||!aidReach(this.w,h.p,other.p,progress>=liftAt?1.076:2.646)){
+        h.action='';h.subject=null;h.pending=null;
+        if(other?.down&&!other.p.away)this.hint(h,'Stay beside them until the light returns');
+        return;
+      }
+    }
     if(!h.struck&&progress>=h.contact){
       h.struck=true;
       switch(action){
         case 'attack':case 'riposte':case 'counter':this.melee(h);break;
         case 'nock':h.nock=true;this.fx('switch',h.p,{slot:3});break;
         case 'flask':
-          if(h.flasks>0){h.flasks--;this.restore(h,h.stats.flask,h.stats.has('hearth')?6:0,27);}
+          if(h.flasks>0){
+            const warm=h.stats.has('hearth')?6:0;
+            if(h.hp<h.stats.hp||warm&&this.living().some(o=>o!==h&&o.hp<o.stats.hp&&range(h.p,o.p)<warm)){
+              h.flasks--;this.restore(h,h.stats.flask,warm,27);
+            }else this.hint(h,'Already healed · Flask kept');
+          }
           break;
         case 'aid':{
           const other=this.heroes.get(h.subject?.id);
-          if(other?.down&&dist(h.p,other.p)<2.646&&canSee(this.w,h.p,other.p)){
-            other.down=false;other.downTime=0;other.invincible=2.339;
-            this.restore(other,other.stats.hp*.396+(h.stats.has('mercy')||other.stats.has('mercy')?20:0));
-            this.fx('up',other.p,{to:other.id});
-            this.help(this.groupAt(other.p,1)||key,h.id,25);this.io.save('aid');
-          }else this.hint(h,'Stay beside them until the light returns');
+          other.down=false;other.downTime=0;other.invincible=2.339;other.rising=riseTime;
+          this.restore(other,other.stats.hp*.396+(h.stats.has('mercy')||other.stats.has('mercy')?20:0));
+          this.fx('up',other.p,{to:other.id});
+          this.help(this.groupAt(other.p,1)||key,h.id,25);this.io.save('aid');
           break;
         }
         default:if(h.subject)completeOperation(this,h,h.subject);
       }
     }
     if(progress>=1&&h.action===action){
-      h.action='';h.subject=null;
+      h.action='';h.subject=null;h.advance=h.plant=undefined;
       if(action==='attack')h.chain=h.slot===2?.818:.653;
       const next=h.pending;h.pending=null;
-      if(next){this.command(h.p,next);if(next.loose)this.command(h.p,{type:'loose'});}
+      if(next){
+        this.command(h.p,next);
+        if(next.loose&&h.drawing){
+          // Release after recovery from the current position with the
+          // direction at finger lift, even when the player already turned.
+          const actor=h.p;
+          try{this.command({...actor,...next.loose},{type:'loose'});}
+          finally{h.p=actor;}
+        }
+      }
     }
   }
   tick(dt,actors){
     this.time+=dt;
+    // Resolve every arrival and departure before evaluating any channel.
+    // A rescuer may appear first in the packet on the final lift tick.
     const ids=new Set();
     for(const actor of actors){
       const h=this.heroes.get(actor.id);if(!h)continue;
       ids.add(actor.id);h.p=actor;
-      if(actor.away){h.guard=h.drawing=false;continue;}
+    }
+    for(const id of this.heroes.keys())if(!ids.has(id))this.heroes.delete(id);
+    for(const actor of actors){
+      const h=this.heroes.get(actor.id);if(!h)continue;
+      if(actor.away){
+        // Give the shared device or ladle back before anyone else can use it.
+        // A sleeping client cannot finish an operation on resume.
+        if(h.action||h.carry||h.guard||h.drawing||h.pending)clear(h);
+        continue;
+      }
+      if(h.action==='evade'&&this.io.remote?.(actor.id)){
+        evadeStep(this.w,actor,h.dodgeYaw,h.stats.signature.flight,h.t,dt);
+      }
+      if(h.advance)h.p=plantStrike(this.w,h,actor,this.foes,dt);
       this.tickHero(h,dt);
     }
-    for(const [id,h] of this.heroes)if(!ids.has(id))this.heroes.delete(id);
     const alive=this.living();
     for(const g of this.groups.values()){
-      const present=alive.some(h=>this.groupAt(h.p,2.353)===g.key||g.enemies.some(e=>e.hp>0&&e.alert&&dist(h.p,e)<10.408));
+      const present=alive.some(h=>battleAt(this,h.p)===g.key||g.enemies.some(e=>e.hp>0&&pursuing(h.p,e)));
       if(!present){
         g.away+=dt;
         if(g.away>(this.cleared(g.key)?2:6.65)){this.forget(g.key);continue;}

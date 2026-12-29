@@ -1,6 +1,7 @@
 import {NativeZiplineRide,canBoardZipline,ziplinePrompt} from '../zipline.js';
 import {TransitRide} from '../transit.js';
 import {SkyLift} from './sky-lift.js';
+import {canReadyFrag} from './frag-guide.js';
 import {CrewRail} from './crew-rail.js';
 import {RailGuide} from './rail-guide.js';
 import {v3} from './kit.js';
@@ -183,8 +184,8 @@ export class FieldTravel{
     if(!this.run.host)this.fold={a:a.toArray(),b:b.toArray(),until:this.run.time+.58};
   }
   intent(){
-    if(this.fold)return {fold:this.fold};
-    return this.rail?.intent();
+    const payload=this.fold?{fold:this.fold}:this.rail?.intent();
+    return this.run.priming?{...payload,readyFrag:true}:payload;
   }
   checkFold(member,prev,next,fold){
     const n=this.n,t=this.run.time,f=n.folds;
@@ -203,7 +204,8 @@ export class FieldTravel{
     if(next.space!=='survival'||a.away)return false;
     const m=this.run.members.get(a.id);
     if(!m)return false;
-    if(this.rail)return this.rail.anchor(a,next,intent);
+    // A held supply is a cosmetic pose. Only the throw command can use stock.
+    m.readyFrag=intent?.readyFrag===true&&canReadyFrag(m,this.run.time);
     if(this.rides.has(a.id)){
       Object.assign(next,coord(m.position),{vx:0,vz:0,walk:0});return true;
     }
@@ -213,6 +215,7 @@ export class FieldTravel{
       else Object.assign(next,coord(landing.exit),{vx:0,vz:0,walk:0});
       return true;
     }
+    if(this.rail)return this.rail.anchor(a,next,intent);
     if(intent?.fold&&dist(next,a)>1.31)return this.checkFold(m,a,next,intent.fold);
     return false;
   }

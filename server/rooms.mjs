@@ -8,6 +8,16 @@ const send=(connection,payload)=>{
   if(connection?.readyState!==WebSocket.OPEN||connection.bufferedAmount>450000)return false;
   connection.send(JSON.stringify(payload));return true;
 };
+// Four heraldic marks per room. Keep a returning player's mark when
+// available and never renumber the remaining party as someone leaves.
+function takeCrest(room,id){
+  const slots=room.crests;
+  let i=slots.indexOf(id);
+  if(i<0)i=slots.findIndex(key=>!key);
+  if(i<0)i=slots.findIndex(key=>!room.peers.has(key));
+  slots[i]=id;
+  return i;
+}
 export const PROTOCOL=2;
 export function attachRooms(server,{prefix='/rooms'}={}){
   const ws=new WebSocketServer({noServer:true,maxPayload:160*1024,perMessageDeflate:false});
@@ -45,7 +55,7 @@ export function attachRooms(server,{prefix='/rooms'}={}){
       if(m.type==='host'){
         if(rooms.size>=64)return fail('This local server is full.');
         let code;do{code=makeCode();}while(rooms.has(code));
-        r={code,locked:false,allowed:new Set(),peers:new Map(),host:s};rooms.set(code,r);
+        r={code,locked:false,crests:Array(4).fill(null),allowed:new Set(),peers:new Map(),host:s};rooms.set(code,r);
       }else{
         r=rooms.get(String(m.code).toUpperCase().trim());
         if(!r)return fail('Room not found on this server.');
@@ -53,6 +63,7 @@ export function attachRooms(server,{prefix='/rooms'}={}){
         if(r.peers.size>=4)return fail('All four places are taken.');
         if(r.peers.has(m.id))return fail('This household is already in the room.');
       }
+      profile.crest=takeCrest(r,m.id);
       s.identity=profile;s.room=r;r.peers.set(m.id,s);
       send(s,{type:'welcome',code:r.code,host:r.host.identity.id,version:PROTOCOL});list(r);return;
     }

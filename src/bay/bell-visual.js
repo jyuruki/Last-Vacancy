@@ -1,10 +1,13 @@
 import * as T from 'three';
-import {group,box,soft,blob,cyl,ring,shadow,rod,beam,lit,glass,bake,dispose,label,paint,glow,v3,join,face,mesh} from './kit.js';
-import {rng,dist,TAU,clamp,mix,offset,damp,wrap,esc} from './math.js';
-import {H,slate,block,iron,mortar,rim,pearl,bronze,honey,fire,blue,rose,wine,indigo,emblem} from './bell-stone.js';
-import {clockAngle,waveRadius} from './bell-foes.js';
+import {group,box,blob,cyl,ring,rod,lit,glass,bake,dispose,glow,v3,face} from './kit.js';
+import {dist,TAU,clamp,mix,esc} from './math.js';
+import {H,pearl,honey,fire,blue,rose} from './bell-stone.js';
+import {clockAngle,waveRadius,rushReach} from './bell-foes.js';
+import {impactPan} from './bell-impact.js';
+import {BladeTrails} from './bell-trails.js';
 import {enemyRig} from './bell-enemies.js';
 import {arrowModel} from './bell-arms.js';
+import {shaft} from './bell-arrows.js';
 import {el} from './interface.js';
 
 const edge='#ff7054',sun='#ffdc7f',frost='#71dfff';
@@ -36,6 +39,11 @@ function mountDanger(parent,a){
     box(outline,0,.072,0,a.w*2,.172,rad*2,lit(honey));
     box(outline,0,.283,0,.13,.239,rad*2,lit(pearl));
     box(disk,0,.469,0,.421,.238,rad*2,glass(honey));
+    // Mark the leading edge on both halves. Positive yaw turns clockwise.
+    for(const sign of [-1,1])for(const j of [3.63,6.861,9.853]){
+      const hand=sign*(a.phase===2?-1:1);
+      for(const side of [-1,1])rod(outline,[hand*.708,.317,sign*j+side*.292],[hand*1.087,.317,sign*j],.082,lit(sun),5);
+    }
     if(a.phase>1){
       box(outline,0,.519,0,rad*1.245,.161,1.172,lit(edge));
       box(disk,0,.831,0,rad*1.245,.349,.214,glass(edge));
@@ -48,6 +56,8 @@ function mountDanger(parent,a){
     for(let k=0;k<3;k++)ring(outline,0,.223+k*.153,0,8.409+k*1.24,.054,lit(tone),H,0,0,32);
   }
   bake(outline);
+  const lead=rushReach(a);
+  const bar=lead?box(p,0,.028,0,a.w*2,.083,.117,lit(sun)):null;
   const tracer=ring(p,0,.036,0,.51,.057,lit(sun),H,0,0,19);
   return {root:p,update(v){
     p.position.set(v.x,v.y+.119,v.z);p.rotation.y=v.type==='hands'?-clockAngle(v):-v.yaw;
@@ -55,6 +65,14 @@ function mountDanger(parent,a){
     const fill=v.type==='wave'?waveRadius(v):v.type==='hands'?1:t;
     disk.scale.set(fill,1,fill);
     if(v.type==='wave')outline.scale.set(fill,1,fill);
+    if(bar){
+      bar.visible=v.started;
+      const start=v.travel||0,tip=Math.min(start+lead,rad);
+      outline.position.z=disk.position.z=-start;
+      outline.scale.z=1-start/rad;
+      if(v.started)disk.scale.z=(tip-start)/rad;
+      bar.position.z=-tip;
+    }
     tracer.visible=!v.started;tracer.scale.setScalar(.264+1.131*(1-t));
   }};
 }
@@ -69,6 +87,7 @@ const palette={spark:honey,turn:pearl,parry:sun,catch:frost,block:pearl,cut:sun,
 export class BellView{
   constructor(mode){
     this.mode=mode;this.g=mode.g;this.root=group(mode.w.dynamic);
+    this.blades=new BladeTrails(this.root,mode.w);
     this.entities=new Map();this.danger=new Map();this.missiles=new Map();this.flashes=[];this.hazards=new Map();
     this.notes=el('div','bell-notes');this.g.ui.hud.prepend(this.notes);this.numbers=[];
     this.dust=[];
@@ -95,7 +114,7 @@ export class BellView{
   effect(e){
     const g=this.g,k=e.kind,vol=volume[k],mine=e.to===g.s.id,here=e.from===g.s.id;
     const d=dist(e,g.p);if(d>39)return;
-    if(vol)g.sound.play(vol[0],vol[1]*clamp(1-d/32,.094,1),vol[2]*(k==='chime'?.739+(e.note||0)*.231:1),clamp((e.x-g.p.x)/8,-1,1));
+    if(vol)g.sound.play(vol[0],vol[1]*clamp(1-d/32,.094,1),vol[2]*(k==='chime'?.739+(e.note||0)*.231:1),impactPan(g.p,-g.camera.rotation.y,e.point||e));
     if(mine&&['parry','block','wound','catch','broken'].includes(k)){
       g.sound.vibrate(k==='parry'?[15,22,12]:k==='wound'?32:14);
       this.mode.shake=k==='block'?.47:.739;
@@ -109,34 +128,26 @@ export class BellView{
     }
     if(k==='phase')this.mode.notify('Phase '+['','I','II','III'][e.phase],1.55);
     if(k==='solve')this.mode.notify('Seal broken  ·  '+e.name,2.739);
+    if(k==='heal'&&mine&&e.amount)this.note(e,'+'+e.amount,'#87ffd2');
     if(k==='cut'&&here)this.note(e,String(e.amount),e.critical?sun:'#fff7e7',e.critical);
     if(mine&&['parry','catch','slip','broken','up'].includes(k))this.note(e,k==='catch'?'+1 spell':k==='broken'?'Guard broken':k==='up'?'Revived':k==='slip'?'Evaded':e.slot===2?'Braced':'Parried',sun,true);
     if(k==='shielded')this.note(e,'Shielded',sun);
-    if(k==='slash'){
-      const o=group(this.root,e.x,e.y+1.137,e.z,-e.yaw);o.rotation.z=-e.side*.277;
-      let last;
-      const span=e.wide?1.461:1.078,r=e.wide?2.377:1.688;
-      for(let j=0;j<=13;j++){
-        const ang=-span+j*span*2/13,next=[Math.sin(ang)*r,0,-Math.cos(ang)*r];
-        if(last)rod(o,last,next,.028*Math.sin(j*Math.PI/14),lit(e.heavy?sun:'#e2e8f6'),5);
-        last=next;
-      }
-      bake(o);this.flashes.push({o,life:.117,full:.117});
-    }
+    if(k==='slash')this.blades.play(e);
     if(k==='shock'||k==='heal'||k==='drop'){
       const o=ring(this.root,e.x,e.y+.163,e.z,1,.027,lit(k==='heal'?'#8cfcbd':sun),H);
       this.flashes.push({o,life:.429,full:.429,rad:e.radius||3});
     }
     if(!palette[k])return;
+    const at=e.point||{x:e.x,y:e.y+(k==='impact'?.091:1.213),z:e.z};
     const count=k==='defeat'||k==='parry'?16:k==='turn'?4:8;
     for(let j=0;j<count&&this.dust.length<128;j++){
       const angle=Math.random()*TAU,speed=.944+Math.random()*3.1;
-      this.dust.push({x:e.x,y:e.y+(k==='impact'?.091:1.213),z:e.z,vx:Math.sin(angle)*speed,vy:Math.random()*4.129,vz:Math.cos(angle)*speed,c:new T.Color(palette[k]),life:Math.random()*.317+.253});
+      this.dust.push({x:at.x,y:at.y,z:at.z,vx:Math.sin(angle)*speed,vy:Math.random()*4.129,vz:Math.cos(angle)*speed,c:new T.Color(palette[k]),life:Math.random()*.317+.253});
     }
   }
   draw(dt,v){
     const {g,mode}=this;
-    const updated=new Set();
+    const updated=new Set();this.blades.draw(dt);
     for(const e of v.foes){
       if(dist(g.p,e)>37)continue;
       let obj=this.entities.get(e.id);
@@ -154,7 +165,7 @@ export class BellView{
       let m=this.missiles.get(key);
       if(!m){
         const root=group(this.root);
-        if(sh.kind==='arrow')arrowModel(root);
+        if(sh.kind==='arrow')arrowModel(root).position.z=-shaft;
         else{
           blob(root,0,0,0,.163,.163,.218,lit(frost),true);glow(root,0,0,0,.629,frost);
           ring(root,0,0,0,.229,.027,lit('#ffedca'),0,0,0,7);bake(root);
@@ -200,5 +211,5 @@ export class BellView{
       a.node.style.opacity=p.z>1?0:clamp(a.life*3.32);
     }
   }
-  free(){this.notes.remove();this.sparks.dispose();dispose(this.root);}
+  free(){this.notes.remove();dispose(this.root);}
 }

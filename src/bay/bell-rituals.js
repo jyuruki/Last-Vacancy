@@ -1,5 +1,7 @@
-import {clamp,dist,wrap,bearing,rng,shuffled,within,TAU} from './math.js';
-import {roomById,rituals,routes} from './bell-routes.js';
+import {dist,bearing,rng,shuffled,within,TAU} from './math.js';
+import {roomById,rituals} from './bell-routes.js';
+import {releaseAt} from './bell-latch.js';
+import {flank} from './bell-pursuit.js';
 import {startAction} from './bell-fight.js';
 
 const yes=data=>({ok:true,data});
@@ -45,8 +47,12 @@ export function routeFixtures(r){
       if(r.key==='spire')at('rope',1.781,.329,0,0,3.67);
     }
     // A partially hidden cache in a side chapel or alley is per visitor.
-    if(['hunt','combat','ambush','lock'].includes(q.kind)&&q.style%2===0)
-      at('find',q.w*.5-2.217,(q.d*.5-2.139)*(q.style===2?1:-1));
+    if(['hunt','combat','ambush','lock'].includes(q.kind)&&q.style%2===0){
+      // The wide octagonal pier and its brazier extend further into the
+      // room. Keep the same side and claim id, but leave room to kneel.
+      const inset=q.shape==='octagon'?3.841:2.217;
+      at('find',q.w*.5-inset,(q.d*.5-2.139)*(q.style===2?1:-1));
+    }
   }
   return map;
 }
@@ -79,7 +85,7 @@ export function operate(z,h,o){
   if(o.type==='market'){
     if(!z.city.districts[o.side]?.done)return no('Finish this district first');
     if(z.city.claims[o.id]?.[h.id])return no('This strongbox is empty');
-    startAction(h,'take',1.077,.588,o);return yes();
+    startAction(h,'take',1.077,releaseAt(o.type),o);return yes();
   }
   if(!q)return no('Out of reach');
   const p=r.solved[q.kind]||{};
@@ -103,12 +109,12 @@ export function operate(z,h,o){
   }
   if(o.type==='light')return no('Walk a lost soul into this light');
   if(o.type==='mould'&&h.carry!==o.room)return no('Lift the ladle on the far side');
-  if(o.type==='pot'&&[...z.heroes.values()].some(a=>a.carry===o.room))return no('Protect the carrier');
+  if(o.type==='pot'&&[...z.heroes.values()].some(a=>a.carry===o.room&&!a.p.away))return no('Protect the carrier');
   if(o.type==='hammer'&&s.dropped)return no('Move beyond the ring');
   if(o.type==='plate')return no('Lead the Executioner onto the plate');
   if(o.type==='rope'&&s.cool>z.time)return no('Wait for the bell to lift');
   if(o.type==='drain'&&(!s.water||o.index!==(s.shining||0)))return no(s.water?'Only the shining wheel drains the flood':'No flood to drain');
-  if(['cache','find','soul','pot'].includes(o.type))startAction(h,'take',.81,.552,o);
+  if(['cache','find','soul','pot'].includes(o.type))startAction(h,'take',.81,o.type==='cache'?releaseAt(o.type):.552,o);
   else if(['hammer','rope','chime'].includes(o.type))startAction(h,'turn',.654,.431,o);
   else startAction(h,'turn',.839,.522,o);
   return yes();
@@ -149,14 +155,14 @@ export function completeOperation(z,h,o){
       break;
     }
     case 'soul':{
-      const loc=p.soul||o;
+      const loc=s.soul||p.soul||o;
       s.soul={x:loc.x,y:loc.y,z:loc.z,guide:h.id};break;
     }
     case 'anvil':
       p.links=(p.links||0)+1;z.fx('spark',o);
       if(p.links>=3)finish(z,q,p);break;
     case 'pot':
-      if(![...z.heroes.values()].some(a=>a.carry===o.room))h.carry=o.room;break;
+      if(![...z.heroes.values()].some(a=>a.carry===o.room&&!a.p.away))h.carry=o.room;break;
     case 'mould':
       if(h.carry===o.room){h.carry='';z.fx('spark',o);finish(z,q,p);}
       break;
@@ -183,12 +189,19 @@ export function completeOperation(z,h,o){
 }
 function updateSoul(z,q,s,players,dt){
   const orb=s.soul;if(!orb)return;
-  const guide=players.filter(h=>dist(h.p,orb)<4.084).sort((a,b)=>dist(a.p,orb)-dist(b.p,orb))[0];
+  // A companion walking past must not steal a procession. If the guide
+  // leaves, the nearest live knight can carry on from the current position.
+  const near=players.filter(h=>dist(h.p,orb)<4.084);
+  const guide=near.find(h=>h.id===orb.guide)||near.sort((a,b)=>dist(a.p,orb)-dist(b.p,orb))[0];
   if(!guide)return;
+  orb.guide=guide.id;
   const light=findObject(z,q,'light');
   const target=dist(guide.p,light)<2.34?light:guide.p;
   if(dist(orb,target)>(target===light?.12:.837)){
-    const yaw=bearing(orb,target);
+    const step=z.groups.get(q.id);
+    const pilot=step.nav??={r:.184,retarget:0};
+    Object.assign(pilot,{x:orb.x,y:orb.y,z:orb.z,retarget:Math.max(0,pilot.retarget-dt)});
+    const yaw=flank(z.w,pilot,target,q)??bearing(orb,target);
     z.w.move(orb,Math.sin(yaw)*dt*3.733,-Math.cos(yaw)*dt*3.733,.184,1.2);
   }
   const p=z.route.solved[q.kind]??={};

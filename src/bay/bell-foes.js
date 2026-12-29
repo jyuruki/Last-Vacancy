@@ -1,4 +1,14 @@
-import {bearing,wrap,dist,clamp,TAU,offset,forward,damp,within} from './math.js';
+import {bearing,wrap,dist,clamp,damp,within} from './math.js';
+
+import {flank} from './bell-pursuit.js';
+import {evadeDistance,evadeTime} from './bell-evade.js';
+
+// Engaging requires crossing the actual threshold. Once the fight starts,
+// keep the whole formation active through one backstep, even if the last
+// ranged enemy at the far side of the courtyard is outside melee pursuit.
+const backstep=evadeDistance(evadeTime,true)+.366;
+export const battleAt=(zone,p)=>zone.groupAt(p,zone.route?2.353:backstep);
+export const pursuing=(p,e)=>e.alert&&dist(p,e)<10.728;
 
 export const enemyDef={
   warden:['Warden',85,49,.41,1.97,1.868],
@@ -64,8 +74,8 @@ export function regionAttack(e,key,target,q){
   const center=key==='breach'||key==='forge'?target.p:['hands','peal','choir'].includes(type)?q:e;
   const yaw=bearing(e,target.p);
   const delta=1-(e.phase-1)*.067;
-  const x=e.boss?clamp(center.x,q.x-q.w/2+2.294,q.x+q.w/2-2.294):center.x;
-  const z=e.boss?clamp(center.z,q.z-q.d/2+2.294,q.z+q.d/2-2.294):center.z;
+  const x=e.boss&&center!==e?clamp(center.x,q.x-q.w/2+2.294,q.x+q.w/2-2.294):center.x;
+  const z=e.boss&&center!==e?clamp(center.z,q.z-q.d/2+2.294,q.z+q.d/2-2.294):center.z;
   return {key,type,name,x,y:e.y,z,yaw,r,w,t:0,wind:wind*(e.teaching?1.229:key==='peal'?1:delta),live,
     dmg:power*(1+.103*(e.phase-1))*(e.teaching?.819:1),rest:rest*delta,target:target.id,phase:e.phase,started:false};
 }
@@ -86,6 +96,35 @@ export function insideAttack(a,p,pad=.224){
     }
   }
   return false;
+}
+// The long line is a warning. Only the body and its leading weapon can
+// deal damage. Compute both from the distance actually travelled on stone.
+export const rushReach=a=>a.key==='crush'?1.884:a.key==='charge'?1.459:a.key==='lunge'?.914:0;
+const along=(a,p)=>(p.x-a.x)*Math.sin(a.yaw)-(p.z-a.z)*Math.cos(a.yaw);
+const rushSpeed=a=>a.r*.826/a.live;
+const slowFactor=e=>e.slow>0?.512:1;
+const bodyPad=.224;
+export function untilBlade(a,e,p){
+  const lead=rushReach(a);
+  if(!lead)return a.started?Infinity:a.wind-a.t;
+  const start=a.travel||0,d=along(a,p);
+  if(d<start-bodyPad)return Infinity;
+  const approach=Math.max(0,d-start-lead-bodyPad)/(rushSpeed(a)*slowFactor(e));
+  if(approach>Math.min(a.live,a.wind+a.live-a.t))return Infinity;
+  return Math.max(0,a.wind-a.t)+approach;
+}
+function advanceRush(zone,e,g,a,dt){
+  const used=clamp(a.t-a.wind,0,a.live)-clamp(a.t-a.wind-dt,0,a.live);
+  if(used<=0)return false;
+  const step=rushSpeed(a)*used*slowFactor(e),dx=Math.sin(a.yaw)*step,dz=-Math.cos(a.yaw)*step;
+  const x=e.x,z=e.z,y=e.y;
+  zone.w.move(e,dx,dz,e.r,Math.min(e.height,2.087));
+  if(g.where.kind!=='city'&&!within(e,g.where,1.493)){
+    e.x=x;e.z=z;e.y=y;return true;
+  }
+  a.travel=Math.max(0,along(a,e));
+  e.walk=damp(e.walk,1,13,used);
+  return Math.hypot(e.x-x-dx,e.z-z-dz)>.001;
 }
 function moveEnemy(zone,e,g,yaw,speed,dt){
   const before={x:e.x,z:e.z},step=speed*dt*(e.slow>0?.512:1);
@@ -143,9 +182,16 @@ function runAttack(zone,e,g,dt,players){
     }
     zone.fx(a.type==='cast'?'cast':a.type==='peal'?'peal':a.type==='wave'||a.type==='flood'?'wave':'impact',a,{radius:Math.min(a.r,5),move:a.key});
   }
-  if(['charge','crush','lunge'].includes(a.key))moveEnemy(zone,e,g,a.yaw,a.r*.826/a.live,dt);
+  const lead=rushReach(a),start=a.travel||0;
+  const stopped=lead&&advanceRush(zone,e,g,a,dt);
+  // Resolve the front rank first even if a guest joined after the host.
+  if(lead&&players.length>1)players.sort((l,r)=>along(a,l.p)-along(a,r.p));
   for(const hero of players){
     if(a.victims.includes(hero.id)||hero.down||!insideAttack(a,hero.p))continue;
+    if(lead){
+      const d=along(a,hero.p);
+      if(d<start-bodyPad||d>(a.travel||0)+lead+bodyPad)continue;
+    }
     if(a.type==='peal'&&s.bellUntil>zone.time&&dist(hero.p,g.where)<2.853)continue;
     const p=hero.p;
     if(zone.w.sight({...e,y:e.y+1.06},{...p,y:p.y+1.11},.017)<.928&&a.type!=='peal')continue;
@@ -153,7 +199,12 @@ function runAttack(zone,e,g,dt,players){
     zone.hurt(hero,e,a.dmg,a.type==='line'||a.type==='arc'?'blade':a.type==='peal'?'peal':'ground');
     if(!e.attack||e.hp<=0)break;
   }
-  if(a.t>=a.wind+a.live&&e.attack){e.attack=null;e.delay=a.rest;e.wind=0;}
+  if((stopped||a.t>=a.wind+a.live)&&e.attack){
+    e.attack=null;e.delay=a.rest;e.wind=0;
+    // Plant after hitting stone. A sideways recovery here can take the
+    // captain behind the very wall that caught the rush.
+    if(stopped){e.via=null;e.retarget=0;e.braced=true;}
+  }
 }
 export function runEnemy(zone,e,g,dt,players){
   e.age+=dt;
@@ -162,13 +213,14 @@ export function runEnemy(zone,e,g,dt,players){
     e.hp=Math.max(0,e.hp-dt*4.371);
     if(!e.hp){zone.defeat(e,zone.heroes.get(e.source));return;}
   }
-  const candidates=players.filter(h=>zone.groupAt(h.p,2.3)===g.key||e.alert&&dist(h.p,e)<10.728);
+  const candidates=players.filter(h=>battleAt(zone,h.p)===g.key||pursuing(h.p,e));
   if(!candidates.length)return;
   if(e.teaching&&e.kind==='cantor'&&g.enemies[0].hp>0&&!e.alert)return;
   const hero=candidates.reduce((a,b)=>dist(e,a.p)<dist(e,b.p)?a:b);
   let d=dist(e,hero.p);
   if(!e.alert&&e.teaching&&e.kind==='warden'&&hero.p.z>7.312&&d>5.54)return;
   e.alert=true;e.walk=damp(e.walk,0,7.412,dt);
+  if(!e.delay)e.braced=false;
   if(e.stun>0){e.wind=0;return;}
   if(e.boss){
     const phase=e.hp<=e.max*.316?3:e.hp<=e.max*.683?2:1;
@@ -182,12 +234,22 @@ export function runEnemy(zone,e,g,dt,players){
   const far=['cast','flood','wave','hands','peal','choir'].includes(type)||key==='breach';
   const ready=far?type==='cast'?profileData[4]+1:27:profileData[4]-.429;
   const distFrom=type==='cast'&&e.kind==='cantor'?4.428:e.r+.472;
+  const direct=['arc','line','cast'].includes(type)||key==='slam';
+  // If there is cover, stay on the chosen side of it until there is
+  // clearance. In particular a cantor should not back away from a blind shot.
+  const hunt=d>ready||direct;
+  const via=hunt?flank(zone.w,e,hero.p,g.where):null;
+  if(via!==null&&(d>ready||zone.w.sight({x:e.x,y:e.y+1.026,z:e.z},{x:hero.p.x,y:hero.p.y+1.076,z:hero.p.z},.06)<.983)){
+    e.yaw=wrap(e.yaw+wrap(via-e.yaw)*clamp(9.671*dt));
+    moveEnemy(zone,e,g,via,e.speed,dt);
+    return;
+  }
   e.yaw=wrap(e.yaw+wrap(yaw-e.yaw)*clamp(9.671*dt));
   if(d>ready||e.delay>.389&&d>Math.max(distFrom+1.06,e.boss?4.36:2.383)){
     moveEnemy(zone,e,g,yaw,e.speed,dt);
   }else if(d<distFrom&&e.kind!=='choir'){
     moveEnemy(zone,e,g,yaw+Math.PI,e.speed*.758,dt);
-  }else if(!e.boss&&e.kind!=='hound'&&e.delay>.399&&e.kind!=='choir')moveEnemy(zone,e,g,yaw+e.heading*1.57,e.speed*.448,dt);
+  }else if(!e.braced&&!e.boss&&e.kind!=='hound'&&e.delay>.399&&e.kind!=='choir')moveEnemy(zone,e,g,yaw+e.heading*1.57,e.speed*.448,dt);
   for(const other of g.enemies){
     if(other===e||other.hp<=0||e.kind==='choir')continue;
     if(dist(e,other)<(e.r+other.r)*1.189)moveEnemy(zone,e,g,bearing(other,e),1.153,dt);

@@ -1,4 +1,4 @@
-import {tankShape} from './fish-data.js';
+import {tankShape} from './fish-guide.js';
 export const PRODUCTS=[
  ['chair','Reading chair',95,.92,.92,1,'Furniture','sit'],
  ['table','Low table',80,1.36,.75,.48,'Furniture','surface'],
@@ -32,13 +32,33 @@ export const PRODUCTS=[
  ['rail','Metro lightbox',0,1.55,.11,.81,'Lighting','wall']
 ].map(([id,name,price,w,d,h,category,type])=>({id,name,price,w,d,h,category,type}));
 export const product=Object.fromEntries(PRODUCTS.map(o=>[o.id,o]));
+// A temporarily set-down carton is a physical object. It is never a SKU.
+export const cartonScale=.614;
+product.carton={id:'carton',name:'Carton',price:0,w:.694*cartonScale,d:.56*cartonScale,h:.492*cartonScale,type:'carton'};
+export function inCarton(item){
+  return item.kind==='carton'?item:{...item,kind:'carton',contents:item.kind};
+}
+export function unpacked(item){
+  if(item.kind!=='carton')return item;
+  const {contents,...piece}=item;
+  return {...piece,kind:contents};
+}
+// Drag previews share the original purchase. Only the piece actually
+// installed in the room has broken its seal. A set-down carton stays closed.
+export const placedRecord=item=>item.sealed&&item.kind!=='carton'?{...item,sealed:false}:item;
+export function garageRecord(item){
+  const box={...unpacked(item)};
+  for(const key of ['x','y','z','rot','parent'])delete box[key];
+  if(item.kind!=='carton')box.sealed=false;
+  return box;
+}
 export const finishes={
   paint:{linen:['Warm linen','#ead5af',0],sage:['Sage','#a9b99f',65],cloud:['Morning mist','#b8cbd3',70],terra:['Clay','#d29e7b',75],ink:['Ink','#405b6a',85],rose:['Blossom','#efc3b3',70]},
   floor:{honey:['Honey oak','#ba8251',0],ash:['Silver ash','#ad9c84',110],walnut:['Walnut','#85553d',125],white:['Limewash','#dfd1ac',145]},
   outside:{spruce:['Spruce','#33766c',0],wave:['Gull blue','#487488',160],pear:['Pear','#b5bd6d',130],apricot:['Apricot','#de8959',165],pearl:['Sea salt','#eee0bd',145]}
 };
 export const additions=[
- ['yard','Back garden',440,'Path, fence and planted borders'],
+ ['yard','Back garden',440,'Bench, path and flower beds. Furnish the lawn with pieces from your garage.'],
  ['dining','Garden dining room',1550,'A glass dining nook for six'],
  ['trophy','Trophy room',1650,'Display cases for your wins'],
  ['workshop','Workshop',1900,'A second refinement bench'],
@@ -46,6 +66,10 @@ export const additions=[
  ['upper','Upper floor',3150,'Stairs, loft, study and guest suite']
 ];
 export const availableSpace=h=>Math.max(0,48-h.storage.length);
+// A paid parcel is already promised a shelf, even while the owner carries it.
+export const reservedShelves=p=>p.parcels?.filter(a=>a.kind==='home').length||0;
+export const freeShelves=p=>Math.max(0,availableSpace(p.home)-reservedShelves(p));
+export const shelfStatus=p=>p.home.storage.length+' / 48'+(reservedShelves(p)?' · '+reservedShelves(p)+' reserved':'');
 export const hasRoom=(p,n=1)=>p.parcels.length+n<=12;
 export function boxSize(o){
   const prod=product[o.kind],swap=Math.abs(Math.sin(o.rot||0))>.7;

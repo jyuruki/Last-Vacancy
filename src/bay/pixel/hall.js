@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {group,box,cyl,blob,rod,ring,lit,paint,shadow,print,label,canvasMat} from '../kit.js';
+import {group,box,cyl,rod,ring,lit,paint,shadow,print,label,canvasMat} from '../kit.js';
 import {plant,seat,brass,cream} from '../props.js';
 import {Person} from '../people.js';
 import {furniture} from '../furniture.js';
@@ -7,6 +7,8 @@ import {clamp,dist} from '../math.js';
 import {lineup,byKey,publicKey,homeKey,prizeList} from './lineup.js';
 import {start} from './core.js';
 import {paintScreen} from './art.js';
+import {cabinetDeck,arcadeFit,panelTime} from './deck.js';
+import {dispenser,printTickets} from './tickets.js';
 
 const H=Math.PI/2,blue='#1d2542',navy='#11152c',berry='#903868',
   salem='#2a797a',teal='#48d8c3',coral='#fb7482',gold='#ffc569';
@@ -31,17 +33,62 @@ function screen(parent,key,spec,x,y,z,w,h,rx=0){
 }
 export function homeScreen(g,w,item,body){
   const target=screen(body,homeKey(item.id),lineup[0],0,1.319,.413,.828,.466);
-  Object.assign(target,{x:item.x,y:item.y,z:item.z,rot:item.rot,practice:true,id:item.id});
+  Object.assign(target,{x:item.x,y:item.y,z:item.z,rot:item.rot,practice:true,id:item.id,deck:body.cabinetDeck});
+  if(!w){
+    // A self-contained still for manipulation and the roof-off view.
+    // Never borrow the active session's texture after a placement refresh.
+    const spec=target.spec,r=start(spec,spec.number*137);
+    spec.attract?.(r);paintScreen(target.ctx,spec,r,{cabinet:true});
+    return;
+  }
   (w.homeStuff.monitors??=[]).push(target);
 }
+const pane=new T.Sphere(),clip=new T.Matrix4(),frustum=new T.Frustum();
+export function cabinetFrustum(camera){
+  return frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+}
+export function screenVisible(w,m,eye,view){
+  const sx=Math.sin(m.rot),cz=Math.cos(m.rot),offset=m.practice?.413:.295;
+  if((eye.x-m.x)*sx+(eye.z-m.z)*cz<offset-.077)return false;
+  const mid=pane.center.set(m.x+sx*offset,m.y+(m.practice?1.319:1.544),m.z+cz*offset);
+  pane.radius=m.practice?.51:.937;
+  if(!view.intersectsSphere(pane))return false;
+  const floor=m.practice?3.26:rise+.052;
+  // Floors are walkable surfaces rather than sight blockers. Keep an
+  // upper cabinet visible through the stair opening and gallery edge.
+  if((eye.y-floor)*(mid.y-floor)<0){
+    const t=(floor-eye.y)/(mid.y-eye.y);
+    if(w.ground(eye.x+t*(mid.x-eye.x),eye.z+t*(mid.z-eye.z),floor)>=floor-.042)return false;
+  }
+  const ignore=m.practice?'item:'+m.id:m.key;
+  if(w.sight(eye,mid,0,ignore)>.96)return true;
+  // A side or top edge can still be visible around a cabinet or wall.
+  const wide=m.practice?.37:.701;
+  mid.y+=m.practice?.172:.327;
+  mid.x+=cz*wide;mid.z-=sx*wide;
+  if(w.sight(eye,mid,0,ignore)>.96)return true;
+  mid.x-=2*cz*wide;mid.z+=2*sx*wide;
+  return w.sight(eye,mid,0,ignore)>.96;
+}
 export function refreshScreens(controller,w,eye,time){
-  if(!w?.arcade)return;
-  let count=0;
+  if(!w?.arcade||controller.g.panel?.renderOnly)return;
+  let count=0,view;
   for(const row of [w.arcade,w.homeStuff?.monitors||[]])for(const meter of row){
     if(Math.abs(eye.y-meter.y-1.49)>4.234||Math.abs(eye.x-meter.x)>22||Math.abs(eye.z-meter.z)>22)continue;
     const run=controller.sessions.get(meter.key);
+    if(!run&&!meter.dirty&&!meter.active&&!(meter.rest>time))continue;
+    if(run)meter.rest=time+.6;
+    meter.deck?.sample(run?.r,panelTime(meter,eye,time));
+    if(meter.strip||run?.r.end)printTickets(meter,run,time);
     if(!run&&!meter.dirty&&!meter.active)continue;
-    if(run&&time<meter.refresh&&meter.active===run.token)continue;
+    if(run&&meter.active===run.token&&(time<meter.refresh||meter.tick===run.r.t))continue;
+    if(time<meter.probe)continue;
+    view??=cabinetFrustum(controller.g.camera);
+    if(!screenVisible(w,meter,eye,view)){
+      meter.probe=time+.083;
+      continue;
+    }
+    meter.tick=run?.r.t;
     const spec=run?byKey[run.r.game]:meter.spec;
     if(!spec)continue;
     meter.dirty=false;meter.active=run?.token||'';
@@ -75,12 +122,11 @@ function makeCabinet(g,w,room,l,spec){
   box(a,0,.957,.391,1.786,.158,.783,blue);
   box(a,0,1.038,.468,1.74,.015,.607,paint(co,1.32));
   box(a,0,.946,.786,1.784,.041,.017,rim);
-  cyl(a,-.496,1.064,.534,.131,.047,navy,12);cyl(a,-.496,1.168,.532,.03,.23,cream,8);
-  blob(a,-.496,1.295,.532,.094,.094,.094,ac);
-  for(let i=0;i<3;i++){
-    cyl(a,.27+i*.18,1.065,.573-i*.044,.081,.041,navy,12);
-    cyl(a,.27+i*.18,1.094,.573-i*.044,.061,.038,i?lamp:rim,12);
-  }
+  const {base,key:keys,spacing,depth}=arcadeFit;
+  cyl(a,base[0],1.064,base[2],.117,.047,navy,12);
+  for(let i=0;i<3;i++)cyl(a,keys[0]+i*spacing,1.065,keys[2]+i*depth,.072,.041,navy,12);
+  monitor.deck=cabinetDeck(a,arcadeFit,ac,cream,[rim,lamp,lamp]);
+  dispenser(a);
   box(a,0,.553,.531,.39,.539,.049,navy);
   box(a,0,.646,.568,.192,.083,.038,rim);box(a,0,.363,.567,.224,.114,.049,'#46456a');
   shadow(a,0,.086,2.728,2.318);

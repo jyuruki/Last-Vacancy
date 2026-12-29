@@ -1,4 +1,6 @@
 import {Vector3,Mesh,BufferGeometry,Float32BufferAttribute,MeshBasicMaterial,DoubleSide} from 'three';
+import {behindWall} from './field-walls.js';
+import {metroFooting,residentWorld,stationEntries} from './metro-pursuit.js';
 import {nativeCitySpawnCandidates,waveCap} from '../enemies.js';
 
 const nextTo=(a,b,r)=>a.distanceToSquared(b)<r*r;
@@ -38,6 +40,7 @@ function visible(n,crew,p){
   return hit;
 }
 export const crewCanSee=(n,crew,p)=>!!visible(n,crew,p);
+const closeView=(n,crew,p)=>crew.some(m=>nextTo(m.position,p,8)&&exposure(n,m,p)>=1.7);
 
 // The ankle-height ring alone can be subpixel at the opposite end of a
 // courtyard. Lift embers in broken arcs before the resident materialises.
@@ -71,8 +74,8 @@ export function glowWarning(d){
 }
 
 export class Approaches{
-  constructor(run,d){
-    this.run=run;this.n=run.world;this.d=d;
+  constructor(run,d,world=residentWorld(run.world)){
+    this.run=run;this.n=world;this.d=d;
     this.recent=[];this.turn=0;
   }
   crew(){return Array.from(this.run.members.values()).filter(a=>a.health>0);}
@@ -90,12 +93,14 @@ export class Approaches{
     // asking for its full, potentially district-sized, stairway route.
     const limit=Math.min(63,Math.max(42,p.distanceTo(target.position)*2.5));
     if(n.physics?.pursuitDistance?.(p,target.position)>limit)return false;
-    if(n.roomAt?.(p)?.opened===false||n.canMove?.(p.x,p.z,p.y,.303)===false)return false;
+    const room=n.roomAt?.(p);
+    if(room?.opened===false||n.canMove?.(p.x,p.z,p.y,.303)===false)return false;
+    if(n.metroPlan&&!metroFooting(n,room,p))return false;
     const floor=n.groundY?.(p.x,p.z,p.y);
     if(n.groundY&&(!Number.isFinite(floor)||Math.abs(floor-p.y)>.32))return false;
     if(!n.path)return true;
     const path=n.path(p,target.position);
-    if(!path.length)return false;
+    if(!path.length||behindWall(n.nativeData,room?.id,p,path))return false;
     let prev=p,distance=0;
     for(const q of path){distance+=q.distanceTo(prev);prev=q;}
     return distance<limit+7;
@@ -128,6 +133,7 @@ export class Approaches{
         }
       }
     }
+    if(n.metroPlan)stationEntries(n,p,add);
     candidates.sort(sortByScore);
     return candidates;
   }
@@ -146,8 +152,9 @@ export class Approaches{
         const q=new Vector3(x,y,z);
         if(!this.free(q,crew,ignore)||ignore&&nextTo(q,ignore.position,4.6))continue;
         if(n.roomAt?.(q)?.id!==room?.id||!n.canMove(x,z,y,.36))continue;
+        if(n.metroPlan&&!metroFooting(n,room,q))continue;
         const dot=visible(n,crew,q);
-        if(dot>1.68&&length<9.5)continue;
+        if(dot>1.68&&(length<9.5||closeView(n,crew,q)))continue;
         points.push({q,dot,score:dot*15+Math.abs(length-10)+(this.recent.some(r=>nextTo(r,q,2.4))?21:0),alt:true});
         if(points.length>=12)break;
       }
@@ -160,10 +167,10 @@ export class Approaches{
     const warned=[];
     let repeat=null,tried=0;
     for(const candidate of list){
-      const {q,score,used,radius}=candidate;
+      const {q,score,used}=candidate;
       const seen=visible(n,crew,q);
       if(seen){
-        if(!ignore&&(seen<1.7||radius>=8))warned.push({...candidate,score:score+seen*8});
+        if(!ignore&&(seen<1.7||!closeView(n,crew,q)))warned.push({...candidate,score:score+seen*8});
         continue;
       }
       if(used>=0&&used<2&&!ignore){repeat??=candidate;continue;}
@@ -177,9 +184,14 @@ export class Approaches{
         if(a.used>=0&&a.used<2||a.radius<6.75||visible(n,crew,a.q)>1.87)continue;
         if(this.viable(a.q,target))return {...a,show:true};
       }
-      // When everyone faces the other doors, rotate through a covered
-      // recess of this same room rather than visibly reusing one corner.
-      if(repeat.used===0&&n.physics?.interiors){
+    }
+    // A pair of usable sockets may alternate forever. Try interior cover
+    // and then nearby walkable ground before repeating either one. A new
+    // emergence point always announces itself to the entire crew.
+    const limited=repeat||backup&&warned.length&&warned.every(a=>a.used>=0&&a.used<2);
+    let recess;
+    if(limited&&!ignore&&(repeat?.used===0||this.recent.length>=2)){
+      if(n.physics?.interiors){
         const room=n.roomAt(target.position);
         const interior=n.physics.interiors.get(room?.id);
         const pads=(interior?.nodes||[]).filter(p=>nextTo(p,target.position,17)&&!nextTo(p,target.position,6.2));
@@ -190,11 +202,18 @@ export class Approaches{
           if(this.viable(q,target))return {q,alt:true,show:true};
         }
       }
+      if(this.recent.length>=2){
+        recess=this.shelter(target,crew,ignore);
+        for(const a of recess){
+          if(a.dot>1.79||this.recent.slice(0,2).some(r=>nextTo(r,a.q,2.22)))continue;
+          if(this.viable(a.q,target))return {...a,show:true};
+        }
+      }
     }
     if(repeat&&this.viable(repeat.q,target))return repeat;
     if(!backup)return;
     for(const a of warned.sort(sortByScore).slice(0,5))if(this.viable(a.q,target))return {...a,show:true};
-    for(const a of this.shelter(target,crew,ignore)){
+    for(const a of recess||this.shelter(target,crew,ignore)){
       if(ignore&&a.dot)continue;
       if(this.viable(a.q,target))return {...a,show:!ignore};
     }
@@ -203,9 +222,9 @@ export class Approaches{
     this.recent.unshift(p.clone());this.recent.length=Math.min(3,this.recent.length);
     this.turn++;return p.clone();
   }
-  alert(choice){
+  alert(choice,target){
     const d=this.d,position=choice.q.clone(),marker=mark(d,position);
-    d.spawnWarning={position,marker,readyAt:d.time+1.32};
+    d.spawnWarning={position,marker,readyAt:d.time+1.32,member:target.id};
     d.nextSpawn=Math.max(d.nextSpawn,d.spawnWarning.readyAt);
     d.callbacks.onEvent({type:'spawn-warning',position});
   }
@@ -220,7 +239,7 @@ export class Approaches{
     if(!living.length)return;
     const target=living.includes(d.player)?d.player:living[0];
     const choice=this.pick(target,crew,null,true);
-    if(choice?.show)this.alert(choice);
+    if(choice?.show)this.alert(choice,target);
     else if(choice)this.pending={choice,target,expected:d.nextSpawn};
   }
   next(primary){
@@ -234,14 +253,17 @@ export class Approaches{
       if(d.time<pending.readyAt)return null;
       const p=pending.position;
       d._clearSpawnWarning();
-      if(!this.viable(p,target))return null;
+      // The director rotates its lead while this warning is visible. In
+      // a split party that lead may now be on a different floor or line.
+      const intended=living.find(m=>m.id===pending.member)||target;
+      if(closeView(this.n,crew,p)||!this.viable(p,intended))return null;
       d.visibleSpawn=true;d.spawnStarvedAt=null;
       d._burst(p.clone().add(new Vector3(0,.25,0)),0xffba6a,.8);
       return this.record(p);
     }
-    if(draft&&draft.expected===d.nextSpawn&&draft.target===target){
+    if(draft&&draft.expected===d.nextSpawn&&living.includes(draft.target)){
       const p=draft.choice.q;
-      if(this.free(p,crew)&&!visible(this.n,crew,p)&&this.viable(p,target)){
+      if(this.free(p,crew)&&!visible(this.n,crew,p)&&this.viable(p,draft.target)){
         d.visibleSpawn=false;d.spawnStarvedAt=null;
         return this.record(p);
       }
@@ -251,7 +273,7 @@ export class Approaches{
     const choice=this.pick(target,crew,null,backup);
     if(!choice)return null;
     if(choice.show){
-      this.alert(choice);
+      this.alert(choice,target);
       return null;
     }
     d.visibleSpawn=false;d.spawnStarvedAt=null;
